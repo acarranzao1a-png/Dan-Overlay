@@ -444,11 +444,12 @@ def _extract_peak_stats(parsed):
 
 
 def _extract_per_hand(parsed):
-    """Left/right split: a chart is as hard as its weak hand."""
-    keys = ("ph_dens_l", "ph_dens_r", "ph_chord_l", "ph_chord_r",
-            "ph_jack_l", "ph_jack_r", "ph_imbalance", "ph_weak_dens",
-            "ph_strong_dens", "ph_weak_jack", "ph_weak_chord",
-            "ph_switch_rate", "ph_weak_over_strong")
+    """Mirror-invariant left/right split: symmetric functionals of (L, R)."""
+    keys = ("ph_strong_dens", "ph_weak_dens", "ph_mean_dens", "ph_imbalance",
+            "ph_weak_over_strong",
+            "ph_strong_chord", "ph_weak_chord", "ph_mean_chord", "ph_chord_asym",
+            "ph_strong_jack", "ph_weak_jack", "ph_mean_jack", "ph_jack_asym",
+            "ph_switch_rate")
     out = {k: 0.0 for k in keys}
     times, cols = _row_arrays(parsed)
     n = len(cols)
@@ -460,6 +461,7 @@ def _extract_per_hand(parsed):
     notes_l = notes_r = chord_l = chord_r = 0
     jack_l = jack_r = switches = 0
     prev_l = prev_r = None
+    hand_side = []  # -1 = pure left, +1 = pure right, 0 = both hands
     for c in cols:
         left = [x for x in c if x < 2]
         right = [x for x in c if x >= 2]
@@ -474,29 +476,47 @@ def _extract_per_hand(parsed):
         if prev_r is not None and set(right) & prev_r:
             jack_r += 1
         prev_l, prev_r = set(left), set(right)
-        if left and right:
-            continue
-    for a, b in zip(cols, cols[1:]):
-        if a and b and (a[0] < 2) != (b[0] < 2):
+        if left and not right:
+            hand_side.append(-1)
+        elif right and not left:
+            hand_side.append(1)
+        else:
+            hand_side.append(0)
+    # Symmetric hand switch: consecutive single-hand rows on opposite hands
+    # (no left-column tie-breaker on cross-hand chords).
+    for a, b in zip(hand_side, hand_side[1:]):
+        if a != 0 and b != 0 and a != b:
             switches += 1
     dens_l = notes_l / span
     dens_r = notes_r / span
-    out["ph_dens_l"] = round(dens_l, 3)
-    out["ph_dens_r"] = round(dens_r, 3)
-    out["ph_chord_l"] = round(chord_l / n, 4)
-    out["ph_chord_r"] = round(chord_r / n, 4)
+    ch_l = chord_l / n
+    ch_r = chord_r / n
     denom = max(1, n - 1)
-    out["ph_jack_l"] = round(jack_l / denom, 4)
-    out["ph_jack_r"] = round(jack_r / denom, 4)
-    tot = notes_l + notes_r
-    out["ph_imbalance"] = round(abs(notes_l - notes_r) / tot, 4) if tot else 0.0
-    out["ph_weak_dens"] = round(min(dens_l, dens_r), 3)
-    out["ph_strong_dens"] = round(max(dens_l, dens_r), 3)
-    out["ph_weak_jack"] = round(min(out["ph_jack_l"], out["ph_jack_r"]), 4)
-    out["ph_weak_chord"] = round(min(out["ph_chord_l"], out["ph_chord_r"]), 4)
+    jk_l = jack_l / denom
+    jk_r = jack_r / denom
+
+    tot_notes = notes_l + notes_r
+    strong_dens = max(dens_l, dens_r)
+    weak_dens = min(dens_l, dens_r)
+    out["ph_strong_dens"] = round(strong_dens, 3)
+    out["ph_weak_dens"] = round(weak_dens, 3)
+    out["ph_mean_dens"] = round(0.5 * (dens_l + dens_r), 3)
+    out["ph_imbalance"] = round(abs(notes_l - notes_r) / tot_notes, 4) if tot_notes else 0.0
+    out["ph_weak_over_strong"] = round(weak_dens / strong_dens, 4) if strong_dens > 0 else 0.0
+
+    ch_sum = ch_l + ch_r
+    out["ph_strong_chord"] = round(max(ch_l, ch_r), 4)
+    out["ph_weak_chord"] = round(min(ch_l, ch_r), 4)
+    out["ph_mean_chord"] = round(0.5 * ch_sum, 4)
+    out["ph_chord_asym"] = round(abs(ch_l - ch_r) / (ch_sum + 1e-6), 4)
+
+    jk_sum = jk_l + jk_r
+    out["ph_strong_jack"] = round(max(jk_l, jk_r), 4)
+    out["ph_weak_jack"] = round(min(jk_l, jk_r), 4)
+    out["ph_mean_jack"] = round(0.5 * jk_sum, 4)
+    out["ph_jack_asym"] = round(abs(jk_l - jk_r) / (jk_sum + 1e-6), 4)
+
     out["ph_switch_rate"] = round(switches / denom, 4)
-    strong = max(dens_l, dens_r)
-    out["ph_weak_over_strong"] = round(min(dens_l, dens_r) / strong, 4) if strong > 0 else 0.0
     return out
 
 

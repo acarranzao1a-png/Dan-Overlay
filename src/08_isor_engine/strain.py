@@ -598,3 +598,306 @@ def biomech_numeric(rows, cfg=None):
         "summaries": summaries,
         "stats": curve["stats"],
     }
+
+
+# ── Vectorized mirror-invariant per-hand decomposition (NumPy only, zero scipy) ─
+
+_HAND_SYM_EPS = 1e-6
+
+
+def _v_strain_rate_np(dt, spec, np):
+    eff = np.maximum(16.0, dt + float(spec["offset"]))
+    val = (float(spec["base"]) / eff) ** float(spec["power"])
+    return np.minimum(float(spec["cap"]), np.where(np.isfinite(val), val, 0.0))
+
+
+def _v_inv_gate_np(x, a, b, np):
+    if b <= a:
+        return (x < b).astype(np.float64)
+    return 1.0 - np.clip((x - a) / (b - a), 0.0, 1.0)
+
+
+def _sym_quad_emit(lv, rv, prefix, out):
+    """Emit exact mirror-invariant symmetric functionals of (L, R)."""
+    hi = lv if lv >= rv else rv
+    lo = rv if lv >= rv else lv
+    out[f"{prefix}_max"] = float(hi)
+    out[f"{prefix}_min"] = float(lo)
+    out[f"{prefix}_mean"] = 0.5 * float(lv + rv)
+    out[f"{prefix}_asym"] = float(abs(lv - rv) / (lv + rv + _HAND_SYM_EPS))
+
+
+def _quantiles_4_np(arr, tail_ratio, np):
+    if arr.size == 0:
+        return 0.0, 0.0, 0.0, 0.0
+    s = np.sort(arr)
+    n = s.size
+    q75, q90, q97 = np.quantile(s, (0.75, 0.90, 0.97))
+    tc = max(1, math.ceil(n * tail_ratio))
+    return float(q75), float(q90), float(q97), float(s[n - tc:].mean())
+
+
+_HAND_SYM_GRID_MS = 25.0
+_HAND_SYM_BLOCK = 64
+_TOEPLITZ_CACHE = {}
+
+
+def _toeplitz_for_tau(tau_ms, np):
+    key = round(float(tau_ms), 6)
+    hit = _TOEPLITZ_CACHE.get(key)
+    if hit is not None:
+        return hit
+    B = _HAND_SYM_BLOCK
+    alpha = math.exp(-_HAND_SYM_GRID_MS / float(tau_ms))
+    pows = alpha ** np.arange(B, dtype=np.float64)
+    idx_b = np.arange(B)
+    diff = idx_b[None, :] - idx_b[:, None]
+    U = np.where(diff >= 0, alpha ** np.maximum(diff, 0), 0.0)
+    res = (U, alpha * pows, alpha ** B)
+    _TOEPLITZ_CACHE[key] = res
+    return res
+
+
+def _exp_decay_grid_np(idx, vals, n_bins, tau_ms, np):
+    """Exact pure-NumPy 2-level block Toeplitz causal exponential decay (zero scipy).
+
+    Places impulses on a uniform 20 ms grid and solves s[i] = a*s[i-1] + x[i]
+    exactly to machine precision via a BLAS block matmul + short inter-block carry.
+    """
+    grid = np.zeros(n_bins, dtype=np.float64)
+    np.add.at(grid, idx, vals)
+    U, carry_w, a_blk = _toeplitz_for_tau(tau_ms, np)
+
+    B = _HAND_SYM_BLOCK
+    pad = (-n_bins) % B
+    grid_p = np.concatenate((grid, np.zeros(pad, dtype=np.float64))) if pad else grid
+    M = grid_p.size // B
+    local = grid_p.reshape(M, B) @ U
+
+    ends = local[:, -1].tolist()
+    carry = [0.0] * M
+    c = 0.0
+    for m in range(M):
+        carry[m] = c
+        c = c * a_blk + ends[m]
+    full = local + np.asarray(carry, dtype=np.float64)[:, None] * carry_w[None, :]
+    return full.ravel()[:n_bins]
+
+
+def _rolling_nps_np(times_ms, weights, eval_times, win_ms, np):
+    if times_ms.size == 0 or eval_times.size == 0:
+        return np.zeros(eval_times.size, dtype=np.float64)
+    csum = np.concatenate(([0.0], np.cumsum(weights)))
+    hi = np.searchsorted(times_ms, eval_times + 1e-9, side="right")
+    lo = np.searchsorted(times_ms, eval_times - win_ms, side="right")
+    return (csum[hi] - csum[lo]) / (win_ms / 1000.0)
+
+
+def extract_hand_sym_features(parsed_rows, cfg=None):
+    """Pure NumPy/Python mirror-invariant per-hand strain decomposition (140 features).
+
+    Uses ONLY ISOR's own BIO_CONFIG rate functions and taus; emits symmetric
+    functionals (max, min, mean, asym) of Left (cols 0,1) and Right (cols 2,3)
+    with zero external ML/SciPy dependencies and exact horizontal mirror
+    invariance (max |f(mirror) - f(orig)| < 1e-12).
+    """
+    import numpy as np
+
+    cfg = cfg if cfg is not None else BIO_CONFIG
+    tol = float(cfg["row_tolerance_ms"])
+    if not parsed_rows:
+        return {}
+
+    n_in = len(parsed_rows)
+    raw_t = np.fromiter((float(r["t"]) for r in parsed_rows), dtype=np.float64, count=n_in)
+    raw_m = np.zeros(n_in, dtype=np.uint8)
+    for i, r in enumerate(parsed_rows):
+        m = 0
+        for c in r["cols"]:
+            ci = int(c)
+            if 0 <= ci <= 3:
+                m |= (1 << ci)
+        raw_m[i] = m
+
+    valid = raw_m != 0
+    if not np.any(valid):
+        return {}
+    raw_t = raw_t[valid]
+    raw_m = raw_m[valid]
+
+    if raw_t.size > 1 and np.any(np.diff(raw_t) <= tol):
+        t_list = [raw_t[0]]
+        m_list = [int(raw_m[0])]
+        for i in range(1, raw_t.size):
+            if abs(raw_t[i] - t_list[-1]) <= tol:
+                m_list[-1] |= int(raw_m[i])
+            else:
+                t_list.append(raw_t[i])
+                m_list.append(int(raw_m[i]))
+        times = np.asarray(t_list, dtype=np.float64)
+        masks = np.asarray(m_list, dtype=np.uint8)
+    else:
+        times = raw_t
+        masks = raw_m
+
+    n = times.size
+    if n < 4:
+        return {}
+
+    t0 = float(times[0])
+    t1 = float(times[-1])
+    span_ms = max(_HAND_SYM_GRID_MS, t1 - t0)
+    n_bins = min(90000, int(math.ceil(span_ms / _HAND_SYM_GRID_MS)) + 1)
+    row_bin = np.clip(((times - t0) / _HAND_SYM_GRID_MS).astype(np.int64), 0, n_bins - 1)
+
+    r_same = cfg["r_same_col"]
+    r_hand = cfg["hand_in"]["r_hand"]
+    r_fast = cfg["r_fast_hand"]
+    anchor_ms = float(cfg["jack_in"]["anchor_ms"])
+    tail_ratio = float(cfg["tail_ratio"])
+    log_denom = math.log(float(cfg["stamina_in"]["log_base"]))
+
+    col_jack_rate = np.zeros((4, n), dtype=np.float64)
+    col_anchor = np.zeros((4, n), dtype=np.float64)
+    col_fast_jack = np.zeros((4, n), dtype=np.float64)
+    col_streak_max = np.zeros(4, dtype=np.float64)
+    col_streak_q90 = np.zeros(4, dtype=np.float64)
+
+    for c in range(4):
+        idx = np.flatnonzero(masks & (1 << c))
+        if idx.size < 2:
+            continue
+        dt_c = np.maximum(1.0, np.diff(times[idx]))
+        idx_next = idx[1:]
+        col_jack_rate[c, idx_next] = _v_strain_rate_np(dt_c, r_same, np)
+        col_anchor[c, idx_next] = _v_inv_gate_np(dt_c, anchor_ms, anchor_ms + 40.0, np)
+        col_fast_jack[c, idx_next] = _v_inv_gate_np(dt_c, 120.0, 150.0, np)
+        is_jk = (dt_c <= anchor_ms).astype(np.int32)
+        if np.any(is_jk):
+            padded = np.concatenate(([0], is_jk, [0]))
+            diffs = np.diff(padded)
+            runs = (np.flatnonzero(diffs == -1) - np.flatnonzero(diffs == 1) + 1).astype(np.float64)
+            col_streak_max[c] = float(runs.max())
+            col_streak_q90[c] = float(np.quantile(runs, 0.90))
+
+    hand_stream_names = ("speed", "jack", "chordjack", "stamina")
+    hand_series = {sn: [None, None] for sn in hand_stream_names}
+    hand_nps1k_q = [None, None]
+    hand_nps4k_q = [None, None]
+    hand_dt_q = [None, None]
+    hand_fast_jk_rate = [0.0, 0.0]
+    hand_rot_rate = [0.0, 0.0]
+    hand_ovlp_rate = [0.0, 0.0]
+    hand_chord_rate = [0.0, 0.0]
+    hand_streak_max = [0.0, 0.0]
+    hand_streak_q90 = [0.0, 0.0]
+
+    for h in range(2):
+        c0, c1 = (0, 1) if h == 0 else (2, 3)
+        h_mask = (masks >> (2 * h)) & 0b11
+        h_idx = np.flatnonzero(h_mask)
+        h_count = ((h_mask & 1) + ((h_mask >> 1) & 1)).astype(np.float64)
+
+        hand_streak_max[h] = max(col_streak_max[c0], col_streak_max[c1])
+        hand_streak_q90[h] = max(col_streak_q90[c0], col_streak_q90[c1])
+
+        if h_idx.size < 2:
+            z_row = np.zeros(n, dtype=np.float64)
+            for sn in hand_stream_names:
+                hand_series[sn][h] = z_row
+            hand_nps1k_q[h] = (0.0, 0.0, 0.0, 0.0)
+            hand_nps4k_q[h] = (0.0, 0.0, 0.0, 0.0)
+            hand_dt_q[h] = (1000.0, 1000.0)
+            continue
+
+        h_times = times[h_idx]
+        h_m_act = h_mask[h_idx]
+        h_cnt_act = h_count[h_idx]
+        dt_h = np.empty(h_idx.size, dtype=np.float64)
+        dt_h[0] = 1000.0
+        dt_h[1:] = np.maximum(1.0, np.diff(h_times))
+
+        rot_h = np.zeros(h_idx.size, dtype=np.float64)
+        ovlp_h = np.zeros(h_idx.size, dtype=np.float64)
+        rot_h[1:] = ((h_m_act[1:] & h_m_act[:-1]) == 0).astype(np.float64)
+        ovlp_h[1:] = ((h_m_act[1:] & h_m_act[:-1]) != 0).astype(np.float64)
+        chord_h = (h_cnt_act >= 2.0).astype(np.float64)
+
+        hand_rot_rate[h] = float(rot_h[1:].mean())
+        hand_ovlp_rate[h] = float(ovlp_h[1:].mean())
+        hand_chord_rate[h] = float(chord_h.mean())
+        hand_dt_q[h] = (float(np.quantile(dt_h[1:], 0.10)), float(np.quantile(dt_h[1:], 0.25)))
+
+        base_rate = _v_strain_rate_np(dt_h, r_hand, np)
+        fast_rate = _v_strain_rate_np(dt_h, r_fast, np)
+        speed_in_h = float(cfg["hand_in"]["w_base"]) * base_rate + float(cfg["hand_in"]["w_rotation"]) * rot_h * fast_rate
+
+        jk_max_h = np.maximum(col_jack_rate[c0, h_idx], col_jack_rate[c1, h_idx])
+        anc_h = np.maximum(col_anchor[c0, h_idx], col_anchor[c1, h_idx])
+        fjk_h = np.maximum(col_fast_jack[c0, h_idx], col_fast_jack[c1, h_idx])
+        hand_fast_jk_rate[h] = float(fjk_h.mean())
+
+        jack_in_h = jk_max_h * (1.0 + float(cfg["jack_in"]["w_chord"]) * chord_h + float(cfg["jack_in"]["w_anchor"]) * anc_h)
+        cj_in_h = chord_h * (
+            float(cfg["chordjack_in"]["w_jack"]) * jack_in_h
+            + float(cfg["chordjack_in"]["w_overlap"]) * ovlp_h
+            + float(cfg["chordjack_in"]["w_hand"]) * speed_in_h
+        )
+
+        nps1k_h = _rolling_nps_np(h_times, h_cnt_act, h_times, 1000.0, np)
+        nps4k_h = _rolling_nps_np(h_times, h_cnt_act, h_times, 4000.0, np)
+        hand_nps1k_q[h] = _quantiles_4_np(nps1k_h, tail_ratio, np)
+        hand_nps4k_q[h] = _quantiles_4_np(nps4k_h, tail_ratio, np)
+
+        # Exact pure-NumPy block Toeplitz exponential decay on 20 ms grid
+        h_bins = row_bin[h_idx]
+        hst_grid = _exp_decay_grid_np(h_bins, base_rate, n_bins, float(cfg["stamina_in"]["hand_tau"]), np)
+        stam_in_h = (
+            float(cfg["stamina_in"]["w_nps1k"]) * np.log1p(nps1k_h) / log_denom
+            + float(cfg["stamina_in"]["w_nps4k"]) * np.log1p(nps4k_h) / log_denom
+            + float(cfg["stamina_in"]["w_hand"]) * hst_grid[h_bins]
+        )
+
+        in_map = {
+            "speed": speed_in_h,
+            "jack": jack_in_h,
+            "chordjack": cj_in_h,
+            "stamina": stam_in_h,
+        }
+        for sn in hand_stream_names:
+            sc = cfg["streams"][sn]
+            b_grid = _exp_decay_grid_np(h_bins, in_map[sn], n_bins, float(sc["burst_tau"]), np)
+            s_grid = _exp_decay_grid_np(h_bins, in_map[sn], n_bins, float(sc["sustain_tau"]), np)
+            bm = float(sc["burst_mix"])
+            hand_series[sn][h] = (bm * b_grid + (1.0 - bm) * s_grid)[row_bin]
+
+    out = {}
+    for sn in hand_stream_names:
+        L_row, R_row = hand_series[sn][0], hand_series[sn][1]
+        lq = _quantiles_4_np(L_row, tail_ratio, np)
+        rq = _quantiles_4_np(R_row, tail_ratio, np)
+        for qi, qname in enumerate(("q75", "q90", "q97", "tail")):
+            _sym_quad_emit(lq[qi], rq[qi], f"hs_{sn}_{qname}", out)
+        row_hi = np.maximum(L_row, R_row)
+        row_lo = np.minimum(L_row, R_row)
+        _, hi90, hi97, hitail = _quantiles_4_np(row_hi, tail_ratio, np)
+        _, lo90, lo97, _ = _quantiles_4_np(row_lo, tail_ratio, np)
+        out[f"hs_{sn}_instmax_q90"] = hi90
+        out[f"hs_{sn}_instmax_q97"] = hi97
+        out[f"hs_{sn}_instmax_tail"] = hitail
+        out[f"hs_{sn}_instmin_q90"] = lo90
+        out[f"hs_{sn}_instmin_q97"] = lo97
+
+    for q_idx, qname in ((1, "q90"), (2, "q97"), (3, "tail")):
+        _sym_quad_emit(hand_nps1k_q[0][q_idx], hand_nps1k_q[1][q_idx], f"hs_nps1k_{qname}", out)
+        _sym_quad_emit(hand_nps4k_q[0][q_idx], hand_nps4k_q[1][q_idx], f"hs_nps4k_{qname}", out)
+
+    _sym_quad_emit(hand_dt_q[0][0], hand_dt_q[1][0], "hs_dt_q10", out)
+    _sym_quad_emit(hand_dt_q[0][1], hand_dt_q[1][1], "hs_dt_q25", out)
+    _sym_quad_emit(hand_fast_jk_rate[0], hand_fast_jk_rate[1], "hs_fast_jk", out)
+    _sym_quad_emit(hand_rot_rate[0], hand_rot_rate[1], "hs_rot", out)
+    _sym_quad_emit(hand_ovlp_rate[0], hand_ovlp_rate[1], "hs_ovlp", out)
+    _sym_quad_emit(hand_chord_rate[0], hand_chord_rate[1], "hs_chord", out)
+    _sym_quad_emit(hand_streak_max[0], hand_streak_max[1], "hs_streak_max", out)
+    _sym_quad_emit(hand_streak_q90[0], hand_streak_q90[1], "hs_streak_q90", out)
+    return out
