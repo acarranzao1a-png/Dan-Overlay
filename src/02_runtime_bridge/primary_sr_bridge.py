@@ -14,6 +14,8 @@ _sr_core_alg = None
 
 # In-process cache: (abspath, mtime_ns, mod) -> result dict
 _sr_cache: dict[tuple, dict] = {}
+# Lightweight side-cache of raw (all_corners, D_graph, components) for E4 slice/stat alignment
+_sr_curves_cache: dict[tuple, tuple] = {}
 
 # ── Deterministic monotone SR surrogate for custom (non-native) rates ─────────
 #
@@ -253,7 +255,7 @@ def _scale_osu_timings(file_path: str, rate: float) -> str:
     return tmp
 
 
-def analyze_primary_sr(file_path, mod="NM", rate=None):
+def analyze_primary_sr(file_path, mod="NM", rate=None, include_curves=False):
     """Run the primary SR algorithm on an .osu file.
 
     Parameters
@@ -322,7 +324,12 @@ def analyze_primary_sr(file_path, mod="NM", rate=None):
     _rate_for_key = float(rate) if not is_standard_rate else effective_rate
     key = _sr_cache_key(file_path, native_mod, _rate_for_key)
     if key in _sr_cache:
-        return dict(_sr_cache[key])
+        if not include_curves:
+            return dict(_sr_cache[key])
+        if key in _sr_curves_cache:
+            out = dict(_sr_cache[key])
+            out["_sr_curves"] = _sr_curves_cache[key]
+            return out
 
     try:
         import numpy as np
@@ -412,7 +419,11 @@ def analyze_primary_sr(file_path, mod="NM", rate=None):
             "error": None,
         }
         _sr_cache[key] = result
-        return result
+        _sr_curves_cache[key] = (all_corners, D_graph, components)
+        out = dict(result)
+        if include_curves:
+            out["_sr_curves"] = _sr_curves_cache[key]
+        return out
 
     except Exception as exc:
         result = dict(_EMPTY_RESULT)

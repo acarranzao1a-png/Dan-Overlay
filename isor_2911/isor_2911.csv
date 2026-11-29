@@ -1,0 +1,1383 @@
+bid,name,pattern,subPattern,expected,got,delta,deltaAbs
+,Grinding Of The Teeth x1.35,tech,stream tech,18,17.77,-0.230,0.230
+,The Fate of x1.425,stamina,light jumpstream,18,17.50,-0.500,0.500
+,Agoniya (Opium Remix)(theta) x1.1,speed,high stream,18,17.80,-0.200,0.200
+,Rip Me Apart(theta) x1.075,jack,dense chordjack,17.8,18.07,0.270,0.270
+,Exitium(eta),tech,stream tech,17.2,17.17,-0.030,0.030
+,Intersect Thunderbolt-Remix,speed,mid stream,17.2,17.33,0.130,0.130
+,Torment Payback,jack,high chordjack,17.2,17.62,0.420,0.420
+,Collapse of Ego,stamina,dense jumpstream,16.8,16.59,-0.210,0.210
+,Angel Dust (2016 Radio Mix)(zeta),jack,anchor chordjack,15.6,15.74,0.140,0.140
+,northern limit(haku) x1.1,tech,stream tech,16.4,16.79,0.390,0.390
+,Purgatorium(efv2) x1.14,tech,stream tech,16.4,16.78,0.380,0.380
+,Angel Dust (2016 Radio Mix)(zeta old),jack,high chordjack,16.4,16.27,-0.130,0.130
+,Nijuu(zeta),stamina,dense handstream,16.2,15.90,-0.300,0.300
+,Kizuato(efv3) x1.3,speed,staircase,16.2,16.21,0.010,0.010
+,Apocalyptic Premonition x1.05,tech,stream tech,16,16.08,0.080,0.080
+,NEURO-CLOUD-9(efv3),tech,stream tech,16,16.56,0.560,0.560
+,Senkou no Furea(haku) x1.25,stamina,dense handstream,16,15.57,-0.430,0.430
+,HIBACHI,speed,high stream,16,16.08,0.080,0.080
+,Credens Justitiam(haku) x1.1,speed,mid stream,16,15.65,-0.350,0.350
+,Double Universe x1.2,jack,mid chordjack,16,16.21,0.210,0.210
+,Infinity Heaven(180bpm),jack,high chordjack,16,16.09,0.090,0.090
+,Runengon(efv3),stamina,dense handstream,15.7,15.91,0.210,0.210
+,Weird Autumn(spz) x1.4,tech,stream tech,15.6,15.64,0.040,0.040
+,Deadly force - Put an end(e9v3 305bpm),stamina,dense handstream,15.4,15.54,0.140,0.140
+,Finixe(zeta) x1.1,speed,low stream,15.4,15.77,0.370,0.370
+,Forgotten[Collab(2015)] x1.4,tech,jack tech,15.2,15.16,-0.040,0.040
+,Matusa Bomber x1.3,tech,stream tech,15,15.23,0.230,0.230
+,Hitsugi to Futago x1.25,stamina,dense jumpstream,15,15.16,0.160,0.160
+,Ash Statues(wafles)[Inhuman],stamina,dense jumpstream,15,14.89,-0.110,0.110
+,Mario Point[D-Another],speed,low stream,15,15.27,0.270,0.270
+,Shuuten,speed,high stream,15,15.16,0.160,0.160
+,crazy_tek (DJ Noriken Remix)(e9v3),jack,high chordjack,15,14.84,-0.160,0.160
+,Rose Quartz(epsilon) x1.3,jack,high chordjack,15,15.06,0.060,0.060
+,Nhelv(e9v3),tech,stream tech,14.8,15.20,0.400,0.400
+,Kimi to bokueno sousouka,speed,Unsigned,14.8,15.15,0.350,0.350
+,Shuu no hazama,tech,stream tech,14.7,14.71,0.010,0.010
+,Paradigm Shift(e8v2) x1.15,speed,low stream,14.7,14.67,-0.030,0.030
+,Ash Statues(rachel),stamina,dense jumpstream,14.6,14.83,0.230,0.230
+,CRIMSON FIGHTER x1.15,stamina,dense handstream,14.6,14.77,0.170,0.170
+,Amatsukami x1.15,speed,high stream,14.6,14.55,-0.050,0.050
+,Lalala.Refrain(sp7v2) x1.1,speed,mid stream,14.6,14.63,0.030,0.030
+,Tactical Railroad(ATTang),speed,high stream,14.6,14.35,-0.250,0.250
+,Hayabusa(e8v3),jack,high chordjack,14.6,14.51,-0.090,0.090
+,Search And Destroy(Ena) x1.25,stamina,dense handstream,14.6,14.74,0.140,0.140
+3755310,Death Melody(e8v2) x1.25,stamina,dense handstream,14.5,14.63,0.130,0.130
+3793145,Stay Alive (Zekk Remix) x1.25,speed,mid stream,14.5,14.36,-0.140,0.140
+,Paraclete -Miracle,speed,low stream,14.5,14.35,-0.150,0.150
+,Alpha,tech,stream tech,14.4,14.14,-0.260,0.260
+,Ankoku Butoukai,tech,mix tech,14.4,14.13,-0.270,0.270
+,Kaguyahime(mintapril) x1.2,tech,mix tech,14.4,14.29,-0.110,0.110
+3535953,Heaven's Fall(e7v3) x1.4,stamina,dense handstream,14.4,14.18,-0.220,0.220
+,Ash Statues(wafles)[Passable],stamina,light jumpstream,14.4,14.17,-0.230,0.230
+,Pine Nut,speed,high stream,14.4,13.98,-0.420,0.420
+4619271,LiFE Garden(e7v3) x1.05,jack,high chordjack,14.4,14.19,-0.210,0.210
+,Crescent Moon Boss Battle x1.05,tech,stream tech,14,14.03,0.030,0.030
+4118932,FUTURE DOMINATORS(delta) x1.3,stamina,dense handstream,14,14.09,0.090,0.090
+1753423,Quadraphinix x1.5,stamina,dense handstream,14,13.95,-0.050,0.050
+3353155,Volcanic(delta),speed,high stream,14,13.93,-0.070,0.070
+,STRONG 280(isxi),jack,dense chordjack,14,14.16,0.160,0.160
+1344787,Aquaris(snover) x1.3,jack,low chordjack,14,14.00,0.000,0.000
+,Ascension to heaven(sp6v2) x0.975,speed,Unsigned,13.8,13.96,0.160,0.160
+,Nhelv(Guilhermeziat),tech,jack tech,13.6,13.62,0.020,0.020
+1158912,Shadows of Cats(tachyon) x1.2,tech,stream tech,13.6,14.11,0.510,0.510
+,The Empress(delta),stamina,dense handstream,13.6,13.65,0.050,0.050
+,Nopea,speed,mid stream,13.6,13.83,0.230,0.230
+3477121,Pastel Subliminal,speed,Unsigned,13.5,13.82,0.320,0.320
+,Extraction,tech,Unsigned,13.4,13.42,0.020,0.020
+,Tornado [Devastation](interliser),tech,mix tech,13.4,13.30,-0.100,0.100
+,Cyber Inductance(tachyon) x1.4,stamina,dense jumpstream,13.4,13.53,0.130,0.130
+3477045,Electric Angel(e5v3) x1.2,speed,high stream,13.4,13.33,-0.070,0.070
+,Angel Dust(tachyon),speed,high stream,13.4,13.36,-0.040,0.040
+,Defeat awaken battle ship,jack,high chordjack,13.4,13.20,-0.200,0.200
+,WE LUV LAMA(gamma) x1.2,stamina,dense jumpstream,13,13.32,0.320,0.320
+,Reflec Streamz(gamma),speed,low stream,13,13.45,0.450,0.450
+,Break(loved) x1.1,jack,high chordjack,13,13.40,0.400,0.400
+,Sendan Life(OpakyL),jack,dense chordjack,13,13.06,0.060,0.060
+,Unsan-musho,tech,stream tech,12.8,13.33,0.530,0.530
+,Sonesaki Shinju(sp5v2) x0.925,speed,Unsigned,12.7,12.86,0.160,0.160
+,Fastest Crash (gamma),tech,stream tech,12.6,12.92,0.320,0.320
+,Shinbatsu o Tadori Kyoukotsu ni Itaru(evening),stamina,dense jumpstream,12.6,12.89,0.290,0.290
+,Bring Our Ignition Back x1.1,jack,mid chordjack,12.6,12.51,-0.090,0.090
+,Japanese Transformation(fullerene),stamina,dense jumpstream,12.5,12.55,0.050,0.050
+,Crystal World -Fracture-,speed,Unsigned,12.5,13.19,0.690,0.690
+,IMAGE -MATERIAL- Version 0(luminal),stamina,light handstream,12.4,12.18,-0.220,0.220
+,Lolit Speed,stamina,dense jumpstream,12.4,10.88,-1.520,1.520
+,Pure Ruby,speed,Unsigned,12.4,12.29,-0.110,0.110
+,Odin(fullerene),speed,high stream,12.4,12.38,-0.020,0.020
+,Mario Point[D-Hyper],speed,low stream,12.4,11.51,-0.890,0.890
+,ZENITHALIZE,jack,high chordjack,12.4,12.69,0.290,0.290
+,IMAGE -MATERIAL- Version 0(fullerene),stamina,light handstream,12.3,12.23,-0.070,0.070
+,YELL!(e4v2),speed,Unsigned,12.2,12.15,-0.050,0.050
+,Asymmetrical Grooves,tech,Unsigned,12,12.22,0.220,0.220
+,Blue Planet,tech,stream tech,12,12.30,0.300,0.300
+,Time to Say Goodbye(beta),stamina,dense jumpstream,12,11.59,-0.410,0.410
+,Amber Starlight(beta),speed,low stream,12,11.75,-0.250,0.250
+,Paradigm Shift(beta),jack,high chordjack,12,11.98,-0.020,0.020
+,Edison(e3v3) x1.15,jack,mid chordjack,12,11.42,-0.580,0.580
+,Akasha(sp3v2) x0.88,speed,Unsigned,11.7,11.36,-0.340,0.340
+,End Time(e3v2) x1.1,speed,Unsigned,11.5,11.43,-0.070,0.070
+,INTERNET OVERDOSE x1.05,tech,stream tech,11.4,12.01,0.610,0.610
+,Euthanasia x1.05,speed,Unsigned,11.2,11.50,0.300,0.300
+,LazorBeamz,stamina,light jumpstream,11,11.12,0.120,0.120
+,Makiba(alpha),speed,low stream,11,11.45,0.450,0.450
+,Dark Sambaland,jack,high chordjack,11,10.96,-0.040,0.040
+,Odoru Mizushibuki x1.1,tech,jack tech,10.8,11.08,0.280,0.280
+,Towards the Horizon,tech,Unsigned,10.8,11.66,0.860,0.860
+,P8107 x0.95,speed,low stream,10.8,11.87,1.070,1.070
+,Message(e2v2),speed,low stream,10.7,10.89,0.190,0.190
+,Moment x1.05,jack,high chordjack,10.6,10.35,-0.250,0.250
+,Shin Takarajim(sp2v2),speed,Unsigned,10.5,10.54,0.040,0.040
+,Torikago,speed,mid stream,10.4,10.48,0.080,0.080
+,The Lost Dedicated(loved),jack,high chordjack,10.4,10.99,0.590,0.590
+,Eiya no Parade x1.05,speed,low stream,10.3,10.48,0.180,0.180
+,Dope Monkeys x1.02,speed,low stream,10.1,9.50,-0.600,0.600
+,Tailin no Soul x1.2,tech,stream tech,10,9.78,-0.220,0.220
+,Rave 7 [Hard] x1.1,tech,stream tech,10,10.80,0.800,0.800
+,Chandelier(10),stamina,dense jumpstream,10,10.53,0.530,0.530
+,Oh Curry! x0.9,speed,staircase,10,9.59,-0.410,0.410
+,The Lost Dedicated(10),jack,high chordjack,10,10.97,0.970,0.970
+,Cicadidae,tech,stream tech,9,9.28,0.280,0.280
+,Firmament Castle Velier(9) x1.05,stamina,dense jumpstream,9,10.16,1.160,1.160
+,Disconnected Trance(9),speed,low stream,9,8.59,-0.410,0.410
+,Scorpion Dance,jack,high chordjack,9,10.11,1.110,1.110
+,Can't Take my Eyes,jack,low chordjack,9,9.10,0.100,0.100
+,RATO,tech,stream tech,8,7.82,-0.180,0.180
+,Anguish(8),stamina,dense jumpstream,8,8.48,0.480,0.480
+,Trickstarz,speed,staircase,8,8.74,0.740,0.740
+,To The Limit(8),jack,high chordjack,8,8.63,0.630,0.630
+,WAVE,tech,mix tech,7,6.93,-0.070,0.070
+,Hymn,stamina,light jumpstream,7,7.28,0.280,0.280
+,Last Chance,jack,Unsigned,7,6.76,-0.240,0.240
+,Five Five Five Guys,speed,low stream,6.6,7.18,0.580,0.580
+,M-A[Expert Lv.15],stamina,dense jumpstream,6.2,6.49,0.290,0.290
+,The Bird's Midair Heatstroke,tech,Unsigned,6,5.98,-0.020,0.020
+,Luv Lab 22ate!,speed,mid stream,6,6.86,0.860,0.860
+,SOS,speed,mid stream,6,5.94,-0.060,0.060
+,Sweet Cherry X,jack,Unsigned,6,6.07,0.070,0.070
+,Back to the Gate[Lv.5100],stamina,dense jumpstream,6,6.70,0.700,0.700
+,Brainfog,tech,Unsigned,5,4.80,-0.200,0.200
+,Elektric U-Phoria,stamina,dense jumpstream,5,5.62,0.620,0.620
+,Palette GAMMA[Abstract],speed,low stream,5,5.06,0.060,0.060
+,TDPDG,speed,low stream,5,5.19,0.190,0.190
+,Energy Flower 3007,jack,Unsigned,5,4.70,-0.300,0.300
+,Angel Of Darkness,stamina,light jumpstream,4.2,4.32,0.120,0.120
+,Ephemera,tech,Unsigned,4,4.40,0.400,0.400
+,Shannon's Theorem,tech,stream tech,4,4.05,0.050,0.050
+,CrossOver,jack,Unsigned,4,3.47,-0.530,0.530
+,Kirlian Shores,tech,Unsigned,3,2.23,-0.770,0.770
+,True Blue,stamina,Unsigned,3,3.05,0.050,0.050
+,Entelechia,speed,mid stream,3,2.65,-0.350,0.350
+,Dimension Trippere!!!!,jack,Unsigned,3,2.55,-0.450,0.450
+,Vermillion,tech,Unsigned,2,2.05,0.050,0.050
+,Eternal Drain,stamina,Unsigned,2,2.01,0.010,0.010
+,Snow Storm,speed,Unsigned,2,2.22,0.220,0.220
+,Flashes,jack,Unsigned,2,2.31,0.310,0.310
+,Want U 2,tech,Unsigned,1,1.18,0.180,0.180
+,Tommorow Perfume,stamina,Unsigned,1,1.91,0.910,0.910
+,Shelter,speed,Unsigned,1,0.85,-0.150,0.150
+,Miracle Chance,jack,Unsigned,1,0.92,-0.080,0.080
+3079544,Night Club Junkie x0.95,speed,low stream,14.6,14.60,0.000,0.000
+3079545,Night Club Junkie,speed,low stream,15,15.00,0.000,0.000
+3933034,kizuato x1.25,speed,staircase,15.8,15.82,0.020,0.020
+3933037,kizuato x1.3,speed,staircase,16.2,16.28,0.080,0.080
+4692665,Everything Black x0.95,speed,high stream,14.8,14.61,-0.190,0.190
+4692669,Everything Black,speed,high stream,15.2,15.05,-0.150,0.150
+1455989,Moon Gate,speed,high stream,13,13.05,0.050,0.050
+5111540,Angel Dust(spz),stamina,light handstream,16.4,16.26,-0.140,0.140
+5195389,Lolit Speed x1.13,stamina,dense jumpstream,14,13.59,-0.410,0.410
+1305297,Tornado,tech,jacky tech,13.4,13.17,-0.230,0.230
+2196118,Kaguyahime x1.2,tech,jacky tech,14.4,14.25,-0.150,0.150
+1065834,Big Brother,tech,stream tech,10,10.26,0.260,0.260
+2877294,STRONG 280(11bit),stamina,dense handstream,14.4,14.12,-0.280,0.280
+716700,slavik goblins,stamina,dense handstream,13.7,13.64,-0.060,0.060
+1429738,star of andromeda,jack,low chordjack,11,10.72,-0.280,0.280
+3150955,star of andromeda x1.1,jack,low chordjack,13,12.63,-0.370,0.370
+3150957,star of andromeda x1.2,jack,low chordjack,13.9,13.73,-0.170,0.170
+3150959,star of andromeda x1.3,jack,low chordjack,15,14.32,-0.680,0.680
+3580775,star of andromeda x1.4,jack,low chordjack,16,15.19,-0.810,0.810
+2552927,paranoia,jack,low chordjack,10,10.14,0.140,0.140
+3260902,The Truth Never Spoken,jack,mid chordjack,12.6,12.64,0.040,0.040
+2308001,Vertex Beta(spz cut),jack,mid chordjack,15.8,15.43,-0.370,0.370
+4706643,EVERYTHING BLACK,jack,high chordjack,13.6,15.05,1.450,1.450
+3535951,Heaven's Fall x1.3,stamina,dense handstream,13.6,13.70,0.100,0.100
+3107371,Rude Buster (Camellia Remix),stamina,dense handstream,14,13.80,-0.200,0.200
+3107368,Rude Buster (Camellia Remix) x1.1,stamina,dense handstream,15,14.48,-0.520,0.520
+1937582,Love is War x1.3,stamina,dense handstream,13.6,13.92,0.320,0.320
+2553924,ametsuchi x1.2,jack,low chordjack,8.6,8.31,-0.290,0.290
+,Oceanus(xfpsb1),ln,hybrid,9.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Otenba Koimusume,ln,density,9.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Gunjou Infinity [Buffed] (Cut),ln,speed,9.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Orca [Broken-],ln,tech,9.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Hanatachi ni Kibouwo 1.15x,ln,hybrid,10.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4246503,Akasha 1.05x,ln,density,10.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Ano Yume o Nazotte (Cut) 1.15x,ln,speed,10.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Yoru ni Kakeru (xfpsb2 Cut) 1.05x,ln,tech,10.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,L4.8TS,ln,hybrid,11.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Utakatayo Ikanaide [LN Edit] (Cut) 1.265x,ln,density,11.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,bullet 1.15x,ln,speed,11.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,HAMELN [Fanger] (Cut),ln,tech,11.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Aegleseeker [Galaxy+],ln,hybrid,12.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,finorza (Cut),ln,density,12.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Kokoro no Shitsuryou (Edit),ln,speed,12.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Unmei no Haguruma (Edit),ln,tech,12.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,ReviveR,ln,hybrid,13.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Unleashed World 1.075x,ln,density,13.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Kairikou 1.125x,ln,speed,13.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Identity Part 5 1.05x,ln,tech,13.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Exitium 1.025x,ln,hybrid,14.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Ultrasonic Anthem [Ultimate+] 1.1x,ln,density,14.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Decoy 1.025x,ln,speed,14.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Flamewall (Cut) [Edit] 1.15x,ln,tech,14.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Snow Drive (Cut) 1.225x,ln,hybrid,15.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Kaku mo Yuubi na Hi to Narite (Cut) 1.1x,ln,density,15.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Tojita Sekai (xfpsbF Cut),ln,speed,15.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+,Shuu no Hazama (xfpsbF Cut) 1.15x,ln,tech,15.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608742,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Doki Doki Literature Club! ~ 2nd ~ (Marathon)],ln,hybrid,2,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608744,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Hitorigoto ~ 1st ~ (Marathon)],ln,hybrid,1,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608739,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [aura ~ 3rd ~ (Marathon)],ln,hybrid,3,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608750,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Otenba Koimusume ~ 4th ~ (Marathon)],ln,hybrid,4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608751,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Pink Gold ~ 5th ~ (Marathon)],ln,hybrid,5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608745,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Koborezu no Negaigoto ~ 6th ~ (Marathon)],ln,hybrid,6,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608749,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Missing Banquet ~ 8th ~ (Marathon)],ln,hybrid,8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608752,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Rock It ~ 7th ~ (Marathon)],ln,hybrid,7,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608741,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Dodger's Gadget ~ 9th ~ (Marathon)],ln,hybrid,9,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4614499,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [towa no maigo 1.1x ~ 10th ~ (Marathon)],ln,hybrid,10,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608747,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Kyouki Ranmai ~ Yoru ~ (Marathon)],ln,hybrid,13,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608743,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Enigma 1.1x ~ Yoake ~ (Marathon)],ln,hybrid,11,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608740,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Carnation [ck remix] 1.05x ~ Yuugure ~ (Marathon)],ln,hybrid,12,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608753,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Protoflicker 1.25x ~ Yokaze ~ (Marathon)],ln,hybrid,16,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608748,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Mare Nectaris ~ Yami ~ (Marathon)],ln,hybrid,14,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608746,Various Artists - 4K LN Dan Courses v2 ~ Stage 1 Map Pack ~ [Kodoku no Kakurenbo 1.15x ~ Yume ~ (Marathon)],ln,hybrid,15,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608999,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Dango Daikazoku ~ 1st ~ (Marathon)],ln,release,1,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4614497,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [SPF 420 ~ 2nd ~ (Marathon)],ln,release,2,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609008,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Power To Progress ~ 6th ~ (Marathon)],ln,release,6,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609001,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Gee ~ 4th ~ (Marathon)],ln,release,4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609011,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [silver temple ~ 3rd ~ (Marathon)],ln,release,3,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609004,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [MilK ~ 5th ~ (Marathon)],ln,release,5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609010,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Shotgun Senorita [Zardonic Remix] ~ 8th ~ (Marathon)],ln,release,8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609007,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [On the FM ~ 7th ~ (Marathon)],ln,release,7,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609009,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Raijin no Hidariude ~ 9th ~ (Marathon)],ln,release,9,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609000,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Dopamine ~ 10th ~ (Marathon)],ln,release,10,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609006,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [No. 6 ~ Yuugure ~ (Marathon)],ln,tech,12,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4608998,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Avalon no oka ~ Yoake ~ (Marathon)],ln,inverse,11,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609003,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Intersect Thunderbolt -Remix ~ Yoru ~ (Marathon)],ln,tech,13,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609002,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Inaiinai isonshou 1.25x ~ Yume ~ (Marathon)],ln,tech,15,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609005,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Nhelv 1.05x ~ Yami ~ (Marathon)],ln,tech,14,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609012,Various Artists - 4K LN Dan Courses v2 ~ Stage 2 Map Pack ~ [Cinderella Cage -Trancecore Mix- 1.6x ~ Yokaze ~ (Marathon)],ln,tech,16,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609086,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Nerevar Rising ~ 1st ~ (Marathon)],ln,inverse,1,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609080,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Heartbeats ~ 2nd ~ (Marathon)],ln,inverse,2,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609079,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [future gazer ~ 4th ~ (Marathon)],ln,inverse,4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609081,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [i use raw expectation to unlock placebo. ~ 3rd ~ (Marathon)],ln,inverse,3,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609076,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [ 3 ~ 7th ~ (Marathon)],ln,inverse,7,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609085,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Mousou Express [Remix] ~ 6th ~ (Marathon)],ln,inverse,6,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609087,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Promise ~ 5th ~ (Marathon)],ln,inverse,5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609088,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Sakase natsuzora koi no hana. ~ 8th ~ (Marathon)],ln,inverse,8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609077,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [cold planet ~ 9th ~ (Marathon)],ln,inverse,9,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609084,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Love is War ~ Yoake ~ (Marathon)],ln,density,11,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609089,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Sakura Trip 1.15x ~ 10th ~ (Marathon)],ln,inverse,10,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609078,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [ENDYMION ~ Yuugure ~ (Marathon)],ln,density,12,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609083,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Literal Crystal In The Cyphisonia 1.15x ~ Yoru ~],ln,density,13,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609082,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Indomitable Spirit [Hommarju Remix] 1.5x ~ Yami ~ (Marathon)],ln,density,14,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4614495,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [Lancelot -Flame of the Rebellion- 1.35x ~ Yokaze ~ (Marathon)],ln,density,16,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609090,Various Artists - 4K LN Dan Courses v2 ~ Stage 3 Map Pack ~ [White Hair Little Swords Girl 1.025x ~ Yume ~ (Marathon)],ln,density,15,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609231,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Trickl4sh 220 ~ 1st ~ (Marathon)],ln,density,1,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609229,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Rockhill ~ 2nd ~ (Marathon)],ln,density,2,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609227,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [OVERDRIVERS ~ 3rd ~ (Marathon)],ln,density,3,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609221,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Blacksphere ~ 5th ~ (Marathon)],ln,density,5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609217,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [#FairyJoke #SDVX_Edit ~ 4th ~ (Marathon)],ln,density,4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609220,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Berry Go!! ~ 6th ~ (Marathon)],ln,density,6,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609228,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Owari to Hajimari no Oto ~ 8th ~ (Marathon)],ln,density,8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4614493,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Tsumibito ~ 7th ~ (Marathon)],ln,density,7,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609226,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Ordinary world ~ 9th ~ (Marathon)],ln,density,9,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609222,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [Element of SPADA 1.1x ~ 10th ~ (Marathon)],ln,speed,12,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609219,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [asphyxia 1.05x ~ Yoake ~ (Marathon)],ln,speed,11,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609230,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [The lost ~ Yami ~ (Marathon)],ln,speed,14,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609225,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [NUCLEAR-STAR ~ Yume ~ (Marathon)],ln,speed,15,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609224,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [NEURO-CLOUD-9 ~ Yoru ~ (Marathon)],ln,speed,13,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4609232,Various Artists - 4K LN Dan Courses v2 ~ Stage 4 Map Pack ~ [R U Still xxxx 1.15x ~ Yokaze ~ (Marathon)],ln,speed,16,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4351661,Laur - Kokushi musou [World's Final End (17th edit)],ln,Unsigned,17,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4517847,Ludicin - Onus Rēgulus [In Abyss],ln,Unsigned,17,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+5029140,Various Artist - 4K LN Dan Courses - EXTRA - [17th Dan - Yeehee (Marathon)],ln,Unsigned,17,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+5366651,Ludicin - Blossom of Ashes [Divination of Calamity],ln,density,14.5,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+5366777,takehirotei - 定时地狱 ~The Perpetual Chaotically Unsynced Pendulum~ [Convergence],ln,Unsigned,14,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4824023,Laur - 国士無双 [LN bukbuk],ln,Unsigned,14.8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4732296,ウォルピスカーター - Oxalis [Imitation],ln,Unsigned,13.6,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4652576,Xyris - Eviternity [LN Eviternity],ln,Unsigned,14.4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+3793375,ああ…翡翠茶漬け… - stεganography [Cipher Encryption],ln,Unsigned,13.8,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4398536,Various Artists - Begin's 4K LN Pack Level 3 [Nanahoshi Kangengakudan - Andromeda],ln,density,15.2,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+4398537,Various Artists - Begin's 4K LN Pack Level 3 [ROKINA - Icicle Stinger],ln,density,15.4,Invalid: ISOR 4K RC does not support LN benchmark rows,,
+2808346,Dark Sambaland[Easy](mizuki) x1.05,jack,anchor chordjack,14.6,14.33,-0.270,0.270
+3580764,Dark Sambaland[Easy](mizuki) x1.2,jack,anchor chordjack,16.4,15.98,-0.420,0.420
+3245370,Martial Arts(xingren),jack,anchor chordjack,10.5,9.92,-0.580,0.580
+3245369,Martial Arts(xingren) x1.05,jack,anchor chordjack,11,11.18,0.180,0.180
+3245376,Martial Arts(xingren) x1.3,jack,anchor chordjack,14.6,14.59,-0.010,0.010
+3245375,Martial Arts(xingren) x1.35,jack,anchor chordjack,15,15.04,0.040,0.040
+3245377,Martial Arts(xingren) x1.4,jack,anchor chordjack,15.4,15.46,0.060,0.060
+3887441,Echo(ice v) x1.1,jack,anchor chordjack,14.5,14.59,0.090,0.090
+4485050,Deep Down(shibeplanet) x0.95,jack,anchor chordjack,12.4,12.49,0.090,0.090
+4496828,Deep Down(shibeplanet),jack,anchor chordjack,13.4,13.55,0.150,0.150
+4485051,Deep Down(shibeplanet) x1.05,jack,anchor chordjack,13.8,13.96,0.160,0.160
+3918921,Deep Down(shibeplanet) x1.1,jack,anchor chordjack,14.4,14.31,-0.090,0.090
+4485052,Deep Down(shibeplanet) x1.15,jack,anchor chordjack,15,14.92,-0.080,0.080
+3918922,Deep Down(shibeplanet) x1.2,jack,anchor chordjack,15.4,15.42,0.020,0.020
+4485053,Deep Down(shibeplanet) x1.25,jack,anchor chordjack,16,15.87,-0.130,0.130
+1347529,Precious You(frolica) x1.1,jack,anchor chordjack,11,11.49,0.490,0.490
+1347530,Precious You(frolica) x1.2,jack,anchor chordjack,12.8,13.26,0.460,0.460
+1347531,Precious You(frolica) x1.3,jack,anchor chordjack,14,14.20,0.200,0.200
+3875257,Zillion Lights(rachel),jack,anchor chordjack,13.8,13.89,0.090,0.090
+3875255,Zillion Lights(rachel) x1.1,jack,anchor chordjack,14.5,14.81,0.310,0.310
+3875256,Zillion Lights(rachel) x1.2,jack,anchor chordjack,15.5,15.72,0.220,0.220
+1612787,Far in the blue sky[42](1nar) x0.9,jack,anchor chordjack,13,12.86,-0.140,0.140
+2793588,Far in the blue sky[42](1nar) x0.95,jack,anchor chordjack,13.9,13.78,-0.120,0.120
+2793593,Far in the blue sky[42](1nar),jack,anchor chordjack,14.4,14.19,-0.210,0.210
+2793589,Far in the blue sky[42](2nar) x1.05,jack,anchor chordjack,14.7,14.82,0.120,0.120
+2793590,Far in the blue sky[42](2nar) x1.1,jack,anchor chordjack,15.4,15.23,-0.170,0.170
+2793591,Far in the blue sky[42](2nar) x1.15,jack,anchor chordjack,15.7,15.82,0.120,0.120
+2793592,Far in the blue sky[42](2nar) x1.2,jack,anchor chordjack,16,16.34,0.340,0.340
+2295003,Daichi ni Saku Senritsu(rachel) x1.1,jack,anchor chordjack,12,12.41,0.410,0.410
+2295004,Daichi ni Saku Senritsu(rachel) x1.2,jack,anchor chordjack,13.9,13.82,-0.080,0.080
+2295005,Daichi ni Saku Senritsu(rachel) x1.3,jack,anchor chordjack,14.4,14.50,0.100,0.100
+2295006,Daichi ni Saku Senritsu(rachel) x1.4,jack,anchor chordjack,15.4,15.17,-0.230,0.230
+3442422,PAM!!!(mongol) x1.1,jack,dense chordjack,13.4,13.67,0.270,0.270
+3442423,PAM!!!(mongol) x1.2,jack,dense chordjack,14.6,14.35,-0.250,0.250
+3442424,PAM!!!(mongol) x1.3,jack,dense chordjack,15,15.26,0.260,0.260
+3442426,PAM!!!(mongol),jack,dense chordjack,12,11.81,-0.190,0.190
+3442425,PAM!!!(mongol) x1.4,jack,dense chordjack,16.2,16.14,-0.060,0.060
+4405082,Onyx Veil(ltd),jack,dense chordjack,14.5,14.24,-0.260,0.260
+4405077,Onyx Veil(ltd) x1.1,jack,dense chordjack,15.4,15.24,-0.160,0.160
+3749286,KING(ade maine) x0.95,jack,dense chordjack,14.6,14.87,0.270,0.270
+3749289,KING(ade maine),jack,dense chordjack,15.4,15.50,0.100,0.100
+3749288,KING(ade maine) x1.05,jack,dense chordjack,16,16.16,0.160,0.160
+3110936,Sendan Life(opakyl) x1.2,jack,dense chordjack,15,14.83,-0.170,0.170
+1889333,CG901B[impossible](rachel) x0.9,jack,dense chordjack,11,10.76,-0.240,0.240
+1889340,CG902B[impossible](rachel),jack,dense chordjack,13.2,13.05,-0.150,0.150
+1889336,CG903B[impossible](rachel) x1.1,jack,dense chordjack,14.1,14.20,0.100,0.100
+1889338,CG904B[impossible](rachel) x1.2,jack,dense chordjack,15,15.18,0.180,0.180
+2808366,Tsuki Ai Tsuki Yo(zino) x1.1,jack,dense chordjack,14.6,14.91,0.310,0.310
+3321433,Exile(rachel),jack,dense chordjack,14.6,14.76,0.160,0.160
+3321436,Mutwa(rachel),jack,dense chordjack,16,16.10,0.100,0.100
+3249972,Why We Lose(ena) x1.3,jack,dense chordjack,12,12.12,0.120,0.120
+3249973,Why We Lose(ena) x1.4,jack,dense chordjack,13.4,13.47,0.070,0.070
+2690149,Lemon Tree(lemmie),jack,dense chordjack,14,13.99,-0.010,0.010
+3663002,STRONG 280(isxi) x1.25,jack,dense chordjack,16.4,16.45,0.050,0.050
+2827581,ch3rry(my angel koishi) x1.4,stamina,dense handstream,14,14.29,0.290,0.290
+2486099,Sorairo Days(icyworld) x1.5,stamina,dense handstream,14.1,14.14,0.040,0.040
+5195214,ANOMALY(lynessa) x1.31,stamina,dense handstream,14,13.77,-0.230,0.230
+3123873,FUTURE DOMINATORS(icyworld),stamina,dense handstream,9,9.57,0.570,0.570
+3123869,FUTURE DOMINATORS(icyworld) x1.1,stamina,dense handstream,11,11.58,0.580,0.580
+3123870,FUTURE DOMINATORS(icyworld) x1.2,stamina,dense handstream,13.2,13.40,0.200,0.200
+3123871,FUTURE DOMINATORS(icyworld) x1.3,stamina,dense handstream,14,14.11,0.110,0.110
+3123872,FUTURE DOMINATORS(icyworld) x1.4,stamina,dense handstream,14.6,14.78,0.180,0.180
+5430558,Cartoon Candy(lynessa) x1.05,stamina,dense handstream,14,13.99,-0.010,0.010
+4681531,Cartoon Candy(lynessa) x1.2,stamina,dense handstream,15.2,15.33,0.130,0.130
+3593323,Blackmagik Blazing(teradora),stamina,dense handstream,14,13.96,-0.040,0.040
+3928951,Ragnarok(lynessa) x1.07,stamina,dense handstream,13.4,13.48,0.080,0.080
+4421699,H.A.R.D.C.O.R.E(dannypx),stamina,dense handstream,12.8,12.38,-0.420,0.420
+1644635,Zenon(halogen) x1.5,stamina,dense handstream,14,13.99,-0.010,0.010
+3681222,CRIMSON FIGHTER[Armageddon](oxalicacid) x0.9,stamina,dense handstream,11.8,11.86,0.060,0.060
+2168030,SILENT DESERT(teradora),stamina,dense handstream,14.4,13.98,-0.420,0.420
+3755311,SILENT DESERT(e9v2) x1.2,stamina,dense handstream,16.4,16.54,0.140,0.140
+3588134,Nibelungen(lynessa) x1.1,stamina,dense handstream,13,12.91,-0.090,0.090
+3535954,Heavens Fall(teradora),stamina,dense handstream,9,9.08,0.080,0.080
+3535945,Heavens Fall(teradora) x1.05,stamina,dense handstream,9.5,9.83,0.330,0.330
+3535947,Heavens Fall(teradora) x1.1,stamina,dense handstream,10.5,10.57,0.070,0.070
+3535946,Heavens Fall(teradora) x1.15,stamina,dense handstream,11.4,11.80,0.400,0.400
+3535949,Heavens Fall(teradora) x1.2,stamina,dense handstream,12.5,12.64,0.140,0.140
+3535948,Heavens Fall(teradora) x1.25,stamina,dense handstream,13,13.39,0.390,0.390
+3535950,Heavens Fall(teradora) x1.35,stamina,dense handstream,14,13.96,-0.040,0.040
+3535952,Heavens Fall(teradora) x1.45,stamina,dense handstream,14.7,14.64,-0.060,0.060
+4133253,Love is War(night bunny) x1.15,stamina,dense handstream,12.4,12.20,-0.200,0.200
+5407219,Love is War(night bunny) x1.33,stamina,dense handstream,14,14.04,0.040,0.040
+4632845,Dimension War(oceanus),stamina,dense handstream,15.4,14.97,-0.430,0.430
+4758417,KOKUSHIMUSOU(oceanus) x0.95,stamina,dense handstream,15.4,15.51,0.110,0.110
+4758412,KOKUSHIMUSOU(oceanus),stamina,dense handstream,16,15.97,-0.030,0.030
+1753421,Quadraphinix(xay) x1.3,stamina,dense handstream,12.4,12.33,-0.070,0.070
+1753422,Quadraphinix(xay) x1.4,stamina,dense handstream,13.5,13.54,0.040,0.040
+5120065,MEGALOMANIA(omni),stamina,dense handstream,14,13.84,-0.160,0.160
+2110279,MEGALOMANIA(rachel),stamina,dense handstream,14,13.93,-0.070,0.070
+3850572,Perfect Cherry Storm(teradora) x1.45,stamina,dense handstream,14.6,14.99,0.390,0.390
+4786209,Inner Universe(teradora) x1.885,stamina,dense handstream,16.6,16.18,-0.420,0.420
+5370949,Inner Universe(teradora) x1.755,stamina,dense handstream,15.4,15.49,0.090,0.090
+1304131,Chaoz Airflow(icyworld) x1.2,stamina,dense handstream,10.4,9.78,-0.620,0.620
+4476886,Bluenation(xingyue) x1.2,stamina,dense handstream,11,11.04,0.040,0.040
+4476891,Bluenation(xingyue) x1.4,stamina,dense handstream,13.6,13.80,0.200,0.200
+4476908,Bluenation(xingyue) x1.45,stamina,dense handstream,13.9,14.02,0.120,0.120
+3850571,STRONG 280(sp7v2),stamina,dense handstream,14.6,14.64,0.040,0.040
+2292214,Serment(xingyue) x1.3,stamina,dense handstream,13.7,13.77,0.070,0.070
+473228,FREEDOM DIVE(DIMENSIONS),stamina,dense jumpstream,10,10.80,0.800,0.800
+3157010,Fragment(my angel koish) x1.4,stamina,dense jumpstream,13,13.53,0.530,0.530
+1453293,Burst Linker(wafles) x1.3,stamina,dense jumpstream,12.6,12.64,0.040,0.040
+5195395,Burst Linker(wafles) x1.47,stamina,dense jumpstream,14,14.01,0.010,0.010
+1938168,Cyber Inductance(icyworld) x1.3,stamina,dense jumpstream,12,12.07,0.070,0.070
+4589562,Cyber Inductance(icyworld) x1.47,stamina,dense jumpstream,14,13.93,-0.070,0.070
+2196122,Cyber Inductance(icyworld) x1.7,stamina,dense jumpstream,15.4,15.49,0.090,0.090
+4310620,Cyber Inductance(icyworld) x1.525,stamina,dense jumpstream,14.4,14.19,-0.210,0.210
+1699290,Pacific Girls(icyworld) x1.5,stamina,dense jumpstream,15,14.84,-0.160,0.160
+3854148,Over the Fullereneshift(fullerene) x1.4,stamina,dense jumpstream,13.8,13.92,0.120,0.120
+1425975,Japanese Transformation(fullerene) x1.2,stamina,dense jumpstream,14.5,14.47,-0.030,0.030
+787944,The Empress(underjoy) x1.05,stamina,dense jumpstream,14,13.98,-0.020,0.020
+2701198,Time to Say Goodbye(halogen) x1.15,stamina,dense jumpstream,14,13.95,-0.050,0.050
+2701200,Time to Say Goodbye(halogen) x1.2,stamina,dense jumpstream,14.3,14.17,-0.130,0.130
+2633097,Sakazuki(Rachel),jack,high chordjack,12.8,13.09,0.290,0.290
+4597208,Sakazuki(Rachel) x1.05,jack,high chordjack,13.4,13.77,0.370,0.370
+3630235,Sakazuki(Rachel) x1.1,jack,high chordjack,14.1,14.20,0.100,0.100
+3630234,Sakazuki(Rachel) x0.9,jack,high chordjack,11.8,10.98,-0.820,0.820
+3630236,Sakazuki(Rachel) x1.2,jack,high chordjack,14.8,14.99,0.190,0.190
+3630237,Sakazuki(Rachel) x1.3,jack,high chordjack,16,16.12,0.120,0.120
+3663000,Sakazuki(Rachel) x1.35,jack,high chordjack,16.5,16.49,-0.010,0.010
+3521930,Hiasobi(focogamer) x1.1,jack,high chordjack,12.8,12.80,0.000,0.000
+3521932,Hiasobi(focogamer) x1.2,jack,high chordjack,13.9,14.03,0.130,0.130
+3928116,Joker(Rachel),jack,high chordjack,15.4,15.28,-0.120,0.120
+3887322,Dark Sambaland x1.2,jack,high chordjack,13.8,14.16,0.360,0.360
+1705687,Flower Dance(hievery) x1.3,jack,high chordjack,10.6,10.60,0.000,0.000
+1705688,Flower Dance(hievery) x1.4,jack,high chordjack,12,11.86,-0.140,0.140
+2121684,Hitogata(ice v),jack,high chordjack,13.6,13.96,0.360,0.360
+2727203,Hitogata(ice v) x1.05,jack,high chordjack,14.4,14.22,-0.180,0.180
+4387971,Hitogata(ice v) x1.15,jack,high chordjack,15,15.32,0.320,0.320
+3479384,I Love It(lynessa),jack,high chordjack,10.5,11.30,0.800,0.800
+3479388,I Love It(lynessa) x1.2,jack,high chordjack,14,14.23,0.230,0.230
+2808358,I Love It(lynessa) x1.3,jack,high chordjack,15,15.02,0.020,0.020
+4584948,Dat Phonk(smokydoh),jack,high chordjack,13.8,14.04,0.240,0.240
+4584946,Dat Phonk(smokydoh) x0.9,jack,high chordjack,12.4,12.20,-0.200,0.200
+4072972,Dat Phonk(smokydoh) x1.1,jack,high chordjack,14.8,14.81,0.010,0.010
+4072973,Dat Phonk(smokydoh) x1.15,jack,high chordjack,15.1,15.32,0.220,0.220
+3841896,MURDER IN MY MIND x1.2,jack,high chordjack,13,12.75,-0.250,0.250
+2802345,Hari no Sora(xingyue) x1.2,jack,high chordjack,13.6,13.68,0.080,0.080
+5430570,Hari no Sora(xingyue) x1.27,jack,high chordjack,14,14.15,0.150,0.150
+3545958,Unmeiron(ena),jack,high chordjack,14.9,14.76,-0.140,0.140
+3545959,Unmeiron(ena) x0.95,jack,high chordjack,14.6,14.27,-0.330,0.330
+2818882,Hustler(xingyue),jack,high chordjack,12.8,13.00,0.200,0.200
+3986998,Hustler(xingyue) x1.05,jack,high chordjack,13.4,13.74,0.340,0.340
+3987000,Hustler(xingyue) x1.15,jack,high chordjack,14.6,14.54,-0.060,0.060
+3986995,Hustler(xingyue) x1.2,jack,high chordjack,15,14.97,-0.030,0.030
+3986999,Hustler(xingyue) x1.25,jack,high chordjack,15.4,15.50,0.100,0.100
+3986997,Hustler(xingyue) x1.3,jack,high chordjack,16,16.01,0.010,0.010
+3509184,Seen(ena),jack,high chordjack,13.4,13.57,0.170,0.170
+3509180,Seen(ena) x1.05,jack,high chordjack,14.1,14.13,0.030,0.030
+3509181,Seen(ena) x1.15,jack,high chordjack,15,14.91,-0.090,0.090
+3509183,Seen(ena) x1.2,jack,high chordjack,15.6,15.45,-0.150,0.150
+3662982,Seen(ena) x1.25,jack,high chordjack,16,15.92,-0.080,0.080
+3576374,Can't Give it Up(jhown),jack,high chordjack,13,12.70,-0.300,0.300
+3576378,Can't Give it Up(jhown) x1.2,jack,high chordjack,15,15.02,0.020,0.020
+2357903,Triumphal Return(doudou0310) x1.2,jack,high chordjack,14.0,14.15,0.150,0.150
+2357902,Triumphal Return(doudou0310) x1.25,jack,high chordjack,14.4,14.43,0.030,0.030
+2357904,Triumphal Return(doudou0310) x1.3,jack,high chordjack,14.8,14.84,0.040,0.040
+3526591,Triumphal Return(doudou0310) x1.4,jack,high chordjack,15.6,15.81,0.210,0.210
+3182551,Dusk(mintapril),jack,high chordjack,8,8.61,0.610,0.610
+3182552,Dusk(mintapril) x1.1,jack,high chordjack,11,11.31,0.310,0.310
+3182553,Dusk(mintapril) x1.2,jack,high chordjack,12.6,13.10,0.500,0.500
+3182554,Dusk(mintapril) x1.3,jack,high chordjack,13.6,14.01,0.410,0.410
+4633597,Darling Dance(rachel),jack,high chordjack,14,14.04,0.040,0.040
+4633595,Darling Dance(rachel) x1.1,jack,high chordjack,15,14.99,-0.010,0.010
+4633594,Darling Dance(rachel) x1.15,jack,high chordjack,15.4,15.54,0.140,0.140
+4633596,Darling Dance(rachel) x1.2,jack,high chordjack,16.4,16.12,-0.280,0.280
+4622294,KEEP IT UP(ltd) x1.4,jack,high chordjack,16.6,16.71,0.110,0.110
+2808334,Deconstruction Star(xuecai),jack,high chordjack,13.6,14.06,0.460,0.460
+3412538,Deconstruction Star(xuecai) x1.15,jack,high chordjack,15.6,15.55,-0.050,0.050
+4637635,YoiYoi Kokon(lynessa) x1.05,jack,high chordjack,13.6,13.28,-0.320,0.320
+4408173,GOODTEK(signicial),jack,high chordjack,15.2,14.93,-0.270,0.270
+2716033,The Light(blue potion),jack,high chordjack,13.6,14.05,0.450,0.450
+2963655,The Light(blue potion) x1.1,jack,high chordjack,15.8,15.02,-0.780,0.780
+4103082,Idol(laoxiao),jack,high chordjack,14,14.02,0.020,0.020
+3687776,Flowering(ena),jack,high chordjack,14,13.55,-0.450,0.450
+3687774,Flowering(ena) x1.1,jack,high chordjack,14.5,14.34,-0.160,0.160
+3687775,Flowering(ena) x1.2,jack,high chordjack,16,15.31,-0.690,0.690
+4383327,Observation(jhown) x0.8,jack,high chordjack,14.1,14.13,0.030,0.030
+4383328,Observation(jhown) x0.85,jack,high chordjack,14.6,14.58,-0.020,0.020
+4383329,Observation(jhown) x0.9,jack,high chordjack,15.4,15.14,-0.260,0.260
+4383330,Observation(jhown) x0.95,jack,high chordjack,16,15.78,-0.220,0.220
+4383325,Observation(jhown),jack,high chordjack,16.4,16.42,0.020,0.020
+4794368,Rengetsu Outa(jhown),jack,high chordjack,14,13.28,-0.720,0.720
+4794371,Rengetsu Outa(jhown) x1.05,jack,high chordjack,14.3,13.94,-0.360,0.360
+4010382,Please(hikarnayo),jack,high chordjack,14.4,14.33,-0.070,0.070
+3321435,Lost One no Goukoku(rachel),jack,high chordjack,15,14.75,-0.250,0.250
+4387962,Break It(ice v),jack,high chordjack,15,14.86,-0.140,0.140
+1066057,Break(loved),jack,high chordjack,11,11.06,0.060,0.060
+3065264,Break(loved) x1.2,jack,high chordjack,14.3,14.19,-0.110,0.110
+3065265,Break(loved) x1.3,jack,high chordjack,15,15.03,0.030,0.030
+3095005,Break(loved) x1.4,jack,high chordjack,16,15.90,-0.100,0.100
+3816043,Bookmaker(rachel),jack,high chordjack,14.3,14.23,-0.070,0.070
+2862626,Bookmaker(rachel) x1.05,jack,high chordjack,14.6,14.63,0.030,0.030
+2289290,Anhedonia[38](8230),jack,high chordjack,15.2,15.35,0.150,0.150
+3125227,Anhedonia[38](8230) x0.95,jack,high chordjack,14.7,14.77,0.070,0.070
+3125228,Anhedonia[38](8230) x1.05,jack,high chordjack,15.6,15.98,0.380,0.380
+2497871,Sky is the Limit(aeyeong),jack,high chordjack,13,13.16,0.160,0.160
+1990238,Sky is the Limit(aeyeong) x1.1,jack,high chordjack,14.5,14.11,-0.390,0.390
+4487955,OdoRobo(jinkill) x1.1,jack,high chordjack,14.1,13.97,-0.130,0.130
+3476974,Don't let you down(rg8v3),jack,high chordjack,7.9,7.54,-0.360,0.360
+3476968,Kikai Shoujo Gensou(rg9v3),jack,high chordjack,8.5,9.87,1.370,1.370
+3824604,Hifumi Daisuki[Hard](Magikarp1234),jack,high chordjack,13.6,13.21,-0.390,0.390
+4010826,Re Aoharu(magikarp),jack,high chordjack,4.8,5.09,0.290,0.290
+4388484,hurricanic(stupud man),speed,high stream,14,14.06,0.060,0.060
+3171267,hurricanic(stupud man) x1.05,speed,high stream,14.4,14.34,-0.060,0.060
+4388482,hurricanic(stupud man) x1.1,speed,high stream,15,14.77,-0.230,0.230
+4388481,hurricanic(stupud man) x1.15,speed,high stream,15.4,15.44,0.040,0.040
+4388483,hurricanic(stupud man) x1.2,speed,high stream,16,15.97,-0.030,0.030
+3358944,Volcanic(attang) x0.8,speed,high stream,11,10.92,-0.080,0.080
+3358945,Volcanic(attang) x0.9,speed,high stream,12.5,13.13,0.630,0.630
+2808935,Volcanic(attang) x1.05,speed,high stream,14.4,14.36,-0.040,0.040
+3358946,Volcanic(attang) x1.1,speed,high stream,15,14.72,-0.280,0.280
+2965239,Volcanic(attang) x1.15,speed,high stream,15.4,15.47,0.070,0.070
+3358947,Volcanic(attang) x1.2,speed,high stream,16,16.04,0.040,0.040
+3321837,Yozakura(ska) x0.9,speed,high stream,13.6,13.18,-0.420,0.420
+3321838,Yozakura(ska) x0.95,speed,high stream,14,13.71,-0.290,0.290
+3321840,Yozakura(ska),speed,high stream,14.3,14.04,-0.260,0.260
+3321839,Yozakura(ska) x1.05,speed,high stream,14.6,14.43,-0.170,0.170
+1455991,Moon Gate x1.2,speed,high stream,14.6,14.58,-0.020,0.020
+5255749,Moon Gate x1.25,speed,high stream,15,15.03,0.030,0.030
+5195385,Blue Noah 2006[Lv.28](attang) 0.95,speed,high stream,14,13.87,-0.130,0.130
+1496206,Blue Noah 2006[Lv.28](attang),speed,high stream,14.6,14.10,-0.500,0.500
+1644632,Blue Noah 2006[Lv.28](attang) x1.1,speed,high stream,15.4,15.14,-0.260,0.260
+1990237,Angel Dust(tachyon) x1.1,speed,high stream,14.4,14.09,-0.310,0.310
+3294543,Misery(signicial) x1.1,speed,high stream,14,14.15,0.150,0.150
+3294542,Misery(signicial) x1.15,speed,high stream,14.6,14.45,-0.150,0.150
+3294546,Misery(signicial) x1.2,speed,high stream,15,14.97,-0.030,0.030
+3294544,Misery(signicial) x1.25,speed,high stream,15.4,15.43,0.030,0.030
+3294549,Misery(signicial) x1.3,speed,high stream,16,15.93,-0.070,0.070
+3294547,Misery(signicial) x1.35,speed,high stream,16.4,16.37,-0.030,0.030
+2875457,Angel's Salad(penguinosity),tech,jack tech,11,10.92,-0.080,0.080
+2860220,Forgotten[Collab(2015)],tech,jack tech,11,10.22,-0.780,0.780
+2860210,Forgotten[Collab(2015)] x1.05,tech,jack tech,12,11.47,-0.530,0.530
+2860212,Forgotten[Collab(2015)] x1.1,tech,jack tech,12.4,12.39,-0.010,0.010
+3755586,Odoru Mizushibuki x1.2,tech,jack tech,12.6,12.74,0.140,0.140
+3755587,Odoru Mizushibuki x1.3,tech,jack tech,13.6,13.90,0.300,0.300
+3755588,Odoru Mizushibuki x1.4,tech,jack tech,14.6,14.34,-0.260,0.260
+3168876,Odoru Mizushibuki x1.43,tech,jack tech,15,14.53,-0.470,0.470
+3824635,Usagi Flap[Tech](Magikarp1234),tech,jack tech,10.5,9.96,-0.540,0.540
+4606873,Still Into You(ska) x1.16,tech,jack tech,13.4,13.85,0.450,0.450
+3322182,BLUE ARMY[UNFORGIVING ASSAULT],stamina,light handstream,13.4,13.49,0.090,0.090
+4610329,BLUE ARMY[UNFORGIVING ASSAULT] x1.06,stamina,light handstream,13.8,13.90,0.100,0.100
+3645838,The Empress(underjoy) x1.1,stamina,light handstream,14.6,14.38,-0.220,0.220
+3645837,The Empress(underjoy) x1.15,stamina,light handstream,15,15.06,0.060,0.060
+5194163,Firmament Castle Velier x1.3,stamina,light handstream,14,13.86,-0.140,0.140
+4589591,Speed of Link[Tachyon](shoegazer) 1.23,stamina,light jumpstream,14,14.02,0.020,0.020
+3348224,FAKE PROMISE(shoegazer) x1.4,stamina,light jumpstream,12.8,12.76,-0.040,0.040
+2972845,Gekka Bijin(hylotl),stamina,light jumpstream,14.4,14.21,-0.190,0.190
+2567896,The Fate of(blessia),stamina,light jumpstream,14,13.98,-0.020,0.020
+1887431,Aquaris(snover) x1.2,jack,low chordjack,13,13.22,0.220,0.220
+1426702,Double Universe(hydria),jack,low chordjack,14,14.03,0.030,0.030
+3476969,Koi Kou Enishi(rg3v3),jack,low chordjack,3.6,4.31,0.710,0.710
+3476970,Umiyuri Kaiteitan(rg4v3),jack,low chordjack,4.1,4.49,0.390,0.390
+3476971,Platinum Disco(rg5v3),jack,low chordjack,5,5.62,0.620,0.620
+3476972,Chocolate Disco(rg6v3),jack,low chordjack,5.8,5.70,-0.100,0.100
+3928690,Reflec Streamz(gamma) x1.15,speed,low stream,14.6,14.62,0.020,0.020
+3251778,Lalala.Refrain[HD](snowph),speed,low stream,13.8,13.88,0.080,0.080
+3251776,Lalala.Refrain[HD](snowph) x1.1,speed,low stream,14.6,14.70,0.100,0.100
+3989159,Luminous Memory(super10killer),speed,low stream,14,14.04,0.040,0.040
+3989154,Luminous Memory(super11killer) x0.9,speed,low stream,13.4,13.08,-0.320,0.320
+5430556,Gloom(jesen) x1.25,jack,mid chordjack,13.9,13.81,-0.090,0.090
+1779696,Gloom(jesen) x1.3,jack,mid chordjack,14.4,14.10,-0.300,0.300
+3211370,The Truth Never Spoken(rachel) x1.05,jack,mid chordjack,13.4,13.49,0.090,0.090
+3260898,The Truth Never Spoken(rachel) x1.1,jack,mid chordjack,13.8,13.92,0.120,0.120
+2308947,Vertex Beta(spz cut) x0.9,jack,mid chordjack,14.6,14.35,-0.250,0.250
+3321440,Valkyrie Revolutia(rachel),jack,mid chordjack,16.4,16.19,-0.210,0.210
+4704824,M-A[impossible jack](wllk2) x0.85,jack,mid chordjack,13.9,13.87,-0.030,0.030
+5561111,manual of youth(tsumikiyuzu) x1.3,jack,mid chordjack,14,14.12,0.120,0.120
+3476973,Don't Stop The Music(rg7v3),jack,mid chordjack,6.7,6.16,-0.540,0.540
+4262736,oddloop(teradora),speed,mid stream,12.2,12.59,0.390,0.390
+4670616,Toromi Hearts 2(rachel),speed,mid stream,14.6,14.60,0.000,0.000
+3163355,Palette(rachel) x1.2,speed,mid stream,14.6,14.64,0.040,0.040
+1631150,Green-Eyed Jealousy[True End](rachel),speed,mid stream,14.6,14.85,0.250,0.250
+3824601,GGF(magikarp),speed,mid stream,10.9,11.59,0.690,0.690
+4432306,Hyper Bass(11bit) x1.35,tech,mix tech,15,15.03,0.030,0.030
+4237589,KOKUSHIMUSOU(nate) x1.15,tech,mix tech,14.6,14.73,0.130,0.130
+4432307,Looking for Edge of Ground(evening) x1.15,tech,mix tech,14.6,14.49,-0.110,0.110
+2162156,We Could Get More Machinegun Psystyle!(hydria),tech,mix tech,13.5,13.59,0.090,0.090
+3853701,We Could Get More Machinegun Psystyle!(hydria) x1.05,tech,mix tech,14,14.08,0.080,0.080
+5195211,K.Y.A.F.A[UNSTOPPABLE DOMINATION](evening) x1.227,tech,mix tech,14,14.05,0.050,0.050
+1699242,Trickstarz[STEPMANIA](hi19hi19) x1.3,speed,staircase,15,14.60,-0.400,0.400
+3755273,Green-Eyed Jealousy(e9v2),speed,staircase,17.6,17.70,0.100,0.100
+1158910,Shadows of Cats(wafles) x1.0,tech,stream tech,12.2,11.70,-0.500,0.500
+5195273,Shadows of Cats(wafles) x1.25,tech,stream tech,14,14.47,0.470,0.470
+4776927,Weird Autumn(emik) x1.2,tech,stream tech,14,14.13,0.130,0.130
+4776929,Weird Autumn(emik) x1.3,tech,stream tech,14.6,14.76,0.160,0.160
+3053763,oddloop(ska),tech,stream tech,11.6,11.17,-0.430,0.430
+3942033,oddloop(ska) x1.3,tech,stream tech,15,14.56,-0.440,0.440
+1712332,northern_limit(underjoy),tech,stream tech,15.6,15.39,-0.210,0.210
+3494225,Kimiyo[Agapimenoi](frolica),tech,stream tech,13.9,13.95,0.050,0.050
+3494228,Kimiyo[Eirini](frolica),tech,stream tech,13.6,13.82,0.220,0.220
+2981901,Acquaintance(skwid),tech,stream tech,10,9.95,-0.050,0.050
+2981895,Acquaintance(skwid) x1.05,tech,stream tech,11,11.37,0.370,0.370
+2981897,Acquaintance(skwid) x1.1,tech,stream tech,12,12.57,0.570,0.570
+2981896,Acquaintance(skwid) x1.15,tech,stream tech,13,13.22,0.220,0.220
+2981899,Acquaintance(skwid) x1.2,tech,stream tech,13.5,13.44,-0.060,0.060
+2981898,Acquaintance(skwid) x1.25,tech,stream tech,14,13.88,-0.120,0.120
+2981900,Acquaintance(skwid) x1.3,tech,stream tech,14.3,14.08,-0.220,0.220
+3942038,Acquaintance(skwid) x1.35,tech,stream tech,14.6,14.32,-0.280,0.280
+4632118,Acquaintance(skwid) x1.4,tech,stream tech,15,14.66,-0.340,0.340
+3090567,Crescent Moon Island(shoegazer) x0.9,tech,stream tech,12.2,11.62,-0.580,0.580
+3090566,Crescent Moon Island(shoegazer) x0.95,tech,stream tech,13,12.81,-0.190,0.190
+3262554,Crescent Moon Island(shoegazer) x1.0,tech,stream tech,13.7,13.63,-0.070,0.070
+3090568,Crescent Moon Island(shoegazer) x1.05,tech,stream tech,14,14.00,0.000,0.000
+3090570,Crescent Moon Island(shoegazer) x1.1,tech,stream tech,14.4,14.33,-0.070,0.070
+3090569,Crescent Moon Island(shoegazer) x1.15,tech,stream tech,14.8,14.87,0.070,0.070
+3090571,Crescent Moon Island(shoegazer) x1.2,tech,stream tech,15.4,15.23,-0.170,0.170
+5255752,Future Candy(leo137) x1.5,tech,stream tech,15,14.98,-0.020,0.020
+4168392,Luminous Story(Magikarp1234),tech,stream tech,12.7,12.70,0.000,0.000
+3915895,Playing with Ruby(ska) x1.2,tech,stream tech,13.4,13.65,0.250,0.250
+4788540,The Poetic Edda(kilotek),tech,stream tech,14.6,14.72,0.120,0.120
+4432318,Possessed By The Blood(ska) x1.25,tech,stream tech,15.2,15.29,0.090,0.090
+3681342,Heikousen(lynessa) x1.15,tech,stream tech,14.6,14.30,-0.300,0.300
+3681345,Heikousen(lynessa) x1.2,tech,stream tech,15,14.80,-0.200,0.200
+3249835,Louder than steel(ska) x1.25,tech,stream tech,14.9,14.93,0.030,0.030
+4507383,Bismuth[Singularity](ababa),tech,stream tech,14.6,14.99,0.390,0.390
+5174997,Bismuth[Supernova](archaic),tech,stream tech,14.4,14.22,-0.180,0.180
+5167720,Bismuth[Nebula](eclipse),tech,stream tech,11.4,11.58,0.180,0.180
+3444323,Nostos2021(xingren),tech,stream tech,17,17.07,0.070,0.070
+4130341,Re Aoharu(11bit),tech,stream tech,13.2,13.14,-0.060,0.060
+,Various Artists - Dan ~ REFORM ~ 1st Pack (Thaumiel) [~ 1st ~ (Marathon)],course,rc course,1,1.59,0.590,0.590
+,Various Artists - Dan ~ REFORM ~ 1st Pack (Thaumiel) [~ 2nd ~ (Marathon)],course,rc course,2,2.21,0.210,0.210
+,Various Artists - Dan ~ REFORM ~ 1st Pack (Thaumiel) [~ 3rd ~ (Marathon)],course,rc course,3,2.97,-0.030,0.030
+,Various Artists - Dan ~ REFORM ~ 1st Pack (Thaumiel) [~ 4th ~ (Marathon)],course,rc course,4,4.38,0.380,0.380
+,Various Artists - Dan ~ REFORM ~ 1st Pack (Thaumiel) [~ 5th ~ (Marathon)],course,rc course,5,5.06,0.060,0.060
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ 6th ~ (Marathon)],course,rc course,6,6.55,0.550,0.550
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ 7th ~ (Marathon)],course,rc course,7,6.84,-0.160,0.160
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ 8th ~ (Marathon)],course,rc course,8,8.14,0.140,0.140
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ 9th ~ (Marathon)],course,rc course,9,9.99,0.990,0.990
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ 10th ~ (Marathon)],course,rc course,10,10.44,0.440,0.440
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ EXTRA-ALPHA ~ (Marathon)],course,rc course,11,11.45,0.450,0.450
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ EXTRA-BETA ~ (Marathon)],course,rc course,12,12.23,0.230,0.230
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ EXTRA-GAMMA ~ (Marathon)],course,rc course,13,13.46,0.460,0.460
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ EXTRA-DELTA ~ (Marathon)],course,rc course,14,14.20,0.200,0.200
+,Various Artists - Dan ~ REFORM ~ 2nd Pack (Thaumiel) [~ EXTRA-EPSILON ~ (Marathon)],course,rc course,15,15.23,0.230,0.230
+,Various Artists - Dan ~ REFORM ~ FINAL ([GB]Thaumiel) [~ FINAL - ETA ~ ( Marathon )],course,rc course,17,17.15,0.150,0.150
+5319863,Dan - Signicial's Courses[[4K] Stage III - Termination [3rd Dan] (Marathon)],course,rc course,3.1,2.51,-0.590,0.590
+5319952,Dan - Signicial's Courses[[4K] Stage IV - Resuscitation [4th Dan] (Marathon)],course,rc course,3.7,4.06,0.360,0.360
+5031832,Dan - Signicial's Courses[[4K] Stage V - Disturbance [5th Dan] (Marathon)],course,rc course,4.6,4.93,0.330,0.330
+5031833,Dan - Signicial's Courses[[4K] Stage VI - Revitalization [6th Dan] (Marathon)],course,rc course,5.6,5.32,-0.280,0.280
+5320775,Dan - Signicial's Courses[[4K] Stage VII - Motivation [7th Dan] (Marathon)],course,rc course,6.4,6.63,0.230,0.230
+5320776,Dan - Signicial's Courses[[4K] Stage VIII - Misfortune [8th Dan] (Marathon)],course,rc course,7.5,7.17,-0.330,0.330
+5320774,Dan - Signicial's Courses[[4K] Stage IX - Catastrophe [9th Dan] (Marathon)],course,rc course,8.7,8.37,-0.330,0.330
+5031834,Dan - Signicial's Courses[[4K] Stage X - Finale [10th Dan] (Marathon)],course,rc course,9.6,9.54,-0.060,0.060
+3216602,Dan - Signicial's Courses[[4K] Stage XI - Alpha [11th Dan] (Marathon)],course,rc course,10.5,10.54,0.040,0.040
+5637760,Dan - Signicial's Courses[[4K] Special Stage I - Luminal [11.5th Dan] (Marathon)],course,rc course,11.1,10.76,-0.340,0.340
+3216603,Dan - Signicial Courses[[4K] Stage XII - Beta [12th Dan] (Marathon)],course,rc course,11.8,11.89,0.090,0.090
+3216604,Dan - Signicial's Courses[[4K] Stage XIII - Gamma [13th Dan] (Marathon)],course,rc course,12.7,13.11,0.410,0.410
+3216606,Dan - Signicial's Courses[[4K] Stage XIV - Delta [14th Dan] (Marathon)],course,rc course,13.7,14.09,0.390,0.390
+5442562,Dan - Signicial's Courses[[4K] Special Stage II - Tachyon [14.5th Dan] (Marathon)],course,rc course,14.3,14.51,0.210,0.210
+3216605,Dan - Signicial's Courses[[4K] Last Stage - Epsilon [15th Dan] (Marathon)],course,rc course,14.9,15.02,0.120,0.120
+5370092,Dan - Signicial's Courses[[4K] Extra Stage I - Zeta [16th Dan] (Marathon)],course,rc course,16.1,15.86,-0.240,0.240
+5597992,Dan - Signicial's Courses[[4K] Extra Stage II - Eta [17th Dan] (Marathon)],course,rc course,17.1,16.98,-0.120,0.120
+5680925,Dan - Signicial's Courses[[4K] Extra Stage III - Theta [18th Dan] (Marathon)],course,rc course,17.9,17.27,-0.630,0.630
+5695357,Reincarnation(signicial dan),jack,low chordjack,2.9,1.78,-1.120,1.120
+5695347,Backyun! - BAD GIRL -(signicial dan),jack,low chordjack,3.7,3.72,0.020,0.020
+5695360,air's gravity(signicial dan),jack,low chordjack,4.8,5.12,0.320,0.320
+5695358,Another Medium(signicial dan),jack,low chordjack,5.6,5.54,-0.060,0.060
+5695355,Saltwater Chicken & Duck Roasted Chicken & Duck(signicial dan),jack,low chordjack,6.6,6.58,-0.020,0.020
+5695349,EVERGREEN(signicial dan),jack,mid chordjack,7.4,7.64,0.240,0.240
+5695345,Alea jacta est(signicial dan),jack,low chordjack,8.4,7.76,-0.640,0.640
+5695353,What is love(signicial dan),jack,high chordjack,9.1,8.79,-0.310,0.310
+5695359,Count What You Have Now(signicial dan) x1.05,jack,high chordjack,10.3,10.28,-0.020,0.020
+5590322,Cryonix(signicial dan),jack,low chordjack,11.5,11.21,-0.290,0.290
+5695348,lost found melody(signicial dan),jack,low chordjack,11.8,11.96,0.160,0.160
+5695354,The Safari(signicial dan),jack,anchor chordjack,12.6,12.44,-0.160,0.160
+5695350,Nijiiro Kekkai Gekkyou no Goku(signicial dan),jack,anchor chordjack,13.6,13.88,0.280,0.280
+5590317,Nijuu(signicial dan),jack,anchor chordjack,14.5,14.41,-0.090,0.090
+5695352,Ragnarok(signicial dan) x0.9,jack,high chordjack,16.1,16.11,0.010,0.010
+5370048,Ambitious(signicial dan),tech,stream tech,3.3,2.64,-0.660,0.660
+5370044,for Q(signicial dan),tech,stream tech,3.7,3.58,-0.120,0.120
+5370045,kibou no tsuki(signicial dan),tech,jack tech,4.5,4.24,-0.260,0.260
+5370043,BIRTH(signicial dan),tech,stream tech,5.7,4.87,-0.830,0.830
+5370047,girls.exe(signicial dan),tech,stream tech,6.4,6.34,-0.060,0.060
+5370050,Hestia(signicial dan),tech,stream tech,7.8,6.58,-1.220,1.220
+5370046,T'Suramic(signicial dan),tech,stream tech,9.6,8.39,-1.210,1.210
+5370036,Nowise(signicial dan),tech,jack tech,10.5,9.97,-0.530,0.530
+5590320,Veins Resonance(signicial dan),tech,jack tech,10.7,9.87,-0.830,0.830
+5370049,Rainshower(signicial dan),tech,jack tech,11.6,11.30,-0.300,0.300
+5370039,Sulfide(signicial dan),tech,stream tech,13.5,13.82,0.320,0.320
+5590318,sirens eye(signicial dan),tech,stream tech,14.4,14.22,-0.180,0.180
+5370038,POLYBIUS GB SPEEDRUN(signicial dan) x1.2,tech,stream tech,14.8,14.74,-0.060,0.060
+5370037,NUCLEAR-STAR(signicial dan),tech,stream tech,16.2,16.22,0.020,0.020
+5366872,Phi(signicial dan),speed,low stream,3.1,3.41,0.310,0.310
+5375029,498 Tokio(signicial dan),speed,low stream,3.8,3.85,0.050,0.050
+5366871,The Wanderlast(signicial dan),speed,low stream,4.4,4.77,0.370,0.370
+5366875,BREAK IT(signicial dan),speed,mid stream,5.8,5.86,0.060,0.060
+5366877,Serendipity(signicial dan),speed,low stream,6.1,6.20,0.100,0.100
+5366870,Eureka(signicial dan),speed,low stream,7.3,7.18,-0.120,0.120
+5366868,Angel Halo(signicial dan),speed,high stream,9.1,8.66,-0.440,0.440
+5366867,cold planet(signicial dan),speed,high stream,9.6,9.57,-0.030,0.030
+5366873,NightTheater(signicial dan),speed,high stream,10.7,10.34,-0.360,0.360
+5590323,Kyoumen no Nami(signicial dan),speed,mid stream,11.7,11.61,-0.090,0.090
+5366863,DON'T GIVE A FUCK(signicial dan),speed,high stream,11.6,11.36,-0.240,0.240
+5366874,Nirmiti(signicial dan),speed,high stream,12.9,13.02,0.120,0.120
+5366864,Tojita Sekai(signicial dan),speed,low stream,13.9,14.08,0.180,0.180
+5590321,Nevereverland(signicial dan) x1.05,speed,mid stream,14.5,14.74,0.240,0.240
+5366865,Disconnected Trance(signicial dan) x1.05,speed,mid stream,14.9,15.13,0.230,0.230
+5375823,Kouyou(signicial dan),stamina,light jumpstream,3.1,2.61,-0.490,0.490
+5375826,Ouka Sange(signicial dan),stamina,light handstream,4.7,5.01,0.310,0.310
+5375824,Blue Moon(signicial dan),stamina,dense handstream,5.9,5.69,-0.210,0.210
+5375829,Synthesis.(signicial dan),stamina,light handstream,6.4,6.57,0.170,0.170
+5375819,Literal Crystal in Cyphisonia(signicial dan),stamina,dense jumpstream,7.6,7.15,-0.450,0.450
+5375831,CERCA-ESOTERICA(signicial dan),stamina,dense handstream,8.6,8.49,-0.110,0.110
+5375820,Kisaragi(signicial dan),stamina,dense jumpstream,9.8,10.00,0.200,0.200
+5375825,Sendan Life(signicial dan),stamina,light jumpstream,10.7,10.72,0.020,0.020
+5590319,Chronicle(signicial dan),stamina,dense handstream,10.8,10.32,-0.480,0.480
+5375822,The Limit Does Not Exist(signicial dan),stamina,dense jumpstream,12.2,12.33,0.130,0.130
+5375821,[ns](signicial dan),stamina,dense jumpstream,12.6,12.75,0.150,0.150
+5375845,Excuse Me But Could You Please RIP(signicial dan),stamina,dense handstream,13.8,13.97,0.170,0.170
+5590316,Get into the Abyssmare(signicial dan) x1.2,stamina,dense handstream,14.2,14.12,-0.080,0.080
+5375828,Juggernaut(signicial dan) x1.25,stamina,dense handstream,15,14.94,-0.060,0.060
+5375817,LA MD(signicial dan) 0.9x,stamina,dense jumpstream,16.1,15.22,-0.880,0.880
+5598212,SIVA(signicial dan),jack,high chordjack,17.2,17.27,0.070,0.070
+5598211,silly-willy-nilly(signicial dan),tech,jack tech,16.6,16.37,-0.230,0.230
+5600849,The Final Musical Dance I(signicial dan) x1.025,speed,low stream,17.3,17.39,0.090,0.090
+5598209,EMPIRE OF FLAME(signicial) x1.15,stamina,dense handstream,17.4,16.26,-1.140,1.140
+5680975,Heaven's Fall(signicial dan),jack,anchor chordjack,17.6,17.23,-0.370,0.370
+5679828,Necrophagiatoast(signicial dan) x1.075,tech,stream tech,17.8,17.68,-0.120,0.120
+5679829,Discharge(signicial) x1.15,speed,low stream,18,17.55,-0.450,0.450
+5680977,It Has To Be This Way(signicial dan),stamina,dense handstream,18.3,17.74,-0.560,0.560
+5253584,Life Garden(follow speed dan),speed,low stream,10.3,10.38,0.080,0.080
+5253560,Elsa de la bibliotheque(follow speed dan),speed,mid stream,10.3,10.19,-0.110,0.110
+5253572,Chou Aoshiyounen no Tame no Choutan na Choukoten Choubukyoku(follow speed dan),speed,high stream,10.3,10.57,0.270,0.270
+5253585,Hoshi ga Furanai Machi(follow speed dan),speed,high stream,10.4,10.18,-0.220,0.220
+5253561,Scarlet Tempest(follow speed dan),speed,mid stream,10.4,10.84,0.440,0.440
+5253573,Otenba Renjyo(follow speed dan),speed,high stream,10.4,11.17,0.770,0.770
+5253586,Flower Dance(follow speed dan),speed,high stream,11.2,10.64,-0.560,0.560
+5253562,Hymn(follow speed dan),speed,mid stream,11.2,11.10,-0.100,0.100
+5253574,yo ma ya ko(follow speed dan),speed,high stream,11.2,10.75,-0.450,0.450
+5253587,The Crimson Empire(follow speed dan),speed,high stream,12.4,12.64,0.240,0.240
+5253563,Anhedonia(follow speed dan),speed,mid stream,12.4,13.23,0.830,0.830
+5253575,Sora no Hajimaru Basho(follow speed dan),speed,high stream,12.4,12.60,0.200,0.200
+5253588,ntelecheia(follow speed dan),speed,high stream,13.4,13.20,-0.200,0.200
+5253564,Imitation of fragrance(follow speed dan),speed,mid stream,13.4,13.23,-0.170,0.170
+5253576,Brionac Lugh Lamhfhata(follow speed dan),speed,high stream,13.4,12.76,-0.640,0.640
+5253589,End Time(follow speed dan),speed,high stream,13.6,13.50,-0.100,0.100
+5253565,AIR(follow speed dan),speed,mid stream,13.6,13.44,-0.160,0.160
+5253577,Akasha(follow speed dan),speed,high stream,13.6,13.48,-0.120,0.120
+5253590,Metheus(follow speed dan),speed,high stream,14,13.78,-0.220,0.220
+5253566,BABYLON(follow speed dan),speed,mid stream,14,14.10,0.100,0.100
+5253578,weenywalker(follow speed dan),speed,low stream,14,13.92,-0.080,0.080
+5253591,osanagokoro chi no uchouten(follow speed dan),speed,high stream,14.4,14.01,-0.390,0.390
+5253567,hiiro gekka kyosakinoze(follow speed dan),speed,mid stream,14.4,14.07,-0.330,0.330
+5253579,Dark Flight Dreamer(follow speed dan),speed,high stream,14.4,14.16,-0.240,0.240
+5253592,Love Lie(follow speed dan),speed,high stream,14.6,14.15,-0.450,0.450
+5253568,Palette(follow speed dan),speed,mid stream,14.6,14.42,-0.180,0.180
+5253580,M-A(follow speed dan),speed,mid stream,14.6,14.28,-0.320,0.320
+5253583,kori metsuno 135 shosetsu(follow speed dan),speed,high stream,15,15.10,0.100,0.100
+5253559,Nibelungen(follow speed dan),speed,mid stream,15,15.03,0.030,0.030
+5253571,Fake(follow speed dan),speed,high stream,15,14.72,-0.280,0.280
+5253594,Regression(follow speed dan),speed,high stream,15.4,15.20,-0.200,0.200
+5253570,Kinki to Hiiro Gensou -The Primary Plasm-(follow speed dan),speed,mid stream,15.4,15.02,-0.380,0.380
+5253582,Decoy(follow speed dan),speed,high stream,15.4,15.19,-0.210,0.210
+,Embraced by the Flame (B0JP45),speed,Unsigned,14.4,14.24,-0.160,0.160
+,Newborn (Hylotl),speed,Unsigned,14.4,14.18,-0.220,0.220
+,The Initial Day (Auroyavs),speed,Unsigned,14.4,14.05,-0.350,0.350
+,Day To Live (YuLuoX),speed,Unsigned,13.6,13.75,0.150,0.150
+,Love Lie (YuLuoX vs RMAILtF930),speed,Unsigned,13.6,13.77,0.170,0.170
+,Sukisuki Zecchou Shou [1.1](Ginaty),speed,Unsigned,13.6,13.83,0.230,0.230
+,A Reyvateil's Curse ([Crz]Rachel),speed,Unsigned,14.2,14.07,-0.130,0.130
+,Kairikou (Bulanzel),speed,Unsigned,14.2,14.13,-0.070,0.070
+,Alice [1.1](YuLuoX),speed,Unsigned,13.8,13.94,0.140,0.140
+,Eien no Mahotsukai [1.05](RMAILtF930 vs YuLuoX),speed,Unsigned,14,13.96,-0.040,0.040
+,Kotodama Refrain(katagiri Bootleg) (Bacon Haniwa),speed,Unsigned,14,13.93,-0.070,0.070
+,Misery [1.07](signupredir111),speed,Unsigned,14,13.98,-0.020,0.020
+,weenywalker(cut) [0.96]([Crz]EzNys),speed,Unsigned,14,13.89,-0.110,0.110
+,Xecus [1.12](YuLuoX),speed,Unsigned,14,14.39,0.390,0.390
+,Youthful eyes [0.97](FrozenAmilv),speed,Unsigned,14,14.01,0.010,0.010
+,Dimension tripper!!!! (FrozenAmilv),speed,Unsigned,13.4,13.27,-0.130,0.130
+,Euthanasia [1.20]([GS]hina),speed,Unsigned,13.4,13.74,0.340,0.340
+,Qualia(Choukyorisou) [1.13](Hylotl),speed,Unsigned,13.4,13.39,-0.010,0.010
+,Romantic Fall (feat. Mei Ayakura) [1.03](RMAILtF930),speed,Unsigned,13.4,13.36,-0.040,0.040
+,Sofia [0.97](Ycloki),speed,Unsigned,13.4,13.65,0.250,0.250
+,Ultimate Weapon (juan-bing),speed,Unsigned,13.4,13.42,0.020,0.020
+,Aile [0.96](FrozenAmilv),speed,Unsigned,12.6,13.28,0.680,0.680
+,AIR (RMAILtF930),speed,Unsigned,12.6,12.74,0.140,0.140
+,golden hour (YuLuoX),speed,Unsigned,12.6,12.03,-0.570,0.570
+,Starstream [0.95]([GS]hina),speed,Unsigned,12.6,13.19,0.590,0.590
+,Sakura no Uta [0.97](YuLuoX),speed,Unsigned,13.2,13.04,-0.160,0.160
+,Be_Natural [1.05](ERA Jungle),speed,Unsigned,13,12.54,-0.460,0.460
+,Brionac ~Lugh Lamhfhata~ (RMAILtF930),speed,Unsigned,13,13.22,0.220,0.220
+,LUCIA (OxalicAcid),speed,Unsigned,13,13.50,0.500,0.500
+,Yuudachi no Ribbon (YuLuoX),speed,Unsigned,13,12.97,-0.030,0.030
+4526517,$UICIDE (150),jack,dense chordjack,14.2,14.09,-0.110,0.110
+3662106,Alexandrite,jack,high chordjack,14.2,14.15,-0.050,0.050
+5087360,Angel Of Darkness x0.85,jack,high chordjack,14.2,14.02,-0.180,0.180
+2649918,AO-Infinity [181],jack,low chordjack,14.2,14.19,-0.010,0.010
+1766006,Around the World x1.32,jack,high chordjack,14.2,14.07,-0.130,0.130
+3296933,Attack of the Killer Queen x1.15,jack,high chordjack,14.2,13.96,-0.240,0.240
+4243983,Autobahn x1.05,jack,high chordjack,14.2,14.19,-0.010,0.010
+3193612,Better Off Alone x1.25,jack,high chordjack,14.2,14.14,-0.060,0.060
+4371743,BRACE FOR FRICKING IMPACT x1.05,jack,anchor chordjack,14.2,14.04,-0.160,0.160
+4210906,Bumble Bee x1.05,jack,dense chordjack,14.2,13.83,-0.370,0.370
+3374612,Butilochka x1.3,jack,high chordjack,14.2,14.31,0.110,0.110
+513059,Conflict x1.15,jack,low chordjack,14.2,14.09,-0.110,0.110
+3952720,Cosmic Disgust x1.2,jack,high chordjack,14.2,14.15,-0.050,0.050
+4622137,crazy_tek (DJ Noriken Remix) x0.95,jack,high chordjack,14.2,14.28,0.080,0.080
+3816799,DA DA DANCE (feat. Tak Matsumoto) x1.03,jack,high chordjack,14.2,14.26,0.060,0.060
+4234345,DANCE! x1.3,jack,high chordjack,14.2,14.27,0.070,0.070
+4434999,Davai Rasskazhem x0.85,jack,high chordjack,14.2,13.98,-0.220,0.220
+3473681,Do It To It (feat. Cherish) x1.3,jack,anchor chordjack,14.2,14.30,0.100,0.100
+3865939,Do It To It x0.95,jack,high chordjack,14.2,14.26,0.060,0.060
+5149046,Dream Drive x1.25,jack,high chordjack,14.2,14.03,-0.170,0.170
+3798609,DROP IT LIKE IT'S HOT!,jack,high chordjack,14.2,14.10,-0.100,0.100
+4440399,Dynamite x1.35,jack,high chordjack,14.2,14.18,-0.020,0.020
+4510738,East Shenzhen x0.95,jack,high chordjack,14.2,14.19,-0.010,0.010
+4393136,Emotional Skyscraper ~ Cosmic Mind,jack,high chordjack,14.2,14.23,0.030,0.030
+2773232,Emptiness (feat. Elza),jack,high chordjack,14.2,14.08,-0.120,0.120
+2904359,Endymion x1.15,jack,high chordjack,14.2,14.04,-0.160,0.160
+4632508,Excuse me RIP (3R2 Remix) x1.25,jack,high chordjack,14.2,14.21,0.010,0.010
+2599384,Fantasmagoria x0.95,jack,high chordjack,14.2,14.12,-0.080,0.080
+5571552,gazer x1.2,jack,high chordjack,14.2,13.93,-0.270,0.270
+667077,Gengaozo_Foon x1.15,jack,low chordjack,14.2,14.23,0.030,0.030
+4404984,GHOST-NOVA(LTD) x0.9,jack,high chordjack,14.2,14.12,-0.080,0.080
+3427237,HAMELN x1.25,jack,high chordjack,14.2,14.12,-0.080,0.080
+3455467,Hayabusa x0.95,jack,high chordjack,14.2,14.06,-0.140,0.140
+2103853,Heart Chrome feat. Anon Kanon x1.25,jack,high chordjack,14.2,14.28,0.080,0.080
+4345292,Hot But A Psycho x1.35,jack,high chordjack,14.2,14.13,-0.070,0.070
+5351449,HYPER TECHNO SHIBUYA,jack,anchor chordjack,14.2,14.11,-0.090,0.090
+4698525,i like the way you kiss me x0.9,jack,high chordjack,14.2,14.16,-0.040,0.040
+4801445,Infinity Heaven (Cut Ver.) x1.075,jack,high chordjack,14.2,14.19,-0.010,0.010
+4164248,ISCHEZAYU x1.5,jack,high chordjack,14.2,14.00,-0.200,0.200
+3738477,Karma x1.2,jack,high chordjack,14.2,14.11,-0.090,0.090
+3928936,Live Another Day x1.4,jack,high chordjack,14.2,14.21,0.010,0.010
+3958146,LIVING LIFE IN THE NIGHT,jack,high chordjack,14.2,13.98,-0.220,0.220
+4583128,LONEWOLF x0.75,jack,high chordjack,14.2,14.11,-0.090,0.090
+4398573,LOVELY BASTARDS x1.1,jack,high chordjack,14.2,14.31,0.110,0.110
+3245373,Martial Arts x1.25,jack,anchor chordjack,14.2,14.12,-0.080,0.080
+3962837,Miss You [154],jack,high chordjack,14.2,14.10,-0.100,0.100
+4673734,Montagem Coral x1.3,jack,high chordjack,14.2,14.04,-0.160,0.160
+4354874,Onigumo to Kitsune no Shishi to x1.2,jack,dense chordjack,14.2,14.16,-0.040,0.040
+3809375,Paradigm Shift x1.15,jack,high chordjack,14.2,14.06,-0.140,0.140
+3180478,pipopipo -People People- feat. nanahira x1.35,jack,high chordjack,14.2,14.06,-0.140,0.140
+3466327,Pretty Cvnt,jack,high chordjack,14.2,14.04,-0.160,0.160
+4476762,psychology,jack,high chordjack,14.2,14.18,-0.020,0.020
+3518651,Qualia x1.2,jack,high chordjack,14.2,14.05,-0.150,0.150
+4101148,Quedate x1.2,jack,high chordjack,14.2,14.05,-0.150,0.150
+3130685,Quo Vadis x0.94,jack,high chordjack,14.2,14.15,-0.050,0.050
+4088038,RAVE x1.36,jack,low chordjack,14.2,13.83,-0.370,0.370
+4239508,S.A.T.E.L.L.I.T.E.,jack,high chordjack,14.2,14.10,-0.100,0.100
+4296185,Sahara x1.45,jack,anchor chordjack,14.2,14.07,-0.130,0.130
+4632642,Save Me (angst Bootleg),jack,high chordjack,14.2,14.36,0.160,0.160
+3328350,Sendan Life (katagiri Bootleg) x1.05,jack,high chordjack,14.2,14.00,-0.200,0.200
+4316771,Shiawase (VIP) x1.05,jack,high chordjack,14.2,14.24,0.040,0.040
+3265486,Shinitai-Chan x1.2,jack,high chordjack,14.2,14.09,-0.110,0.110
+4336519,SHOOT TO KILL x1.1,jack,high chordjack,14.2,14.11,-0.090,0.090
+4399289,Shoujo A x1.3,jack,anchor chordjack,14.2,13.95,-0.250,0.250
+5363935,Spark x1.2,jack,high chordjack,14.2,14.34,0.140,0.140
+4442162,SPIT IN MY FACE x0.95,jack,high chordjack,14.2,14.06,-0.140,0.140
+3550689,Star Stream (Supernova) x0.95,jack,high chordjack,14.2,14.13,-0.070,0.070
+4437797,Tada Koe Hitotsu x1.15,jack,high chordjack,14.2,14.01,-0.190,0.190
+4248240,TAKE IT OFF x0.95,jack,high chordjack,14.2,14.27,0.070,0.070
+4823635,Taketori Hishou ~ Lunatic Princess,jack,high chordjack,14.2,14.21,0.010,0.010
+2900712,The cyborg fights x1.18,jack,high chordjack,14.2,14.18,-0.020,0.020
+3517051,The island of albatross x1.02,jack,high chordjack,14.2,14.35,0.150,0.150
+3653716,Tokyo by Night x1.3,jack,high chordjack,14.2,14.17,-0.030,0.030
+4916491,Too Late Snow x1.15,jack,high chordjack,14.2,14.09,-0.110,0.110
+4862962,Tower Of Heaven (You Are Slaves) x0.9,jack,high chordjack,14.2,14.29,0.090,0.090
+3737995,Trapce x1.35,jack,mid chordjack,14.2,14.12,-0.080,0.080
+4980140,TSLove x0.87,jack,high chordjack,14.2,14.01,-0.190,0.190
+2355064,U (Original Mix) [156],jack,anchor chordjack,14.2,14.09,-0.110,0.110
+4875646,U x1.25,jack,dense chordjack,14.2,14.06,-0.140,0.140
+4261472,Unwelcome School x0.95,jack,high chordjack,14.2,14.11,-0.090,0.090
+2157755,Vend x1.25,jack,high chordjack,14.2,14.10,-0.100,0.100
+4566707,VUK VUK x1.3,jack,high chordjack,14.2,14.21,0.010,0.010
+4049656,What's a Future Funk x1.15,jack,dense chordjack,14.2,14.00,-0.200,0.200
+5095080,With a Dance Number,jack,dense chordjack,14.2,14.11,-0.090,0.090
+3379606,Yatsume Ana x1.25,jack,high chordjack,14.2,14.02,-0.180,0.180
+3908131,ZEP TEPI x1.25,jack,high chordjack,14.2,14.22,0.020,0.020
+2960332,Aihana (Love+ Edit) x1.28,jack,low chordjack,14,14.28,0.280,0.280
+3233175,Angel dust Zeta x0.85,jack,dense chordjack,14,13.98,-0.020,0.020
+4033634,Barbie Girl x1.2,jack,high chordjack,14,14.07,0.070,0.070
+4811266,before... x1.1,jack,dense chordjack,14,14.14,0.140,0.140
+3576376,Can't Give it Up x1.1,jack,high chordjack,14,14.15,0.150,0.150
+2371512,Candy x1.7,jack,high chordjack,14,14.01,0.010,0.010
+4854330,Cherry Doll x1.2,jack,high chordjack,14,14.02,0.020,0.020
+3736684,DARK BEACH x1.2,jack,high chordjack,14,14.13,0.130,0.130
+4632401,Dark Sambaland(NikiDaNeko),jack,dense chordjack,14,14.02,0.020,0.020
+4366888,Dashavatar x1.2,jack,high chordjack,14,14.05,0.050,0.050
+1669119,EDM Jumpers x1.13,jack,anchor chordjack,14,14.08,0.080,0.080
+2904358,Endymion x1.1,jack,high chordjack,14,13.71,-0.290,0.290
+4203502,Eternal Prayer,jack,high chordjack,14,13.97,-0.030,0.030
+3437655,Feel x1.3,jack,high chordjack,14,14.16,0.160,0.160
+817998,Frozen World x1.4,jack,low chordjack,14,13.82,-0.180,0.180
+3975673,GECKO PHONK x1.33,jack,high chordjack,14,14.02,0.020,0.020
+1629243,Grin (ReWork Edit) x1.3,jack,low chordjack,14,14.06,0.060,0.060
+2830266,Hustler (feat. Highdiwaan) x1.1,jack,high chordjack,14,14.04,0.040,0.040
+4776956,Ice Angel x0.85,jack,high chordjack,14,13.89,-0.110,0.110
+4398566,Irufushi x1.2,jack,mid chordjack,14,14.01,0.010,0.010
+4130120,Kimi wa Dekinai Ko x1.2,jack,high chordjack,14,13.95,-0.050,0.050
+3315959,Kitsune no Yomeiri x1.35,jack,anchor chordjack,14,14.19,0.190,0.190
+3915853,LAND OF FIRE x1.1,jack,high chordjack,14,14.10,0.100,0.100
+4599685,Log-In x1.15,jack,high chordjack,14,13.96,-0.040,0.040
+3583021,Lost Umbrella x1.15,jack,high chordjack,14,14.01,0.010,0.010
+4227565,Love Again x1.35,jack,high chordjack,14,13.98,-0.020,0.020
+4351136,LOVELY BASTARDS,jack,high chordjack,14,13.90,-0.100,0.100
+4719638,MALA x1.5,jack,high chordjack,14,14.16,0.160,0.160
+4800134,MINESTYLE x0.85,jack,high chordjack,14,14.07,0.070,0.070
+2321691,Nevada x1.4,jack,high chordjack,14,13.96,-0.040,0.040
+5063939,Odo x1.23,jack,high chordjack,14,14.08,0.080,0.080
+3840436,Pato Feo Soy Yo x1.35,jack,high chordjack,14,14.03,0.030,0.030
+3829867,Pepas x1.25,jack,anchor chordjack,14,14.32,0.320,0.320
+3621395,Raindrop,jack,high chordjack,14,13.86,-0.140,0.140
+3876323,Rockefeller Street,jack,high chordjack,14,13.97,-0.030,0.030
+4398564,Rose Quartz x1.1,jack,high chordjack,14,13.98,-0.020,0.020
+1388200,Rose Quartz x1.17,jack,high chordjack,14,14.00,0.000,0.000
+3255310,Sepia x1.2,jack,high chordjack,14,13.99,-0.010,0.010
+4165022,Soap Lagoon x1.2,jack,high chordjack,14,13.77,-0.230,0.230
+3909201,Step Back! x1.25,jack,high chordjack,14,13.96,-0.040,0.040
+3831976,Sugar Loli,jack,high chordjack,14,13.89,-0.110,0.110
+4345292,Sweet But Psycho x1.3,jack,high chordjack,14,13.77,-0.230,0.230
+4963508,Tetoris [148],jack,high chordjack,14,13.94,-0.060,0.060
+2341117,The Clockwork Rose x1.2,jack,high chordjack,14,14.20,0.200,0.200
+4398569,The Lost Dedicated x1.25,jack,high chordjack,14,13.87,-0.130,0.130
+4226873,The Lost Soul Down x1.33,jack,high chordjack,14,13.92,-0.080,0.080
+937986,To the Limit x1.4,jack,high chordjack,14,13.68,-0.320,0.320
+4491140,Torment Payback x0.75,jack,high chordjack,14,14.07,0.070,0.070
+2093764,Blue Star x1.25,jack,high chordjack,13.8,13.87,0.070,0.070
+1287119,Can't take my eyes off you x1.3,jack,low chordjack,13.8,14.04,0.240,0.240
+2047141,Celestial Exploring x0.85,jack,high chordjack,13.8,13.97,0.170,0.170
+3682788,Crazy Tek x0.8,jack,high chordjack,13.8,13.72,-0.080,0.080
+4374753,davay rasskazhem x1.4,jack,dense chordjack,13.8,13.97,0.170,0.170
+4801427,Ena (Cut Ver.) x1.075,jack,anchor chordjack,13.8,13.87,0.070,0.070
+3456982,Endless Tewi-ma Park x1.3,jack,anchor chordjack,13.8,13.78,-0.020,0.020
+2027427,EXILE x1.1,jack,low chordjack,13.8,13.99,0.190,0.190
+1705689,Flower Dance x1.6,jack,high chordjack,13.8,13.93,0.130,0.130
+4682712,Get Outta My Heart x1.2,jack,anchor chordjack,13.8,14.00,0.200,0.200
+3524315,GHOST-NOVA x0.9,jack,dense chordjack,13.8,13.91,0.110,0.110
+3558342,HAPPY END OF DEATH!! x1.2,jack,dense chordjack,13.8,13.69,-0.110,0.110
+3498612,Las Avispas x1.25,jack,high chordjack,13.8,13.91,0.110,0.110
+3326358,Laser Beam x1.17,jack,anchor chordjack,13.8,13.78,-0.020,0.020
+3629982,Lockdown,jack,high chordjack,13.8,13.84,0.040,0.040
+4358479,Lost Umbrella x1.05,jack,low chordjack,13.8,13.86,0.060,0.060
+4325620,Malas Decisiones x1.1,jack,dense chordjack,13.8,13.86,0.060,0.060
+5347614,Meat Mincer,jack,anchor chordjack,13.8,13.73,-0.070,0.070
+4850633,molchi (ily Frenchcore Remix) x1.2,jack,high chordjack,13.8,13.89,0.090,0.090
+4556736,moment x0.95,jack,mid chordjack,13.8,13.80,0.000,0.000
+3578933,Mouse Wizard [150],jack,high chordjack,13.8,13.84,0.040,0.040
+4243981,Murder In My Mind,jack,dense chordjack,13.8,13.74,-0.060,0.060
+4349241,MURDER PLOT,jack,dense chordjack,13.8,13.96,0.160,0.160
+4405073,Onyx Veil x0.95,jack,high chordjack,13.8,13.98,0.180,0.180
+4056288,RUN2U [208],jack,high chordjack,13.8,13.99,0.190,0.190
+4366964,Sadaweya x1.05,jack,anchor chordjack,13.8,13.81,0.010,0.010
+4316771,Shiawase (VIP),jack,high chordjack,13.8,13.87,0.070,0.070
+5189510,Shiny! x1.4,jack,mid chordjack,13.8,13.89,0.090,0.090
+2497870,Sky is the Limit x1.05,jack,high chordjack,13.8,13.78,-0.020,0.020
+4330326,SLAUGHTER HOUSE x1.3,jack,high chordjack,13.8,13.96,0.160,0.160
+4729314,Strangers x1.3,jack,high chordjack,13.8,13.58,-0.220,0.220
+2743518,STRONGER x0.91,jack,high chordjack,13.8,13.93,0.130,0.130
+5582589,They're again&again x1.15,jack,high chordjack,13.8,13.98,0.180,0.180
+4479373,tp na ame x1.4,jack,high chordjack,13.8,13.92,0.120,0.120
+3405671,Travesuras x1.75,jack,high chordjack,13.8,13.80,0.000,0.000
+5238231,You He Bu Ke x1.4,jack,high chordjack,13.8,13.65,-0.150,0.150
+4702494,YOU'RE NOT THE ONE x0.8,jack,high chordjack,13.8,13.78,-0.020,0.020
+4657434,Aishite Aishite Aishite x1.075,tech,stream tech,14.2,14.23,0.030,0.030
+2089593,Alain x1.45,tech,stream tech,14.2,13.86,-0.340,0.340
+5584830,Alpha x1.12,tech,stream tech,14.2,14.14,-0.060,0.060
+3332555,Arklight x1.3,tech,jack tech,14.2,14.11,-0.090,0.090
+4858197,Balala the Fairies x1.4,tech,stream tech,14.2,14.07,-0.130,0.130
+2982846,Bookmaker x1.1,tech,stream tech,14.2,14.27,0.070,0.070
+3444321,Boulafacet,tech,stream tech,14.2,14.05,-0.150,0.150
+3079232,Bulletproof Love x1.3,tech,stream tech,14.2,14.19,-0.010,0.010
+4368417,Cake By The Ocean x1.45,tech,stream tech,14.2,14.10,-0.100,0.100
+2938348,Cicadidae x1.35,tech,stream tech,14.2,14.22,0.020,0.020
+5624190,Cloudsmasher (feat. The Quick Brown Fox),tech,stream tech,14.2,13.87,-0.330,0.330
+3182140,Counter Clockwise Chant Pattern x1.47,tech,jack tech,14.2,13.96,-0.240,0.240
+4103246,Cranberry City ft. Luschel x1.1,tech,stream tech,14.2,14.17,-0.030,0.030
+4777937,Dimension Wars,tech,stream tech,14.2,14.29,0.090,0.090
+5353534,Eneomaos Machine Tower x1.05,tech,stream tech,14.2,14.06,-0.140,0.140
+3078971,Excuse me RIP (3R2 Remix) x1.45,tech,stream tech,14.2,14.17,-0.030,0.030
+4080118,Faggot x1.15,tech,stream tech,14.2,14.37,0.170,0.170
+3679323,Feelin Sky x1.15,tech,stream tech,14.2,14.23,0.030,0.030
+5390823,FINAL FANTASY x1.15,tech,stream tech,14.2,14.03,-0.170,0.170
+5182605,Fuck NEKOPARA x1.37,tech,stream tech,14.2,14.24,0.040,0.040
+3539185,Future Candy x1.35,tech,stream tech,14.2,14.09,-0.110,0.110
+4600737,Grinding Of The Teeth,tech,stream tech,14.2,14.54,0.340,0.340
+4254949,Her Name Is Yubin Lady x1.25,tech,stream tech,14.2,13.71,-0.490,0.490
+3961116,Hyper Bass x1.2,tech,stream tech,14.2,14.07,-0.130,0.130
+4975670,I'm For You x1.15,tech,stream tech,14.2,14.04,-0.160,0.160
+3029388,Iriya Iriya x1.1,tech,stream tech,14.2,14.01,-0.190,0.190
+2967751,Ished x1.15,tech,stream tech,14.2,13.98,-0.220,0.220
+2889384,Karma x1.45,tech,stream tech,14.2,14.33,0.130,0.130
+1392050,La Consentida x1.25,tech,stream tech,14.2,13.97,-0.230,0.230
+678855,Last Star In The Universe x1.75,tech,jack tech,14.2,13.63,-0.570,0.570
+2552831,My World (Demo Version) x1.35,tech,stream tech,14.2,14.16,-0.040,0.040
+1221158,Nest x1.15,tech,stream tech,14.2,14.13,-0.070,0.070
+3054139,Nowise x1.25,tech,stream tech,14.2,13.95,-0.250,0.250
+4037568,Odo x1.25,tech,stream tech,14.2,14.08,-0.120,0.120
+5567022,paroxysm x1.15,tech,stream tech,14.2,14.29,0.090,0.090
+3037685,Possessed By The Blood Moon x1.1,tech,stream tech,14.2,14.24,0.040,0.040
+3183463,Q.E. x1.6,tech,stream tech,14.2,13.91,-0.290,0.290
+480467,Rave 7 x1.02,tech,stream tech,14.2,13.94,-0.260,0.260
+3754957,Rengoku Purgatorium x1.1,tech,mix tech,14.2,14.10,-0.100,0.100
+4398568,Resist the Fairweather x1.25,tech,stream tech,14.2,14.27,0.070,0.070
+2984822,Shiawase ni Nareru Kakushi x1.42,tech,stream tech,14.2,14.02,-0.180,0.180
+2884339,Shukusai no Elementalia x1.35,tech,stream tech,14.2,13.91,-0.290,0.290
+4358516,Suki Suki! x1.4,tech,stream tech,14.2,14.00,-0.200,0.200
+4676648,Ten'imuhou,tech,jack tech,14.2,14.02,-0.180,0.180
+892596,Tengaku x1.25,tech,stream tech,14.2,14.07,-0.130,0.130
+3460368,Unsan-musho x1.1,tech,stream tech,14.2,14.17,-0.030,0.030
+2925238,vesna x1.4,tech,stream tech,14.2,14.24,0.040,0.040
+1902611,Adcar x1.35,tech,stream tech,14,14.17,0.170,0.170
+5584826,Alpha x1.1,tech,stream tech,14,13.99,-0.010,0.010
+5235219,Beyond the gravity,tech,stream tech,14,14.01,0.010,0.010
+3188599,Bloody Rain x1.1,tech,stream tech,14,14.10,0.100,0.100
+716961,Blue Planet x1.15,tech,jack tech,14,14.01,0.010,0.010
+5097071,Can't breathe anymore! x1.05,tech,stream tech,14,13.93,-0.070,0.070
+1607985,COCORO x1.17,tech,stream tech,14,13.97,-0.030,0.030
+4773098,Crash-Landing Rendezvous x1.4,tech,stream tech,14,14.18,0.180,0.180
+4021740,Crusher x1.1,tech,stream tech,14,14.17,0.170,0.170
+5006051,Dancin' in the Dream,tech,stream tech,14,14.01,0.010,0.010
+5399275,Dounika nacchaisou x1.2,tech,stream tech,14,13.97,-0.030,0.030
+4724612,Dounika Natchai Sou! x1.3,tech,stream tech,14,13.82,-0.180,0.180
+2896046,dreamless wanderer x1.32,tech,stream tech,14,14.06,0.060,0.060
+749258,Forgotten x1.25,tech,jack tech,14,14.16,0.160,0.160
+3549471,FUBUKI x1.12,tech,stream tech,14,13.89,-0.110,0.110
+4776739,Get Crunk x1.15,tech,stream tech,14,14.03,0.030,0.030
+3672144,GHOUL x1.47,tech,jack tech,14,13.97,-0.030,0.030
+4890751,Hag Punch x1.15,tech,stream tech,14,14.03,0.030,0.030
+1560016,Halloween of the Dead x1.2,tech,stream tech,14,13.87,-0.130,0.130
+3809199,I Wish x1.2,tech,stream tech,14,13.96,-0.040,0.040
+2578415,loner x1.05,tech,stream tech,14,13.85,-0.150,0.150
+5682661,made me more observative x1.1,tech,stream tech,14,14.04,0.040,0.040
+3785831,Mafijas Breakcore x1.15,tech,stream tech,14,13.88,-0.120,0.120
+1506197,Monkey Business x1.25,tech,mix tech,14,14.03,0.030,0.030
+3811048,Neverita x1.65,tech,stream tech,14,13.63,-0.370,0.370
+1482758,Nhelv x1.05,tech,jack tech,14,14.08,0.080,0.080
+3053767,oddloop x1.2,tech,stream tech,14,14.02,0.020,0.020
+3215772,Odo x1.1,tech,stream tech,14,13.60,-0.400,0.400
+3725430,psychology x1.35,tech,jack tech,14,14.07,0.070,0.070
+1400786,Sa'eed x1.28,tech,jack tech,14,13.89,-0.110,0.110
+993409,Sakura Fubuki x1.05,tech,stream tech,14,14.22,0.220,0.220
+3135960,Shuu no Hazama Rainshower x1.4,tech,stream tech,14,14.06,0.060,0.060
+3821814,Skrillexore x1.4,tech,stream tech,14,13.93,-0.070,0.070
+1727208,Speedrun,tech,stream tech,14,13.86,-0.140,0.140
+3493278,Still Into You x1.2,tech,jack tech,14,14.02,0.020,0.020
+3508596,STRONG 280 x1.17,tech,stream tech,14,13.82,-0.180,0.180
+3457281,Sulfide x1.05,tech,stream tech,14,14.04,0.040,0.040
+5494243,Tear Bridge x1.4,tech,stream tech,14,13.94,-0.060,0.060
+1536459,Teriqma x1.2,tech,mix tech,14,13.90,-0.100,0.100
+4536728,The Bird's Midair Heatstroke x1.5,tech,stream tech,14,12.35,-1.650,1.650
+3578679,Tiny Little Adiantum x1.25,tech,stream tech,14,13.80,-0.200,0.200
+3802299,Torero x1.4,tech,stream tech,14,13.89,-0.110,0.110
+2731429,Trickstarz x1.25,tech,stream tech,14,14.03,0.030,0.030
+3090620,unravel x1.2,tech,stream tech,14,14.13,0.130,0.130
+5404001,What's up Pop! x1.05,tech,stream tech,14,13.97,-0.030,0.030
+4040437,Zetsu,tech,jack tech,14,13.90,-0.100,0.100
+5115664,Zhao Zi Ji x1.3,tech,stream tech,14,13.89,-0.110,0.110
+2341821,Aozora no Rhapsody (Natino remix) x1.25,tech,stream tech,13.8,13.56,-0.240,0.240
+2187131,Asphyxia x1.15,tech,mix tech,13.8,13.91,0.110,0.110
+3414599,babyhalo x1.2,tech,stream tech,13.8,14.00,0.200,0.200
+1845895,Bad Elixir x1.1,tech,mix tech,13.8,14.11,0.310,0.310
+4240106,Be Myself x1.3,tech,stream tech,13.8,13.85,0.050,0.050
+2302797,Death x1.05,tech,mix tech,13.8,13.74,-0.060,0.060
+2896046,dreamless wanderer x1.2,tech,stream tech,13.8,12.90,-0.900,0.900
+4419239,Efecto x1.25,tech,stream tech,13.8,13.86,0.060,0.060
+3711428,ephemera x1.8,tech,stream tech,13.8,13.81,0.010,0.010
+2975882,Epidermis x1.55,tech,stream tech,13.8,13.70,-0.100,0.100
+3239496,Extraction x1.05,tech,stream tech,13.8,13.86,0.060,0.060
+4044529,GammaFull Fastest Crash x1.1,tech,stream tech,13.8,13.97,0.170,0.170
+3245520,God-ish feat. Hatsune Miku x1.42,tech,stream tech,13.8,13.98,0.180,0.180
+2592193,Grievous Lady x1.25,tech,stream tech,13.8,14.00,0.200,0.200
+5323181,IMPERIA x0.9,tech,stream tech,13.8,14.02,0.220,0.220
+3747150,Kinetic x1.3,tech,stream tech,13.8,13.90,0.100,0.100
+2442012,Looking for Edge of Ground x1.05,tech,mix tech,13.8,14.02,0.220,0.220
+3935638,Lullaby x1.15,tech,jack tech,13.8,13.87,0.070,0.070
+2477647,OUR SHIP x1.3,tech,stream tech,13.8,13.93,0.130,0.130
+5567022,paroxysm x1.07,tech,stream tech,13.8,13.94,0.140,0.140
+4636532,Pluto,tech,stream tech,13.8,13.59,-0.210,0.210
+3185338,POLYBIUS GB SPEEDRUN x1.05,tech,stream tech,13.8,13.89,0.090,0.090
+3929140,PUPA (uma Remix) x1.2,tech,stream tech,13.8,13.89,0.090,0.090
+2988492,SELF PRODUCER x1.1,tech,stream tech,13.8,13.96,0.160,0.160
+3827183,Senka no balerina x1.2,tech,stream tech,13.8,13.87,0.070,0.070
+2767507,Staple On Smile x1.25,tech,stream tech,13.8,14.02,0.220,0.220
+5548730,Susan Said x1.3,tech,stream tech,13.8,13.82,0.020,0.020
+3867503,Tearvid,tech,jack tech,13.8,14.03,0.230,0.230
+5049456,The Boulder That Crushes the Breast x1.2,tech,stream tech,13.8,13.93,0.130,0.130
+1785640,Tool-Assisted Speedcore x1.2,tech,stream tech,13.8,13.96,0.160,0.160
+3789789,Zeppin Mikomiko,tech,stream tech,13.8,13.98,0.180,0.180
+4398549,5oul on D!splay x1.2,speed,high stream,14.2,14.13,-0.070,0.070
+3256976,Affection x1.35,speed,high stream,14.2,14.35,0.150,0.150
+1004909,Angel dust x1.08,speed,high stream,14.2,13.99,-0.210,0.210
+4744939,AO-Infinity x1.1,speed,mid stream,14.2,14.45,0.250,0.250
+4414987,Burning Star x1.15,speed,high stream,14.2,14.07,-0.130,0.130
+3447190,Celestial Exploring x1.25,speed,mid stream,14.2,14.31,0.110,0.110
+4072061,Childhood Friend x1.05,speed,mid stream,14.2,14.22,0.020,0.020
+2485304,Connect 1986 x1.25,speed,high stream,14.2,13.99,-0.210,0.210
+3640441,Cry,speed,high stream,14.2,13.88,-0.320,0.320
+4476965,Disconnected Trance x1.35,speed,mid stream,14.2,13.87,-0.330,0.330
+4763874,Face Down x1.05,speed,high stream,14.2,14.35,0.150,0.150
+2542330,Finixe x0.95,speed,low stream,14.2,14.18,-0.020,0.020
+4697856,Hakusen x1.2,speed,high stream,14.2,14.35,0.150,0.150
+4932793,Hospital x1.05,speed,high stream,14.2,14.35,0.150,0.150
+4093327,I Got No Time x1.1,speed,low stream,14.2,13.89,-0.310,0.310
+1607093,kirihirake! Gracie Star x1.15,speed,high stream,14.2,14.24,0.040,0.040
+4784102,MAX LOVE x1.15,speed,mid stream,14.2,14.01,-0.190,0.190
+3514860,Me Tengo Que Ir x1.3,speed,high stream,14.2,14.22,0.020,0.020
+3054313,message x1.25,speed,high stream,14.2,14.10,-0.100,0.100
+4533143,Monster x1.05,speed,high stream,14.2,14.09,-0.110,0.110
+1455990,Moon Gate x1.1,speed,high stream,14.2,14.01,-0.190,0.190
+3186851,Nopea x1.05,speed,mid stream,14.2,14.05,-0.150,0.150
+3872843,NUCLEAR-STAR,speed,mid stream,14.2,14.10,-0.100,0.100
+4438130,Otsukimi Party Hard x1.1,speed,high stream,14.2,14.32,0.120,0.120
+2132299,Petals,speed,high stream,14.2,13.83,-0.370,0.370
+2940205,polyriddim x1.15,speed,mid stream,14.2,14.12,-0.080,0.080
+3434546,Remember Summer Days x1.25,speed,high stream,14.2,14.06,-0.140,0.140
+4768703,Sendan Life x0.95,speed,mid stream,14.2,13.91,-0.290,0.290
+4319454,Shiawase VIP x0.9,speed,mid stream,14.2,13.91,-0.290,0.290
+2893858,Shiwa x1.2,speed,mid stream,14.2,14.04,-0.160,0.160
+5146011,Skyclad no Kansokusha x1.1,speed,high stream,14.2,14.21,0.010,0.010
+4398562,stern x1.1,speed,staircase,14.2,13.94,-0.260,0.260
+950875,Sun Valley (K2 Remix) x1.15,speed,high stream,14.2,14.19,-0.010,0.010
+4707270,t pain if he had swag or smth,speed,high stream,14.2,14.31,0.110,0.110
+4588268,TIEFSEE x1.3,speed,low stream,14.2,14.19,-0.010,0.010
+3456144,Tojita Sekai x1.05,speed,low stream,14.2,14.33,0.130,0.130
+2676543,Tze-Chiang x1.05,speed,mid stream,14.2,14.17,-0.030,0.030
+3157760,ULTIMATUM x1.05,speed,high stream,14.2,15.06,0.860,0.860
+2331166,White Day x1.35,speed,high stream,14.2,14.22,0.020,0.020
+3204612,XIII Charlotte x1.05,speed,mid stream,14.2,14.16,-0.040,0.040
+4708179,YA tebya ne otdam! x1.1,speed,high stream,14.2,14.10,-0.100,0.100
+2132637,010 x1.1,speed,mid stream,14,14.28,0.280,0.280
+4045686,498 Tokio,speed,staircase,14,14.01,0.010,0.010
+840775,5oul on D!splay x1.15,speed,high stream,14,14.00,0.000,0.000
+1393793,A Reyvateil's Curse x1.3,speed,high stream,14,13.95,-0.050,0.050
+4874228,Angels Crying x1.3,speed,staircase,14,14.03,0.030,0.030
+4161674,At the Speed of Light (Cut Ver.) x1.3,speed,high stream,14,14.18,0.180,0.180
+1489154,Blue Zenith,speed,high stream,14,14.27,0.270,0.270
+5604440,Brionac ~Lugh Lamhfhata~ x1.1,speed,high stream,14,14.07,0.070,0.070
+4398571,Credens Justitiam x1.4,speed,high stream,14,13.95,-0.050,0.050
+3858913,Day to Live x1.08,speed,high stream,14,14.12,0.120,0.120
+3503982,Dimension x1.2,speed,low stream,14,14.01,0.010,0.010
+1584781,Disconnected Trance(Ashlili) x1.35,speed,mid stream,14,14.10,0.100,0.100
+3477322,Electric Angel x1.3,speed,high stream,14,13.91,-0.090,0.090
+2047143,Endless Night x0.91,speed,high stream,14,13.99,-0.010,0.010
+4785695,Eviternity x0.85,speed,mid stream,14,14.06,0.060,0.060
+1354580,FLO x1.45,speed,high stream,14,14.12,0.120,0.120
+5329974,Freebola x1.4,speed,high stream,14,13.94,-0.060,0.060
+4320411,Great Distance,speed,high stream,14,14.02,0.020,0.020
+2512647,Here I Go Again x1.57,speed,mid stream,14,14.25,0.250,0.250
+3077864,I Miss You x1.2,speed,high stream,14,14.23,0.230,0.230
+1582413,Love & Justice,speed,high stream,14,14.05,0.050,0.050
+3756808,Machinate x1.25,speed,high stream,14,14.24,0.240,0.240
+3729618,Makiba x1.2,speed,low stream,14,14.21,0.210,0.210
+709504,Muteki no Soldier,speed,high stream,14,13.91,-0.090,0.090
+3079542,Night Club Junkie x0.85,speed,low stream,14,13.85,-0.150,0.150
+777356,Odin x1.12,speed,high stream,14,13.85,-0.150,0.150
+3255170,Paraclete -Miracle- x0.95,speed,low stream,14,13.99,-0.010,0.010
+1490386,Pine nut x0.97,speed,mid stream,14,14.06,0.060,0.060
+1291312,Promise x1.2,speed,high stream,14,13.99,-0.010,0.010
+1444899,reflec x1.1,speed,high stream,14,14.09,0.090,0.090
+5295472,Thundenic x1.1,speed,high stream,14,13.88,-0.120,0.120
+1743155,Too Late Snow x1.4,speed,high stream,14,13.89,-0.110,0.110
+1607094,Trust in you x1.05,speed,high stream,14,13.98,-0.020,0.020
+2605878,Undercover Martyn x1.25,speed,high stream,14,14.10,0.100,0.100
+2329763,Virtual to LIVE x1.3,speed,high stream,14,13.95,-0.050,0.050
+4549739,Yakinic x0.95,speed,high stream,14,14.12,0.120,0.120
+3909138,You Say Run x1.15,speed,high stream,14,14.13,0.130,0.130
+4490041,34#! x0.8,speed,high stream,13.8,13.78,-0.020,0.020
+3867616,aratanaru ketsui,speed,high stream,13.8,13.93,0.130,0.130
+4398561,babyhalo,speed,high stream,13.8,13.93,0.130,0.130
+2504223,Can You Feel the Sunshine x1.2,speed,high stream,13.8,14.03,0.230,0.230
+3477806,Cheshire's dance x0.95,speed,high stream,13.8,13.85,0.050,0.050
+5178955,Credens Justitiam x0.9,speed,low stream,13.8,13.83,0.030,0.030
+4665506,Dreamin' Attraction!! x1.05,speed,high stream,13.8,14.14,0.340,0.340
+1237015,Eighto x1.1,speed,high stream,13.8,13.58,-0.220,0.220
+3718727,entelecheia x1.05,speed,high stream,13.8,13.84,0.040,0.040
+3257085,Grayed Out,speed,high stream,13.8,13.89,0.090,0.090
+4718624,Hopes and Dreams x1.15,speed,high stream,13.8,13.82,0.020,0.020
+5135768,Jewels x1.05,speed,mid stream,13.8,13.70,-0.100,0.100
+3169690,Kokugen Kairou Labyrinth x0.9,speed,mid stream,13.8,13.38,-0.420,0.420
+4263875,Not Another Song About Love x1.3,speed,high stream,13.8,14.10,0.300,0.300
+4262734,oddloop x1.1,speed,high stream,13.8,13.78,-0.020,0.020
+1490386,Pine nut x0.95,speed,mid stream,13.8,13.97,0.170,0.170
+4126998,Rainbow Road x1.2,speed,high stream,13.8,14.04,0.240,0.240
+4398553,Reflec Streamz x1.05,speed,low stream,13.8,13.94,0.140,0.140
+5561056,Secret Code x1.4,speed,high stream,13.8,14.06,0.260,0.260
+5278238,Sensitive x1.2,speed,low stream,13.8,13.80,0.000,0.000
+1254583,Shooting Stars x1.6,speed,mid stream,13.8,13.84,0.040,0.040
+4801442,Sonic Blaster (Cut Ver.),speed,high stream,13.8,13.89,0.090,0.090
+1279049,THE OTHERS (Fixed),speed,high stream,13.8,13.89,0.090,0.090
+5376577,THE OTHERS x1.03,speed,high stream,13.8,13.95,0.150,0.150
+2325952,Todestrieb,speed,mid stream,13.8,14.06,0.260,0.260
+3353155,Volcanic x0.95,speed,high stream,13.8,13.41,-0.390,0.390
+4782033,White Hair Little Swords Girl,speed,high stream,13.8,14.01,0.210,0.210
+4316354,Yamada Stream x1.1,speed,high stream,13.8,14.16,0.360,0.360
+1460619,AA x1.37,stamina,dense jumpstream,14.2,14.14,-0.060,0.060
+2281315,Angel Of Darkness x1.7,stamina,dense jumpstream,14.2,14.27,0.070,0.070
+4398546,Apocalyptic Premonition,stamina,dense handstream,14.2,13.99,-0.210,0.210
+4398555,BEYOND x1.15,stamina,dense handstream,14.2,14.17,-0.030,0.030
+4681533,Cartoon Candy x1.1,stamina,dense handstream,14.2,14.32,0.120,0.120
+2016628,Clockwork Spooks x1.02,stamina,dense handstream,14.2,14.00,-0.200,0.200
+4403802,Code Name Delta x1.15,stamina,dense handstream,14.2,14.21,0.010,0.010
+5430564,Code Name Romeo x1.08,stamina,dense jumpstream,14.2,13.78,-0.420,0.420
+4490036,Collapse of Ego x0.8,stamina,dense jumpstream,14.2,14.26,0.060,0.060
+4801460,Count down 321 (Cut Ver.),stamina,dense jumpstream,14.2,14.28,0.080,0.080
+3681225,CRIMSON FIGHTER x1.1,stamina,dense handstream,14.2,14.25,0.050,0.050
+3737362,Embraced by the Flame x1.35,stamina,dense handstream,14.2,14.29,0.090,0.090
+2882381,Fields Of Despair x1.35,stamina,dense handstream,14.2,14.04,-0.160,0.160
+3910352,Fierce Fight -Remix-,stamina,dense jumpstream,14.2,14.12,-0.080,0.080
+3162351,FIRST x1.55,stamina,dense handstream,14.2,14.12,-0.080,0.080
+2217650,FUWANITY x1.4,stamina,dense handstream,14.2,14.02,-0.180,0.180
+2503427,GENS D'ARMES x1.1,stamina,dense jumpstream,14.2,14.11,-0.090,0.090
+1393843,GHOST x1.35,stamina,dense handstream,14.2,14.20,0.000,0.000
+2799431,Hollow x1.05,stamina,dense handstream,14.2,13.94,-0.260,0.260
+4306932,Icyxis ~True Ending~ x1.2,stamina,dense handstream,14.2,14.14,-0.060,0.060
+2610566,Icyxis x1.25,stamina,dense handstream,14.2,14.23,0.030,0.030
+3890820,Intersect Thunderbolt-Remix x1.1,stamina,dense handstream,14.2,14.25,0.050,0.050
+2808158,Intersect Thunderbolt-Remix x1.2,stamina,dense jumpstream,14.2,14.26,0.060,0.060
+4124666,K.Y.A.F.A. x1.2,stamina,dense handstream,14.2,14.12,-0.080,0.080
+1800339,Kegare Naki Yume x1.22,stamina,dense handstream,14.2,14.16,-0.040,0.040
+1082730,Kronos x1.2,stamina,dense jumpstream,14.2,14.19,-0.010,0.010
+2200581,Kyuusei Argyros x1.05,stamina,dense handstream,14.2,14.08,-0.120,0.120
+1366733,Lolit Speed(IcyWorld) x1.13,stamina,dense jumpstream,14.2,13.62,-0.580,0.580
+5698683,LOVERYTEKS x1.45,stamina,dense handstream,14.2,14.07,-0.130,0.130
+1561218,Marunouchi Surviver x1.4,stamina,dense handstream,14.2,14.04,-0.160,0.160
+1487005,MOONEARTH x1.37,stamina,dense handstream,14.2,14.19,-0.010,0.010
+3188417,MUDPIE x1.6,stamina,dense jumpstream,14.2,14.15,-0.050,0.050
+2491632,Nemesis x1.3,stamina,dense jumpstream,14.2,14.02,-0.180,0.180
+2226876,Nest x1.3,stamina,dense handstream,14.2,14.12,-0.080,0.080
+4475906,NUCLEAR-STAR x1.37,stamina,dense handstream,14.2,14.05,-0.150,0.150
+3629969,Phosphor x1.17,stamina,dense handstream,14.2,14.07,-0.130,0.130
+2659209,Procyon x1.25,stamina,dense handstream,14.2,14.25,0.050,0.050
+3107367,Rude Buster x1.05,stamina,dense handstream,14.2,14.12,-0.080,0.080
+665336,She Is Extraterrestrial Life x1.25,stamina,dense handstream,14.2,14.06,-0.140,0.140
+2429266,Shine!! x1.35,stamina,dense handstream,14.2,13.97,-0.230,0.230
+5698655,STRANGEPROGRAM x1.25,stamina,dense handstream,14.2,14.04,-0.160,0.160
+3188402,Sukisuki Zecchoushou x1.25,stamina,dense handstream,14.2,14.07,-0.130,0.130
+4571298,Synthesized Fortress x1.1,stamina,dense handstream,14.2,14.15,-0.050,0.050
+1718065,Tactical Railroad x1.35,stamina,dense jumpstream,14.2,14.24,0.040,0.040
+3028455,The Power of Underground x1.43,stamina,dense handstream,14.2,14.17,-0.030,0.030
+4297439,Tinnitus x1.35,stamina,dense handstream,14.2,14.12,-0.080,0.080
+5297535,uRge of Nihilit.Y x1.3,stamina,dense handstream,14.2,14.58,0.380,0.380
+2259058,W x1.6,stamina,dense jumpstream,14.2,13.90,-0.300,0.300
+3867633,world devoid of you(delay),stamina,dense jumpstream,14.2,14.13,-0.070,0.070
+3087475,Yumemi no Shounen x1.15,stamina,dense handstream,14.2,14.05,-0.150,0.150
+4531454,Yuudachi No Ribbon x1.3,stamina,dense handstream,14.2,14.04,-0.160,0.160
+4617700,ANiMA x1.5,stamina,dense handstream,14,14.10,0.100,0.100
+1527655,Back to the Gate x1.5,stamina,dense jumpstream,14,14.37,0.370,0.370
+1602582,Back! to the Future x1.2,stamina,dense handstream,14,14.09,0.090,0.090
+3345679,Bloody Marquis x1.3,stamina,dense handstream,14,13.96,-0.040,0.040
+1392059,Blue Army x1.5,stamina,dense jumpstream,14,13.98,-0.020,0.020
+4550668,Boku wa... x1.5,stamina,dense handstream,14,13.85,-0.150,0.150
+1555106,Bon Appetit S (Rev Funkot Remix) x1.5,stamina,dense handstream,14,13.97,-0.030,0.030
+1749595,Chandelier x1.25,stamina,dense handstream,14,14.05,0.050,0.050
+1304134,Chaoz AirFlow x1.55,stamina,dense handstream,14,14.07,0.070,0.070
+3837736,Cigaro x1.3,stamina,dense handstream,14,13.86,-0.140,0.140
+2352772,DaDaDaDa Tenshi x1.6,stamina,dense handstream,14,14.03,0.030,0.030
+3467187,Death Melody x1.15,stamina,dense handstream,14,13.94,-0.060,0.060
+4196638,Event Hor!zon x1.35,stamina,dense handstream,14,14.07,0.070,0.070
+4398565,Finixe x1.3,stamina,dense handstream,14,14.03,0.030,0.030
+1393843,GHOST x1.32,stamina,dense handstream,14,14.04,0.040,0.040
+1097111,Hitsugi to Futago x1.12,stamina,light jumpstream,14,13.97,-0.030,0.030
+1786123,Hymn x1.4,stamina,dense jumpstream,14,14.09,0.090,0.090
+3866711,i love you more each time you die x1.25,stamina,dense handstream,14,14.18,0.180,0.180
+3188403,Invisible Frenzy x1.2,stamina,dense handstream,14,13.98,-0.020,0.020
+870207,Iro wa Jou e to Sasou x1.4,stamina,dense handstream,14,14.04,0.040,0.040
+4451810,Isolation x1.4,stamina,dense handstream,14,14.08,0.080,0.080
+474676,Japanese Transformation x1.13,stamina,dense handstream,14,14.15,0.150,0.150
+2005648,Kakumo Yuubi na Hi to Narite x1.1,stamina,dense handstream,14,14.02,0.020,0.020
+1800339,Kegare Naki Yume x1.2,stamina,dense handstream,14,14.09,0.090,0.090
+3222515,Kisaragi x1.25,stamina,dense handstream,14,13.91,-0.090,0.090
+3696104,KLASSIKER EINHEIT x1.46,stamina,dense handstream,14,14.08,0.080,0.080
+3668722,Last Minutes of Party!! x1.3,stamina,dense jumpstream,14,14.06,0.060,0.060
+3820255,Lazorbeamz x1.2,stamina,light jumpstream,14,14.02,0.020,0.020
+5698671,Magic Cycles x1.35,stamina,dense handstream,14,13.95,-0.050,0.050
+2901981,Mare Nectaris x1.1,stamina,dense handstream,14,14.08,0.080,0.080
+5152437,Mindless Speedcore Indulgence x1.25,stamina,dense handstream,14,14.01,0.010,0.010
+4926689,MINESTYLE x1.35,stamina,dense handstream,14,13.92,-0.080,0.080
+3361871,Naruto RMX x1.15,stamina,dense handstream,14,14.00,0.000,0.000
+5630318,NEUROTYPICALSYSTEM x1.25,stamina,dense handstream,14,14.04,0.040,0.040
+2759119,Night of Knights (Cranky Remix) x1.55,stamina,dense handstream,14,14.02,0.020,0.020
+743184,No Running!!! x1.17,stamina,dense handstream,14,13.98,-0.020,0.020
+777353,NS18 EXTREME x1.3,stamina,dense jumpstream,14,13.99,-0.010,0.010
+4475906,NUCLEAR-STAR x1.35,stamina,dense handstream,14,13.99,-0.010,0.010
+4271568,Onus Regulus,stamina,dense handstream,14,14.49,0.490,0.490
+3454815,Pacific Girls x1.37,stamina,dense jumpstream,14,14.06,0.060,0.060
+3629963,Palette x1.5,stamina,dense handstream,14,14.03,0.030,0.030
+3668718,Paraclete x1.3,stamina,dense handstream,14,13.89,-0.110,0.110
+4993680,Paranoia x1.3,stamina,dense jumpstream,14,14.03,0.030,0.030
+2881986,Romanesque Romancia x1.3,stamina,dense jumpstream,14,14.15,0.150,0.150
+869820,Satori de pon! x1.2,stamina,dense handstream,14,14.06,0.060,0.060
+3362414,Shinbatsu o Tadori Kyo Kotsu ni Itaru x1.1,stamina,dense handstream,14,13.97,-0.030,0.030
+2802849,SimpleXX x1.24,stamina,dense handstream,14,14.30,0.300,0.300
+1562374,Soldiers Of The Stamina x1.4,stamina,dense jumpstream,14,13.96,-0.040,0.040
+3934355,Star of The COME ON !! x1.1,stamina,dense handstream,14,14.00,0.000,0.000
+2875160,Stellaria x1.4,stamina,dense jumpstream,14,14.06,0.060,0.060
+1822858,Sunny Street - Ah! x1.31,stamina,dense jumpstream,14,14.08,0.080,0.080
+5024922,THE OTHERS x1.45,stamina,dense jumpstream,14,14.06,0.060,0.060
+3028455,The Power of Underground x1.4,stamina,dense handstream,14,14.02,0.020,0.020
+1056624,The Violation x1.17,stamina,light jumpstream,14,13.97,-0.030,0.030
+4640476,ukigumo x1.5,stamina,dense jumpstream,14,13.86,-0.140,0.140
+1489372,Umiyuri Kaiteitan x1.22,stamina,dense handstream,14,14.03,0.030,0.030
+5332240,Unleashed World x1.2,stamina,dense handstream,14,14.14,0.140,0.140
+2680861,Visions of Nehaya x1.05,stamina,dense handstream,14,13.96,-0.040,0.040
+4559427,Walk This Way! x1.15,stamina,dense handstream,14,14.11,0.110,0.110
+3106431,We Luv Lama x1.3,stamina,dense jumpstream,14,13.87,-0.130,0.130
+2340128,White Hair Little Swords Girl [No LN ver.] x1.15,stamina,dense jumpstream,14,13.97,-0.030,0.030
+1306105,Wind God Girl x1.375,stamina,dense handstream,14,14.06,0.060,0.060
+1022471,Yuru Fuwa Jukai Girl x1.45,stamina,dense jumpstream,14,13.92,-0.080,0.080
+1615759,Yuudachi no Ribbon x1.06,stamina,dense handstream,14,13.83,-0.170,0.170
+5401081,A Red Soul like a Caltrop -MiS.Ver-,stamina,dense jumpstream,13.8,13.88,0.080,0.080
+5011249,Aim Burst x1.4,stamina,dense jumpstream,13.8,13.80,0.000,0.000
+5236798,Babel x1.65,stamina,dense jumpstream,13.8,13.67,-0.130,0.130
+1527655,Back to the Gate x1.45,stamina,dense jumpstream,13.8,14.10,0.300,0.300
+1602571,Back! to the Future x1.17,stamina,dense handstream,13.8,13.93,0.130,0.130
+1954636,Bon Appetit S (Oldskool HappyHardcore Remix) x1.6,stamina,dense jumpstream,13.8,13.58,-0.220,0.220
+2186391,CROSSOVER x1.4,stamina,dense jumpstream,13.8,14.04,0.240,0.240
+1624417,Finixe x1.26,stamina,dense handstream,13.8,13.83,0.030,0.030
+3270705,Firmament Castle Velier(hi19hi19) x1.3,stamina,light handstream,13.8,13.96,0.160,0.160
+1718000,Fragile... x1.42,stamina,dense handstream,13.8,13.99,0.190,0.190
+3404077,FREEDOM DiVE x1.3,stamina,dense jumpstream,13.8,13.95,0.150,0.150
+4398563,Fukashigi no Karte x1.3,stamina,dense handstream,13.8,13.70,-0.100,0.100
+4304165,GHOUL x1.2,stamina,dense handstream,13.8,13.88,0.080,0.080
+1097111,Hitsugi to Futago x1.1,stamina,light jumpstream,13.8,13.88,0.080,0.080
+1048210,IMAGE -MATERIAL x1.15,stamina,dense jumpstream,13.8,14.02,0.220,0.220
+2366200,INFINITY (Nightcore Mix) x1.35,stamina,dense handstream,13.8,13.87,0.070,0.070
+5698653,Jersey Spirit x1.51,stamina,dense jumpstream,13.8,13.99,0.190,0.190
+3423613,Kiseki nanka Iranai. x1.45,stamina,dense handstream,13.8,13.94,0.140,0.140
+976620,LA MD x1.48,stamina,dense handstream,13.8,13.85,0.050,0.050
+976620,LA MD x1.5,stamina,dense handstream,13.8,13.94,0.140,0.140
+3668717,Memoria Reborn x1.4,stamina,dense jumpstream,13.8,13.78,-0.020,0.020
+2927240,Meruheru Shouwaku x1.6,stamina,dense jumpstream,13.8,14.13,0.330,0.330
+4000006,Namidasou Outomata x1.45,stamina,dense handstream,13.8,13.80,0.000,0.000
+3749031,Otenba Renjyo x0.95,stamina,dense jumpstream,13.8,13.85,0.050,0.050
+3454815,Pacific Girls x1.35,stamina,dense jumpstream,13.8,13.95,0.150,0.150
+4734928,Perfect Neglect x1.2,stamina,dense handstream,13.8,13.82,0.020,0.020
+4093093,Peter on crack x1.25,stamina,dense jumpstream,13.8,13.98,0.180,0.180
+4150720,Seishun Complex x1.45,stamina,dense handstream,13.8,13.98,0.180,0.180
+2824668,Shimmer x1.5,stamina,dense jumpstream,13.8,13.71,-0.090,0.090
+2429266,Shine!! x1.3,stamina,dense handstream,13.8,13.69,-0.110,0.110
+756653,Speed of Link x1.23,stamina,light jumpstream,13.8,14.01,0.210,0.210
+3111751,St. Scarhand x1.55,stamina,light jumpstream,13.8,13.70,-0.100,0.100
+2800093,Stay Alive x1.4,stamina,dense handstream,13.8,13.89,0.090,0.090
+4398556,Super Mosh Cannon x1.3,stamina,dense jumpstream,13.8,13.95,0.150,0.150
+3156287,Swim in the sea of quarks x1.05,stamina,dense jumpstream,14.0,14.16,0.160,0.160
+5678910,Taboo Assembly x1.05,stamina,dense handstream,13.8,13.86,0.060,0.060
+2311178,Tactical Railroad x1.3,stamina,dense handstream,13.8,13.77,-0.030,0.030
+1026063,TAKECORE OF YOURSELF x1.5,stamina,dense jumpstream,13.8,13.90,0.100,0.100
+2454863,The Azure Arbitrator x1.05,stamina,dense jumpstream,13.8,13.87,0.070,0.070
+1056624,The Violation x1.15,stamina,dense jumpstream,13.8,13.89,0.090,0.090
+1451308,Touch The Angel x1.7,stamina,dense jumpstream,13.8,13.85,0.050,0.050
+5332371,TSUYOGARU GIRL x1.15,stamina,dense handstream,13.8,14.28,0.480,0.480
+4991855,Uchouten Vivace x1.2,stamina,dense handstream,13.8,14.04,0.240,0.240
+3111774,Urapara Core x1.4,stamina,dense jumpstream,13.8,13.83,0.030,0.030
+3720424,Villain Virus x1.05,stamina,dense handstream,13.8,13.94,0.140,0.140
+4559427,Walk This Way! x1.12,stamina,dense handstream,13.8,13.97,0.170,0.170
+2069683,World Sound x1.51,stamina,dense handstream,13.8,13.87,0.070,0.070
+3260898,The Truth Never Spoken(rachel) x1.15,jack,mid chordjack,14.2,14.21,0.010,0.010
+3321433,Exile(rachel) x0.9,jack,high chordjack,14,13.78,-0.220,0.220
+3249973,Why We Lose(ena) x1.45,jack,dense chordjack,13.8,13.88,0.080,0.080
+2802345,Hari no Sora(xingyue) x1.25,jack,high chordjack,13.8,14.01,0.210,0.210
+3321436,Mutwa(rachel) x0.85,jack,dense chordjack,14.2,14.25,0.050,0.050
+2875457,Angel's Salad(penguinosity) x1.2,tech,jack tech,14,14.00,0.000,0.000
+4670616,Toromi Hearts 2(rachel) x0.9,speed,low stream,13.8,13.80,0.000,0.000
+1496206,Blue Noah 2006[Lv.28](attang) x0.95,speed,high stream,13.8,13.87,0.070,0.070
+716700,slavik goblins x1.05,stamina,dense handstream,14,14.02,0.020,0.020
+2567896,The Fate of(blessia) x1.05,stamina,dense jumpstream,14.2,14.29,0.090,0.090
+2110279,MEGALOMANIA(rachel) x1.05,stamina,dense handstream,14,14.15,0.150,0.150
+716700,slavik goblins x1.1,stamina,dense handstream,14.2,14.31,0.110,0.110
+3593323,Blackmagik Blazing(teradora) x1.05,stamina,dense handstream,13.8,13.96,0.160,0.160
+,KakushintekiMetamaruphose! 1.35[Xingyue],stamina,Unsigned,14.6,14.35,-0.250,0.250
+,Lemming-ming feat.flower 1.35[[GS]hina],stamina,Unsigned,14.6,14.57,-0.030,0.030
+,Drone Corpse Aviator 1.03[vanilla_tf],stamina,Unsigned,14.8,14.40,-0.400,0.400
+,Hard Desperation 1.13[lemonguy],stamina,Unsigned,14.8,14.56,-0.240,0.240
+,Antagonism 1.1[inzoe],stamina,Unsigned,15,14.81,-0.190,0.190
+,Fuwatanity 1.65[11Bit],stamina,Unsigned,15,14.95,-0.050,0.050
+,Gekka Bijin 1.05[Hylotl],stamina,Unsigned,15,14.86,-0.140,0.140
+,Strawberry Tart 1.70[NikoSek],stamina,Unsigned,15,14.90,-0.100,0.100
+,Uchouten Vivace (Cut Ver.) 1.30[Miaurichesu],stamina,Unsigned,15,14.91,-0.090,0.090
+,KAERU 1.4[CrewK],stamina,Unsigned,15.2,15.15,-0.050,0.050
+,Pian (Nightcore Remix) 1.8[[Crz]hinako1804],stamina,Unsigned,15.2,15.11,-0.090,0.090
+,Poppin' CandyFever! 1.8[Bacon Haniwa],stamina,Unsigned,15.2,15.13,-0.070,0.070
+,Kidzuitara Shunkashuutou 1.3[Xingyue],stamina,Unsigned,15.4,15.18,-0.220,0.220
+,Otenba Renjyo 1.15[Magikarp1234],stamina,Unsigned,15.4,15.61,0.210,0.210
+,Surface Tension 1.30[Hylotl],stamina,Unsigned,15.4,15.05,-0.350,0.350
+5808951,4k Earthquake Jack Pack - Banzai - Zodiac,jack,mid chordjack,6.1,6.85,0.750,0.750
+5854883,4k Earthquake Jack Pack - Juno Reactor - Conga Fury,jack,mid chordjack,7.05,6.90,-0.150,0.150
+5887779,4k Earthquake Jack Pack - Sorry about my face - shutdown,jack,anchor chordjack,8.4,7.51,-0.890,0.890
+5808950,4k Earthquake Jack Pack - -45 - EXILE,jack,low chordjack,10.35,9.17,-1.180,1.180
+5848865,4k Earthquake Jack Pack - Neurocore - Atlantis (Cut ver.),jack,low chordjack,11.25,8.97,-2.280,2.280
+5845858,4k Earthquake Jack Pack - Dual Mechanism - The Rebuild,jack,low chordjack,11.4,10.02,-1.380,1.380
+5838583,4k Earthquake Jack Pack - inoqx - BURDEN (Granite Ocean Edit),jack,dense chordjack,11.75,11.35,-0.400,0.400
+5862203,4k Earthquake Jack Pack - -45 - Kuroneko Yanagi,jack,mid chordjack,12.3,11.49,-0.810,0.810
+5899111,4k Earthquake Jack Pack - Kagetora. - Crazy Banger,jack,mid chordjack,12.95,12.87,-0.080,0.080
+5980896,4k Earthquake Jack Pack - DJ Nanasaki - Unorthodox Red (Cut ver.),jack,low chordjack,14.2,14.29,0.090,0.090
+5837224,4k Earthquake Jack Pack - onoken - K8107,jack,anchor chordjack,15.85,15.43,-0.420,0.420
+5980895,4k Earthquake Jack Pack - Axciid - Red Room (Granite Ocean Edit),jack,high chordjack,15.9,15.69,-0.210,0.210
+5952686,Nexon - Pulse Resonance,jack,mid chordjack,10.8,9.24,-1.560,1.560
+5969703,Kopophobia & SpaceChimp - No Time to Die x0.8,jack,low chordjack,15.3,14.12,-1.180,1.180
+5969707,Kopophobia & SpaceChimp - No Time to Die,jack,low chordjack,17.95,16.23,-1.720,1.720
+5790675,Inhuman - Inhuman,stamina,dense jumpstream,11.85,11.66,-0.190,0.190
+5962768,Neru - Ningen Shikkaku (Short ver.),jack,high chordjack,17.3,16.91,-0.390,0.390
+5970092,Kuroneko Dungeon - Ryuu to shoujo to Decoherence,tech,mix tech,11.9,12.58,0.680,0.680

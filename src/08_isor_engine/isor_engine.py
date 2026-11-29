@@ -34,7 +34,12 @@ from primary_sr_bridge import analyze_primary_sr
 from classifier import classify_family
 from rhythm_profile import classify_from_parsed
 from minacalc_bridge import calc as calculate_msd
-from strain import BIO_CONFIG, build_bio_rows, biomech_numeric, extract_hand_sym_features
+from strain import (
+    BIO_CONFIG, build_bio_rows, biomech_numeric,
+    extract_hand_sym_features, extract_hand_and_e3_features,
+    extract_e4_psychometric_features, extract_e4_slices,
+    extract_sr_aligned_slices_and_stats, extract_e4_bundle,
+)
 
 _ISOR_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=5, thread_name_prefix="ISOR-Worker")
 
@@ -560,27 +565,40 @@ RICE_MODEL_DP_OFFSET = 0.5
 RICE_MODEL_GATE = (12.0, 15.0)
 
 
+def _hydrate_kernel_block(kern):
+    """Hydrate a single serialized RBF/Matern kernel block into contiguous NumPy arrays."""
+    k = dict(kern)
+    rows = int(k["n_sv"])
+    cols = int(k["n_features"])
+    sv = np.frombuffer(base64.b64decode(k["sv_b64"]), dtype=np.float32).reshape(rows, cols)
+    k["_sv"] = np.ascontiguousarray(sv, dtype=np.float64)
+    k["_sv_norm2"] = np.asarray(k["sv_norm2"], dtype=np.float64)
+    k["_dual_coef"] = np.asarray(k["dual_coef"], dtype=np.float64)
+    k["_mean"] = np.asarray(k["mean"], dtype=np.float64)
+    sc = np.asarray(k["scale"], dtype=np.float64)
+    k["_scale"] = np.where(np.abs(sc) > 1e-12, sc, 1.0)
+    if k.get("lambdas") is not None:
+        k["_lambdas"] = np.asarray(k["lambdas"], dtype=np.float64)
+    return k
+
+
 def _hydrate_rice_model(raw_model):
     """Precompute NumPy arrays (including float32 SV matrix & ||SV||^2) once at load."""
     if not isinstance(raw_model, dict):
         return None
     m = dict(raw_model)
-    # Hydrate E2 RBF-SVR / KRR smooth kernel member if present (zero sklearn/scipy!)
+    # Hydrate E2/E3 RBF-SVR / KRR smooth kernel member if present (zero sklearn/scipy!)
     kern = m.get("kernel")
     if isinstance(kern, dict) and kern.get("sv_b64") is not None:
-        k = dict(kern)
-        rows = int(k["n_sv"])
-        cols = int(k["n_features"])
-        sv = np.frombuffer(base64.b64decode(k["sv_b64"]), dtype=np.float32).reshape(rows, cols)
-        k["_sv"] = np.ascontiguousarray(sv, dtype=np.float64)
-        k["_sv_norm2"] = np.asarray(k["sv_norm2"], dtype=np.float64)
-        k["_dual_coef"] = np.asarray(k["dual_coef"], dtype=np.float64)
-        k["_mean"] = np.asarray(k["mean"], dtype=np.float64)
-        k["_scale"] = np.where(np.asarray(k["scale"], dtype=np.float64) > 1e-12,
-                               np.asarray(k["scale"], dtype=np.float64), 1.0)
-        if k.get("lambdas") is not None:
-            k["_lambdas"] = np.asarray(k["lambdas"], dtype=np.float64)
-        m["kernel"] = k
+        m["kernel"] = _hydrate_kernel_block(kern)
+    # Hydrate E4 named kernel members (Matérn-3/2, Matérn-1/2, RBF, RKHS)
+    k_mems = m.get("kernel_members")
+    if isinstance(k_mems, dict):
+        m["kernel_members"] = {
+            name: (_hydrate_kernel_block(kb) if isinstance(kb, dict) and kb.get("sv_b64") is not None else kb)
+            for name, kb in k_mems.items()
+        }
+    # Hydrate E4 named b_lin blocks (if per-member) and top-level b_lin
     blin = m.get("b_lin")
     if isinstance(blin, dict):
         bl = dict(blin)
@@ -590,6 +608,36 @@ def _hydrate_rice_model(raw_model):
         bl["_coef"] = np.asarray(bl["coef"], dtype=np.float64)
         bl["_intercept"] = float(bl["intercept"])
         m["b_lin"] = bl
+    # Hydrate E4 ISOR-Phys96 pure-NumPy sequence psychometric models
+    p96 = m.get("phys96")
+    if isinstance(p96, dict) and isinstance(p96.get("models"), list):
+        p_h = dict(p96)
+        hm = []
+        for sm in p96["models"]:
+            D = int(sm["D"])
+            H = int(sm["H"])
+            th = np.asarray(sm["theta"], dtype=np.float64)
+            i = 0
+            W1 = th[i:i + D * H].reshape(D, H); i += D * H
+            b1 = th[i:i + H]; i += H
+            v2 = th[i:i + H]; i += H
+            w_lin = th[i:i + D]; i += D
+            b0 = float(th[i]); i += 1
+            log_p = float(th[i])
+            p_val = 0.35 + (log_p + math.log1p(math.exp(-log_p)) if log_p > 0.0 else math.log1p(math.exp(log_p)))
+            mu = np.asarray(sm["mu"], dtype=np.float32)
+            sd = np.asarray(sm["sd"], dtype=np.float32)
+            sd = np.where(sd > 1e-8, sd, 1.0).astype(np.float32)
+            hm.append({
+                "_mu": mu, "_sd": sd,
+                "_W1": np.ascontiguousarray(W1, dtype=np.float32),
+                "_b1": np.ascontiguousarray(b1, dtype=np.float32),
+                "_v2": np.ascontiguousarray(v2, dtype=np.float32),
+                "_w_lin": np.ascontiguousarray(w_lin, dtype=np.float32),
+                "_b0": b0, "_p": float(p_val),
+            })
+        p_h["_models"] = hm
+        m["phys96"] = p_h
     return m
 
 
@@ -651,7 +699,61 @@ def in_rice_model_gate(dp, gate=None) -> bool:
     return float(lo) <= dan < float(hi)
 
 
-def _rice_raw_vector(model, projections, features, curve, hand_sym=None, bio_stats=None, msd527=None):
+_E3_MSD_SUBKEYS = ("stream", "jumpstream", "handstream",
+                   "stamina", "jackspeed", "chordjack", "technical")
+_E3_MSD_ALLKEYS = ("overall",) + _E3_MSD_SUBKEYS
+
+
+def _e3_msd_interactions(msd_res, dp_sr, dp_msd, dp_choke, raw_sr):
+    """25 zero-latency msd.exe skillset + sensor-spread descriptors (E3a)."""
+    m = msd_res or {}
+    ov = float(m.get("overall", 0.0) or 0.0)
+    denom = ov + 1e-6
+    sr, msd, chk = float(dp_sr), float(dp_msd), float(dp_choke)
+    rsr = float(raw_sr)
+    med3 = sorted((sr, msd, chk))[1]
+    hi3 = max(sr, msd, chk)
+    lo3 = min(sr, msd, chk)
+    vals = [float(m.get(k, 0.0) or 0.0) for k in _E3_MSD_ALLKEYS]
+    vals += [float(m.get(k, 0.0) or 0.0) / denom for k in _E3_MSD_SUBKEYS]
+    vals += [
+        sr - msd, sr - chk, msd - chk,
+        med3, hi3, lo3, hi3 - lo3,
+        rsr / denom,
+        float(m.get("stream", 0.0) or 0.0) / (float(m.get("jackspeed", 0.0) or 0.0) + 1e-6),
+        math.log1p(max(0.0, ov)),
+    ]
+    return vals
+
+
+def _e3_phys17_vec(triang, raw_sr, msd_res, e3_temp):
+    """17 duration-invariant smooth physical descriptors for E3 b_clean."""
+    m = msd_res or {}
+    t = e3_temp or {}
+    sr = float(triang["dp_sr"])
+    msd = float(triang["dp_msd"])
+    chk = float(triang["dp_choke"])
+    rsr = float(raw_sr)
+    ov = float(m.get("overall", 0.0) or 0.0)
+    return [
+        sr, msd, chk, rsr,
+        math.log1p(max(0.0, rsr)),
+        ov, math.log1p(max(0.0, ov)),
+        float(m.get("stream", 0.0) or 0.0),
+        float(m.get("jumpstream", 0.0) or 0.0),
+        float(m.get("handstream", 0.0) or 0.0),
+        float(m.get("stamina", 0.0) or 0.0),
+        float(m.get("jackspeed", 0.0) or 0.0),
+        float(m.get("chordjack", 0.0) or 0.0),
+        float(m.get("technical", 0.0) or 0.0),
+        float(t.get("e3_nps4s_q90", 0.0) or 0.0),
+        float(t.get("e3_nm_nps1s_q90", 0.0) or 0.0),
+        float(t.get("e3_nm_nps4s_q90", 0.0) or 0.0),
+    ]
+
+
+def _rice_raw_vector(model, projections, features, curve, hand_sym=None, bio_stats=None,
+                     msd527=None, msd_interactions=None, e3_temporal=None):
     """Build unstandardized raw feature vector in the loaded model's declared order."""
     vals = [float(v) for v in projections]
     for name in model.get("feature_names", ()):
@@ -681,6 +783,13 @@ def _rice_raw_vector(model, projections, features, curve, hand_sym=None, bio_sta
             vals.append(float((msd527 or {}).get(raw_key, (msd527 or {}).get(name, 0.0)) or 0.0))
         except (TypeError, ValueError):
             vals.append(0.0)
+    if model.get("use_msd_full") and msd_interactions is not None:
+        vals.extend(msd_interactions)
+    for name in model.get("e3_temporal_names", ()):
+        try:
+            vals.append(float((e3_temporal or {}).get(name, 0.0) or 0.0))
+        except (TypeError, ValueError):
+            vals.append(0.0)
     return vals
 
 
@@ -705,14 +814,33 @@ def _rice_trees_predict(model, vec):
     return model["base"] + total * model["learning_rate"]
 
 
+def _rice_hgb_predict(model, vec):
+    """Walk exported HistGradientBoosting trees (bit-exact 0.0 parity)."""
+    total = float(model["hgb_base"])
+    for nodes in model["hgb_trees"]:
+        i = 0
+        while not nodes[i][5]:
+            node = nodes[i]
+            i = node[2] if vec[node[0]] <= node[1] else node[3]
+        total += nodes[i][4]
+    return total
+
+
 def _rice_model_predict(vec):
     """Legacy wrapper kept for backward compatibility."""
     return _rice_trees_predict(_RICE_MODEL, vec)
 
 
-def _rice_kernel_predict(model, raw_vals, phys4):
-    """Pure-NumPy Semi-Parametric (b_lin + RBF-SVR/KRR) prediction (zero sklearn/scipy)."""
-    k = model["kernel"]
+def _rice_blin_predict(model, phys_vec):
+    bl = model.get("b_lin")
+    if bl is None:
+        return 0.0
+    p = np.asarray(phys_vec, dtype=np.float64)
+    return bl["_intercept"] + float(np.dot(bl["_coef"], (p - bl["_mean"]) / bl["_scale"]))
+
+
+def _rice_kernel_block_predict(k, raw_vals, pre_b_hat=0.0):
+    """Pure-NumPy RBF / Matérn-3/2 / Matérn-1/2 SVR/RKHS prediction (zero sklearn/scipy)."""
     x = np.asarray(raw_vals, dtype=np.float64)
     kind = k.get("pp", "standard")
     if kind == "signed_log1p":
@@ -731,25 +859,230 @@ def _rice_kernel_predict(model, raw_vals, phys4):
     z = np.nan_to_num((xt - k["_mean"]) / k["_scale"], nan=0.0, posinf=0.0, neginf=0.0)
     z_norm2 = float(np.dot(z, z))
     d2 = np.maximum(0.0, z_norm2 + k["_sv_norm2"] - 2.0 * (k["_sv"] @ z))
-    k_vec = np.exp(-float(k["gamma"]) * d2)
+    kt = k.get("kernel_type", "rbf")
+    gm = float(k["gamma"])
+    if kt == "matern32":
+        r = np.sqrt(3.0 * gm * d2)
+        k_vec = (1.0 + r) * np.exp(-r)
+    elif kt == "matern12":
+        k_vec = np.exp(-np.sqrt(gm * d2))
+    else:
+        k_vec = np.exp(-gm * d2)
     r_hat = float(k.get("intercept", 0.0)) + float(np.dot(k["_dual_coef"], k_vec))
-    bl = model.get("b_lin")
-    if bl is not None:
-        p = np.asarray(phys4, dtype=np.float64)
-        b_hat = bl["_intercept"] + float(np.dot(bl["_coef"], (p - bl["_mean"]) / bl["_scale"]))
-        return b_hat + r_hat
-    return r_hat
+    return float(pre_b_hat) + r_hat
+
+
+def _rice_kernel_predict(model, raw_vals, phys_vec, pre_b_hat=None):
+    """Pure-NumPy Semi-Parametric (b_lin/b_clean + RBF/Matérn SVR/KRR) prediction."""
+    if pre_b_hat is not None:
+        base_v = float(pre_b_hat)
+    elif model.get("b_lin") is not None:
+        base_v = _rice_blin_predict(model, phys_vec)
+    else:
+        base_v = 0.0
+    return _rice_kernel_block_predict(model["kernel"], raw_vals, pre_b_hat=base_v)
+
+
+_E4_SREG_COLS = (10, 11, 13, 14, 17, 18, 19, 20)
+
+
+def _e4_slice_regime_summaries(Z_bio, w_sl):
+    """Exact mirror-invariant weighted mean + q90 over 8 pattern-regime slice channels (16 dims)."""
+    if Z_bio is None or Z_bio.shape[0] == 0:
+        return [0.0] * (len(_E4_SREG_COLS) * 2)
+    w = np.asarray(w_sl, dtype=np.float64)
+    ws = float(w.sum())
+    if ws <= 0.0:
+        return [0.0] * (len(_E4_SREG_COLS) * 2)
+    wn = w / ws
+    z = np.asarray(Z_bio[:, _E4_SREG_COLS], dtype=np.float64)
+    means = (wn @ z).tolist()
+    q90s = []
+    for j in range(z.shape[1]):
+        v = z[:, j]
+        ord_i = np.argsort(v)
+        cdf = np.cumsum(wn[ord_i])
+        pos = min(len(v) - 1, int(np.searchsorted(cdf, 0.90)))
+        q90s.append(float(v[ord_i[pos]]))
+    return means + q90s
+
+
+def _rice_gbdt_bag_predict(bag, raw_vals_full):
+    """Pure-NumPy prediction for a multi-seed GBDT bag."""
+    idx = bag["idx"]
+    mean = bag["mean"]
+    scale = bag["scale"]
+    vec = np.asarray(
+        [(raw_vals_full[idx[j]] - mean[j]) / (scale[j] or 1.0) for j in range(len(idx))],
+        dtype=np.float32,
+    ).tolist()
+    preds = []
+    for sd in bag["seeds"]:
+        total = 0.0
+        for nodes in sd["trees"]:
+            i = 0
+            while not nodes[i][5]:
+                node = nodes[i]
+                i = node[2] if vec[node[0]] <= node[1] else node[3]
+            total += nodes[i][4]
+        preds.append(float(sd["base"]) + total * float(sd["learning_rate"]))
+    return sum(preds) / max(len(preds), 1)
+
+
+def _rice_phys96_predict(p96, Z_bio, w_sl, Z_sr):
+    """Pure-NumPy single-chart forward pass for ISOR-Phys96 v2a (exact 96%-clear Newton root)."""
+    if Z_bio is None or Z_sr is None or Z_bio.shape[0] == 0 or Z_sr.shape[0] != Z_bio.shape[0]:
+        return None
+    zsr = np.clip(np.nan_to_num(Z_sr, nan=0.0, posinf=50.0, neginf=-50.0), -50.0, 200.0).astype(np.float32)
+    z = np.hstack([Z_bio.astype(np.float32), zsr])
+    w = np.asarray(w_sl, dtype=np.float64)
+    mk = int(p96.get("merge_k", 2))
+    if mk > 1 and z.shape[0] >= mk * 2:
+        n_full = (z.shape[0] // mk) * mk
+        zm = z[:n_full].reshape(-1, mk, z.shape[1])
+        wm = w[:n_full].reshape(-1, mk)
+        w_sum = wm.sum(axis=1)
+        z_out = (zm * wm[:, :, None]).sum(axis=1) / np.maximum(w_sum[:, None], 1e-12)
+        if n_full < z.shape[0]:
+            rem_w = float(w[n_full:].sum())
+            rem_z = (z[n_full:] * w[n_full:, None]).sum(axis=0) / max(rem_w, 1e-12)
+            z_out = np.vstack([z_out, rem_z[None, :]])
+            w_sum = np.concatenate([w_sum, [rem_w]])
+        z, w = z_out.astype(np.float32), w_sum
+    w = w / max(float(w.sum()), 1e-12)
+    tau = float(p96.get("tau", 0.96))
+    logit_t = math.log(tau / (1.0 - tau))
+    preds = []
+    for sm in p96["_models"]:
+        Zs = ((z - sm["_mu"]) / sm["_sd"]).astype(np.float32)
+        hid = np.tanh(Zs @ sm["_W1"] + sm["_b1"])
+        d_sl = (Zs @ sm["_w_lin"] + hid @ sm["_v2"]).astype(np.float64) + sm["_b0"]
+        p = sm["_p"]
+        lo = float(d_sl.min()) + logit_t / p
+        hi = float(d_sl.max()) + logit_t / p
+        S = min(hi, max(lo, float(np.dot(w, d_sl)) + logit_t / p))
+        for _ in range(8):
+            u = np.clip(p * (S - d_sl), -30.0, 30.0)
+            sig = 1.0 / (1.0 + np.exp(-u))
+            F = float(np.dot(w, sig)) - tau
+            if F < 0.0:
+                lo = max(lo, S)
+            else:
+                hi = min(hi, S)
+            if abs(F) < 1e-6:
+                break
+            Fp = p * float(np.dot(w, sig * (1.0 - sig)))
+            S_new = S - F / max(Fp, 1e-12)
+            S = S_new if (lo < S_new < hi) else 0.5 * (lo + hi)
+        preds.append(S)
+    return sum(preds) / max(len(preds), 1)
+
+
+def _predict_e4_rice_model(model, triang, raw_sr, features, curve_stats, parsed_eff,
+                           bio_res, dp_tri, msd_res=None, sr_curves=None):
+    """Pure-NumPy E4 Smooth C1 Band-Adaptive MoE (GBDT bags + Matérn SVR/RKHS + ISOR-Phys96)."""
+    cur_dp = float(triang["dp"])
+    dan_base = cur_dp - RICE_MODEL_DP_OFFSET
+    outer_ramp = model.get("c1_ramp")
+    g_outer = c1_rice_window(dan_base, outer_ramp) if outer_ramp is not None else 1.0
+    if g_outer <= 0.0:
+        return cur_dp
+
+    rows = parsed_eff.get("rows", [])
+    events = parsed_eff.get("note_events")
+    hand_sym, e3_temp, e4_psych, Z_bio, w_sl, Z_sr, sr_stats = extract_e4_bundle(
+        rows, events, sr_curves=sr_curves, cfg=BIO_CONFIG,
+    )
+
+    proj_map = {
+        "dp_sr": float(triang["dp_sr"]),
+        "dp_msd": float(triang["dp_msd"]),
+        "dp_choke": float(triang["dp_choke"]),
+        "dp": cur_dp,
+        "dp_tri": float(dp_tri),
+    }
+    proj_keys = model.get("projections") or ("dp_sr", "dp_msd", "dp_choke", "dp")
+    projs = [proj_map[pk] for pk in proj_keys]
+    bio_stats = (bio_res.get("stats") if isinstance(bio_res, dict) else None) if model.get("bio_stat_names") else None
+    msd_inter = (
+        _e3_msd_interactions(msd_res, triang["dp_sr"], triang["dp_msd"], triang["dp_choke"], raw_sr)
+        if model.get("use_msd_full") else None
+    )
+    raw_vals = _rice_raw_vector(
+        model, projs, features, curve_stats,
+        hand_sym=hand_sym, bio_stats=bio_stats, msd527=None,
+        msd_interactions=msd_inter, e3_temporal=e3_temp,
+    )
+    for name in model.get("sr_stat_names", ()):
+        raw_vals.append(float((sr_stats or {}).get(name, 0.0) or 0.0))
+    for name in model.get("e4_psych_names", ()):
+        raw_vals.append(float((e4_psych or {}).get(name, 0.0) or 0.0))
+    if model.get("use_sreg16"):
+        raw_vals.extend(_e4_slice_regime_summaries(Z_bio, w_sl))
+
+    phys17 = _e3_phys17_vec(triang, raw_sr, msd_res, e3_temp)
+
+    # Evaluate each declared member (each has its own b_lin or shared b_lin + C1 ramp!)
+    preds = {}
+    for mname, bag in (model.get("gbdt_members") or {}).items():
+        bl = bag.get("b_lin")
+        if bl is not None:
+            bh = float(bl["intercept"]) + float(np.dot(
+                np.asarray(bl["coef"], dtype=np.float64),
+                (np.asarray(phys17, dtype=np.float64) - np.asarray(bl["mean"], dtype=np.float64))
+                / np.where(np.asarray(bl["scale"], dtype=np.float64) > 1e-12, np.asarray(bl["scale"], dtype=np.float64), 1.0),
+            ))
+        else:
+            bh = _rice_blin_predict(model, phys17)
+        rv_m = raw_vals + [bh, dan_base - bh]
+        raw_p = _rice_gbdt_bag_predict(bag, rv_m)
+        mr = bag.get("c1_ramp")
+        preds[mname] = (dan_base + c1_rice_window(dan_base, mr) * (raw_p - dan_base)) if mr is not None else raw_p
+
+    for mname, kb in (model.get("kernel_members") or {}).items():
+        bl = kb.get("b_lin")
+        if bl is not None:
+            bh = float(bl["intercept"]) + float(np.dot(
+                np.asarray(bl["coef"], dtype=np.float64),
+                (np.asarray(phys17, dtype=np.float64) - np.asarray(bl["mean"], dtype=np.float64))
+                / np.where(np.asarray(bl["scale"], dtype=np.float64) > 1e-12, np.asarray(bl["scale"], dtype=np.float64), 1.0),
+            ))
+        else:
+            bh = _rice_blin_predict(model, phys17)
+        rv_m = raw_vals + [bh, dan_base - bh]
+        rk_vals = [rv_m[j] for j in kb["idx"]]
+        raw_p = _rice_kernel_block_predict(kb, rk_vals, pre_b_hat=bh)
+        mr = kb.get("c1_ramp")
+        preds[mname] = (dan_base + c1_rice_window(dan_base, mr) * (raw_p - dan_base)) if mr is not None else raw_p
+
+    p96 = model.get("phys96")
+    if isinstance(p96, dict) and p96.get("_models"):
+        p96_val = _rice_phys96_predict(p96, Z_bio, w_sl, Z_sr)
+        preds["Phys96_v2a"] = float(p96_val) if p96_val is not None else dan_base
+
+    moe = model["moe"]
+    p_mid = sum(float(w) * preds[nm] for nm, w in moe["mid_weights"].items() if nm in preds)
+    p_per = sum(float(w) * preds[nm] for nm, w in moe["per_weights"].items() if nm in preds)
+    g_mid = c1_rice_window(dan_base, moe["gate"])
+    y_moe = p_per + g_mid * (p_mid - p_per)
+    y_final = dan_base + g_outer * (y_moe - dan_base)
+    return round(min(_MAX_DP, max(0.0, y_final + RICE_MODEL_DP_OFFSET)), 2)
 
 
 def _predict_e2_rice_model(model, triang, raw_sr, features, curve_stats, parsed_eff,
-                           bio_res, msd527_res, dp_tri):
-    """Apply either legacy hard-gated tree model or E2 ensemble + C1 smoothstep model."""
+                           bio_res, msd527_res, dp_tri, msd_res=None, sr_curves=None):
+    """Apply legacy hard-gated tree model, E2, E3, or E4 MoE+Phys96 ensemble."""
+    if model.get("schema") == "e4_v1":
+        return _predict_e4_rice_model(
+            model, triang, raw_sr, features, curve_stats, parsed_eff,
+            bio_res, dp_tri, msd_res=msd_res, sr_curves=sr_curves,
+        )
     cur_dp = float(triang["dp"])
     use_tri_backbone = (model.get("backbone") == "tri")
     base_dp = float(dp_tri) if use_tri_backbone else cur_dp
     dan_base = base_dp - RICE_MODEL_DP_OFFSET
 
-    # Determine gating weight g in [0, 1] before running optional hand_sym extraction
+    # Determine gating weight g in [0, 1] before running optional strain extractors
     ramp = model.get("c1_ramp")
     if ramp is not None:
         g = c1_rice_window(dan_base, ramp)
@@ -771,33 +1104,75 @@ def _predict_e2_rice_model(model, triang, raw_sr, features, curve_stats, parsed_
     proj_keys = model.get("projections") or ("dp_sr", "dp_msd", "dp_choke", "dp")
     projs = [proj_map[pk] for pk in proj_keys]
 
-    hand_sym = (
-        extract_hand_sym_features(parsed_eff.get("rows", []), BIO_CONFIG)
-        if model.get("hand_sym_names") else None
-    )
+    need_hs = bool(model.get("hand_sym_names"))
+    need_e3 = bool(model.get("e3_temporal_names"))
+    if need_hs and need_e3:
+        hand_sym, e3_temp = extract_hand_and_e3_features(parsed_eff.get("rows", []), BIO_CONFIG)
+    elif need_hs:
+        hand_sym, e3_temp = extract_hand_sym_features(parsed_eff.get("rows", []), BIO_CONFIG), None
+    else:
+        hand_sym, e3_temp = None, None
+
     bio_stats = (bio_res.get("stats") if isinstance(bio_res, dict) else None) if model.get("bio_stat_names") else None
-    raw_vals = _rice_raw_vector(model, projs, features, curve_stats,
-                                hand_sym=hand_sym, bio_stats=bio_stats, msd527=msd527_res)
+    msd_inter = (
+        _e3_msd_interactions(msd_res, triang["dp_sr"], triang["dp_msd"], triang["dp_choke"], raw_sr)
+        if model.get("use_msd_full") else None
+    )
+    raw_vals = _rice_raw_vector(
+        model, projs, features, curve_stats,
+        hand_sym=hand_sym, bio_stats=bio_stats, msd527=msd527_res,
+        msd_interactions=msd_inter, e3_temporal=e3_temp,
+    )
+
+    # Physical trend b_lin / b_clean17
+    bl = model.get("b_lin")
+    phys_vec = None
+    b_hat = None
+    if bl is not None:
+        if bl.get("inputs") == "phys17":
+            phys_vec = _e3_phys17_vec(triang, raw_sr, msd_res, e3_temp)
+        else:
+            phys_vec = [float(triang["dp_sr"]), float(triang["dp_msd"]), float(triang["dp_choke"]), float(raw_sr)]
+        b_hat = _rice_blin_predict(model, phys_vec)
+        if model.get("add_bclean_feat"):
+            raw_vals.append(float(b_hat))
+            if "dp" in proj_keys:
+                raw_vals.append(float(dan_base - b_hat))
+
+    # Optional pruned subsets for trees vs kernel (E3)
+    idx_g = model.get("idx_gbdt")
+    idx_k = model.get("idx_kernel")
+    raw_g = [raw_vals[i] for i in idx_g] if idx_g is not None else raw_vals
+    raw_k = [raw_vals[i] for i in idx_k] if idx_k is not None else raw_vals
 
     scale = model["scale"]
     mean = model["mean"]
-    if model.get("schema") == "e2_v1":
-        # Match scikit-learn's internal float32 split comparison bit-for-bit
+    schema = model.get("schema")
+    if schema in ("e2_v1", "e3_v1"):
         vec_g = np.asarray(
-            [(raw_vals[i] - mean[i]) / (scale[i] or 1.0) for i in range(len(raw_vals))],
+            [(raw_g[i] - mean[i]) / (scale[i] or 1.0) for i in range(len(raw_g))],
             dtype=np.float32,
         ).tolist()
     else:
-        vec_g = [(raw_vals[i] - mean[i]) / (scale[i] or 1.0) for i in range(len(raw_vals))]
+        vec_g = [(raw_g[i] - mean[i]) / (scale[i] or 1.0) for i in range(len(raw_g))]
 
-    w_gbdt = float(model.get("w_gbdt", 1.0))
-    y_gbdt = _rice_trees_predict(model, vec_g) if (model.get("trees") and w_gbdt > 0.0) else 0.0
-    if model.get("kernel") is not None and w_gbdt < 1.0:
-        phys4 = [float(triang["dp_sr"]), float(triang["dp_msd"]), float(triang["dp_choke"]), float(raw_sr)]
-        y_kern = _rice_kernel_predict(model, raw_vals, phys4)
-        y_model = w_gbdt * y_gbdt + (1.0 - w_gbdt) * y_kern
+    if schema == "e3_v1":
+        ws = model["weights"]  # [w_gbdt, w_hgb, w_kern]
+        y_model = 0.0
+        if ws[0] > 0.0 and model.get("trees"):
+            y_model += float(ws[0]) * _rice_trees_predict(model, vec_g)
+        if len(ws) > 1 and ws[1] > 0.0 and model.get("hgb_trees"):
+            y_model += float(ws[1]) * _rice_hgb_predict(model, raw_g)
+        if len(ws) > 2 and ws[2] > 0.0 and model.get("kernel") is not None:
+            y_model += float(ws[2]) * _rice_kernel_predict(model, raw_k, phys_vec, pre_b_hat=b_hat)
     else:
-        y_model = y_gbdt
+        w_gbdt = float(model.get("w_gbdt", 1.0))
+        y_gbdt = _rice_trees_predict(model, vec_g) if (model.get("trees") and w_gbdt > 0.0) else 0.0
+        if model.get("kernel") is not None and w_gbdt < 1.0:
+            y_kern = _rice_kernel_predict(model, raw_k, phys_vec, pre_b_hat=b_hat)
+            y_model = w_gbdt * y_gbdt + (1.0 - w_gbdt) * y_kern
+        else:
+            y_model = y_gbdt
 
     y_final = dan_base + g * (y_model - dan_base)
     return round(min(_MAX_DP, max(0.0, y_final + RICE_MODEL_DP_OFFSET)), 2)
@@ -1642,7 +2017,8 @@ def analyze_beatmap_prototype(osu_path, mod="NM", rate=None, parsed=None, domain
     _rate_msd = _rate_eff
 
     # Parallel ingestion: Run Sunny SR, MinaCalc MSD, Feature extraction, and Biomech strain concurrently
-    fut_sunny = _ISOR_POOL.submit(analyze_primary_sr, osu_path, mod=mod, rate=rate)
+    _need_sr_curves = bool(_RICE_MODEL and _RICE_MODEL.get("schema") == "e4_v1")
+    fut_sunny = _ISOR_POOL.submit(analyze_primary_sr, osu_path, mod=mod, rate=rate, include_curves=_need_sr_curves)
     fut_msd = _ISOR_POOL.submit(calculate_msd, osu_path, rate=_rate_msd)
     fut_feat = _ISOR_POOL.submit(extract_features, parsed_eff)
     fut_m527 = None
@@ -1820,12 +2196,13 @@ def analyze_beatmap_prototype(osu_path, mod="NM", rate=None, parsed=None, domain
         (sunny_res.get("strain_graph") or {}).get("times"),
     )
 
-    # Band-limited learned model (legacy hard-gated tree model or E2 C1 ensemble).
+    # Band-limited learned model (legacy hard-gated tree model, E2, E3, or E4 MoE+Phys96).
     if _RICE_MODEL is not None:
         _dp_tri_val = float(_lin_dbg["tri"]) if (_lin_dbg and "tri" in _lin_dbg) else float(triang["dp"])
         triang["dp"] = _predict_e2_rice_model(
             _RICE_MODEL, triang, raw_sr, features, curve_stats,
-            parsed_eff, bio_res, msd527_res, _dp_tri_val,
+            parsed_eff, bio_res, msd527_res, _dp_tri_val, msd_res=msd_res,
+            sr_curves=sunny_res.get("_sr_curves"),
         )
 
     # Monotonicity clamp applied AFTER the rice model so crossing the gate
