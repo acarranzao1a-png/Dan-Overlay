@@ -1,17 +1,17 @@
 # DanOverlay 3.3.1 — ISOR Accuracy, Biomechanical Physics & Smooth MoE
 
 **Release date:** November 29, 2026
-**Scope:** Algorithm-only maintenance release (`4K Rice` ISOR estimation engine & `config/rice_model.json`). UI, skins, chart exporter (`ISOR.csv`), Long Note (`LN`) estimation, and external binaries (`MinaCalc`, C#/Rust calculators) remain unchanged from [`DanOverlay 3.3`](./changelog-3.3.md).
+**Scope:** Algorithm-only maintenance release (`4K Rice` ISOR estimation engine & `config/rice_model.json`). UI, skins, chart exporter (`ISOR.csv`), Long Note (`LN`) estimation, and external binaries (`MinaCalc`, C#/Rust calculators) remain unchanged from [`DanOverlay 3.3`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/docs/changelog-3.3.md).
 
 ---
 
 ## Summary
 
-`DanOverlay 3.3.1` upgrades the 4K Rice estimation pipeline in [`src/08_isor_engine/`](../src/08_isor_engine/) from the legacy calibrated Ridge/GBDT model (`3.3`) through temporal feature expansion (`E3`) to the `E4` smooth Mixture-of-Experts architecture (`isor-rice-e4-moe-phys96`, `schema: e4_v1`).
+`DanOverlay 3.3.1` upgrades the 4K Rice estimation pipeline in [`src/08_isor_engine/`](https://github.com/acarranzao1a-png/Dan-Overlay/tree/main/src/08_isor_engine) from the legacy calibrated Ridge/GBDT model (`3.3`) through temporal feature expansion (`E3`) to the `E4` smooth Mixture-of-Experts architecture (`isor-rice-e4-moe-phys96`, `schema: e4_v1`).
 
 All development and model selection were carried out under strict **nested `5×4` Song-Group cross-validation** so rate-scaled variants (`x1.0`, `x1.1`, `x1.2`, etc.) of the same chart never span train and test folds, and feature selection / scaling are fitted inside each training fold.
 
-Key measurable changes against `DanOverlay 3.3` ([`ISOR.csv`](../src/08_isor_engine/ISOR.csv)):
+Key measurable changes against `DanOverlay 3.3` ([`ISOR.csv`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/08_isor_engine/ISOR.csv)):
 
 - **Common `1,106` Rice benchmark subset:** MAE improved from **`0.1741`** (`71.79%` within `<= 0.20 DP`) in `3.3` to **`0.1657`** (`72.97%`) in `E3` and **`0.1617`** (**`73.42%`** rounded CSV / `72.42%` unrounded OOF) in `3.3.1` (`-7.12%` MAE reduction vs `3.3` CSV; `-7.55%` vs `B0` Song-Group baseline `0.1749`).
 - **Severe error tail reduction (`abs(err) > 0.50 DP`):** dropped `-30.19%` relatively on `n = 1,106`, from `4.79%` (`3.3`) and `4.43%` (`E3` CSV, `4.61%` unrounded) down to **`3.35%`** (`0.45%` for `abs(err) > 1.00 DP`).
@@ -19,7 +19,7 @@ Key measurable changes against `DanOverlay 3.3` ([`ISOR.csv`](../src/08_isor_eng
 - **Cross-rate stability & official packs (`1st -> Kappa`):** rate-pair consistency improved to `SlopeMAE = 0.2357` across `420` real rate pairs (`0 / 280` monotonicity inversions across `20` charts × `15` rates); live exported accuracy on `152` official packs reached **`0.3060 MAE`** and **`126 / 152`** exact Dans (`34 / 48` on strictly content-disjoint packs).
 - **Remaining gap vs `Koishi` (`1,106`):** `3.3.1` leads on `NEW 620` modern charts (`0.1257 MAE / 83.39%` vs `Koishi` `0.1632 / 69.35%`) and holds the highest `<= 0.20` accuracy on the `1,101` 5-algorithm intersection (`73.57%` vs `71.03%`), while still trailing `Koishi` in global `1,106` MAE (`0.1617` vs `0.1540`) due to historical `OLD 486` charts (`0.2077` vs `0.1422`).
 
-Full benchmark tables are published in [`isor_2911/results_isor_2911.md`](../isor_2911/results_isor_2911.md) (English) and [`isor_2911/resultados_isor_2911.md`](../isor_2911/resultados_isor_2911.md) (Spanish), alongside predictions in [`isor_2911/isor_2911.csv`](../isor_2911/isor_2911.csv).
+Full benchmark tables are published in [`isor_2911/results_isor_2911.md`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/isor_2911/results_isor_2911.md) (English) and [`isor_2911/resultados_isor_2911.md`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/isor_2911/resultados_isor_2911.md) (Spanish), alongside predictions in [`isor_2911/isor_2911.csv`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/isor_2911/isor_2911.csv).
 
 ---
 
@@ -39,9 +39,9 @@ Full benchmark tables are published in [`isor_2911/results_isor_2911.md`](../iso
 
 ## 2. Temporal, Psychometric & Spectral Feature Expansion (`E3–E4`)
 
-Feature extraction in [`src/08_isor_engine/strain.py`](../src/08_isor_engine/strain.py) and [`src/02_runtime_bridge/primary_sr_bridge.py`](../src/02_runtime_bridge/primary_sr_bridge.py) was expanded cleanly with single-pass execution:
+Feature extraction in [`src/08_isor_engine/strain.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/08_isor_engine/strain.py) and [`src/02_runtime_bridge/primary_sr_bridge.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/02_runtime_bridge/primary_sr_bridge.py) was expanded cleanly with single-pass execution:
 
-- **Base & Symmetry Descriptors:** `110 feature_names`, `11 curve_names`, `140 hand_sym_names`, and `30 bio_stat_names` (including `msd_full` summaries updated via [`src/07_model/feature_extractor.py`](../src/07_model/feature_extractor.py)).
+- **Base & Symmetry Descriptors:** `110 feature_names`, `11 curve_names`, `140 hand_sym_names`, and `30 bio_stat_names` (including `msd_full` summaries updated via [`src/07_model/feature_extractor.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/07_model/feature_extractor.py)).
 - **`E3` Temporal Trajectory Block (`65 e3_temporal_names`):** window-to-window peak-to-plateau structure, Gini/entropy density concentration, burst acceleration, and sustained stamina decay features.
 - **`E4` Psychometric 96%-Clear Physics (`20 e4_psych_names`):**
   - `extract_e4_psychometric_features` builds exact 2-level exponential fatigue filters via Toeplitz matrix products (`_toeplitz_for_tau`, `_exp_decay_grid_np`) and solves quadratic psychometric clear roots (`_solve_psych_roots`, `_solve_joint_psych_roots`) for sustained `96%`-clear effort across individual hands, jacks, trills, chords, and joint load (`e4_log_hand_eff_96`, `e4_log_joint_96`, `e4_fatigue_lift_96`, `e4_hand_balance_96`), plus micro-transition fractions (`e4_true_sjack_frac`, `e4_chord_jack_frac`, `e4_ovlp_trans_frac`, `e4_clean_alt_frac`).
@@ -53,7 +53,7 @@ Feature extraction in [`src/08_isor_engine/strain.py`](../src/08_isor_engine/str
 
 ## 3. Model Architecture: Smooth `C¹` Band-Adaptive MoE & `ISOR-Phys96`
 
-The pure-NumPy inference runtime in [`src/08_isor_engine/isor_engine.py`](../src/08_isor_engine/isor_engine.py) (`_hydrate_rice_model`, `_predict_e4_rice_model`) evaluates the `e4_v1` artifact [`config/rice_model.json`](../config/rice_model.json) (`trained_rows = 1,160`) using five orthogonal experts blended by an internal `C¹` band gate `[12.6, 13.4, 15.0, 15.8]` nested inside `[8.5, 10.0, 16.5, 18.0]`:
+The pure-NumPy inference runtime in [`src/08_isor_engine/isor_engine.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/08_isor_engine/isor_engine.py) (`_hydrate_rice_model`, `_predict_e4_rice_model`) evaluates the `e4_v1` artifact [`config/rice_model.json`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/config/rice_model.json) (`trained_rows = 1,160`) using five orthogonal experts blended by an internal `C¹` band gate `[12.6, 13.4, 15.0, 15.8]` nested inside `[8.5, 10.0, 16.5, 18.0]`:
 
 | Component | Type & Inputs | Target & Role | Inner Band Weight (`13.4–15.0`) | Wing Weight (`< 12.6` / `> 15.8`) |
 | --- | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ The following approaches were benchmarked under nested Song-Group CV and explici
 
 ## 6. Runtime Footprint & Verification Summary
 
-Verified against the promoted `e4_v1` model in [`config/rice_model.json`](../config/rice_model.json) via [`export_and_verify_e4.py`](../tests/prototype/02_benchmarks/export_and_verify_e4.py):
+Verified against the promoted `e4_v1` model in [`config/rice_model.json`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/config/rice_model.json) via `export_and_verify_e4.py`:
 
 - **Artifact footprint:** `2,346.9 KB` (`2.29 MB`, `config/rice_model.json` `2,403,230` bytes) vs `<= 5.00 MB` budget (`PASS`).
 - **Numerical parity (pure-NumPy runtime vs sklearn/offline):** `max_diff = 8.13e-08` across `1,414` charts; `Phys96_v2a` parity `1.94e-05` across `152` official packs.
@@ -118,12 +118,12 @@ Verified against the promoted `e4_v1` model in [`config/rice_model.json`](../con
 - `102` Long Note (`ln`) benchmark entries remain excluded from the Rice 4K engine.
 
 ### Core Files Updated Since DanOverlay `3.3`
-- [`config/rice_model.json`](../config/rice_model.json) — promoted `isor-rice-e4-moe-phys96` (`schema: e4_v1`) weight & kernel bundle.
-- [`src/08_isor_engine/isor_engine.py`](../src/08_isor_engine/isor_engine.py) — pure-NumPy `e4_v1` hydration, `MoE` band gate, `Phys96_v2a` evaluator, GBDT bag & Matern/RBF kernel predictors.
-- [`src/08_isor_engine/strain.py`](../src/08_isor_engine/strain.py) — Toeplitz exponential fatigue filters, psychometric 96%-clear root solvers, SR-aligned slice regime summaries, and `extract_e4_bundle`.
-- [`src/02_runtime_bridge/primary_sr_bridge.py`](../src/02_runtime_bridge/primary_sr_bridge.py) — lightweight curve cache & `include_curves` plumbing in `analyze_primary_sr` avoiding redundant `sr_core` calls.
-- [`src/07_model/feature_extractor.py`](../src/07_model/feature_extractor.py) — `msd_full` & temporal alignment updates merged prior to E4.
-- [`docs/changelog-3.3.1.md`](./changelog-3.3.1.md) & [`isor_2911/`](../isor_2911/results_isor_2911.md) — `3.3.1` release notes, `1,382`-row benchmark export (`isor_2911.csv`), and bilingual evaluation reports.
+- [`config/rice_model.json`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/config/rice_model.json) — promoted `isor-rice-e4-moe-phys96` (`schema: e4_v1`) weight & kernel bundle.
+- [`src/08_isor_engine/isor_engine.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/08_isor_engine/isor_engine.py) — pure-NumPy `e4_v1` hydration, `MoE` band gate, `Phys96_v2a` evaluator, GBDT bag & Matern/RBF kernel predictors.
+- [`src/08_isor_engine/strain.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/08_isor_engine/strain.py) — Toeplitz exponential fatigue filters, psychometric 96%-clear root solvers, SR-aligned slice regime summaries, and `extract_e4_bundle`.
+- [`src/02_runtime_bridge/primary_sr_bridge.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/02_runtime_bridge/primary_sr_bridge.py) — lightweight curve cache & `include_curves` plumbing in `analyze_primary_sr` avoiding redundant `sr_core` calls.
+- [`src/07_model/feature_extractor.py`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/src/07_model/feature_extractor.py) — `msd_full` & temporal alignment updates merged prior to E4.
+- [`docs/changelog-3.3.1.md`](https://github.com/acarranzao1a-png/Dan-Overlay/blob/main/docs/changelog-3.3.1.md) & [`isor_2911/`](https://github.com/acarranzao1a-png/Dan-Overlay/tree/main/isor_2911) — `3.3.1` release notes, `1,382`-row benchmark export (`isor_2911.csv`), and bilingual evaluation reports.
 
 ---
 
