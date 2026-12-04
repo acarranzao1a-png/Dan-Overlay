@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>DanOverlay</title>
 <link rel="icon" href="/logo.ico" type="image/x-icon">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,8 +17,17 @@ try {
 } catch (_) {}
 </script>
 <style>
+/* ==========================================================================
+   DanOverlay control panel
+   Same system as the website: four colours (--a, --b, --base, --g) and --ink,
+   everything else mixed from them. Main and Dan palettes.
+   ========================================================================== */
+
+@property --n { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+/* Local stand-ins with Archivo's metrics, so the page holds its shape offline */
 @font-face { font-family: "Archivo fb"; src: local("Arial"); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; size-adjust: 100%; }
-@font-face { font-family: "Archivo wide fb"; src: local("Arial Black"), local("Arial-Black"), local("Segoe UI Black"); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; size-adjust: 97%; }
+@font-face { font-family: "Archivo wide fb"; src: local("Arial Black"), local("Arial-Black"), local("Roboto Black"); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; size-adjust: 97%; }
 
 :root {
   --a: #ff6a3d;
@@ -28,321 +38,404 @@ try {
   --ink: #f6efe8;
   --ok: #3cd483;
   --warn: #f5b95b;
-  --err: #ff6b6b;
+  --err: #ff5a5a;
 
-  --f: Archivo, "Archivo fb", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fd: Archivo, "Archivo wide fb", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --f: Archivo, "Archivo fb", system-ui, sans-serif;
+  --fd: Archivo, "Archivo wide fb", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+
+  --pad: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --sec: clamp(56px, 7vw, 104px);
 
   --t1: .12s;
-  --t2: .28s;
+  --t2: .32s;
+  --t3: .76s;
   --out: cubic-bezier(.16, 1, .3, 1);
   --snap: cubic-bezier(.2, .9, .25, 1);
-
-  --dim: color-mix(in oklab, var(--ink) 78%, var(--base));
-  --low: color-mix(in oklab, var(--ink) 56%, var(--base));
-  --line: color-mix(in oklab, var(--ink) 14%, var(--base));
-  --up: color-mix(in oklab, var(--ink) 5%, var(--base));
-  --up2: color-mix(in oklab, var(--ink) 9%, var(--base));
-  --down: color-mix(in oklab, #000 22%, var(--base));
-  --wash: color-mix(in oklab, var(--a) 15%, var(--base));
 }
 
-:root.by-dan {
-  --a: #fea54b;
-  --b: #9a63b4;
-  --base: #160f17;
-  --g: linear-gradient(90deg, #fea54b, #c77b5e 45%, #8a5aa6);
-  --dim: color-mix(in oklab, var(--ink) 78%, var(--base));
-  --low: color-mix(in oklab, var(--ink) 56%, var(--base));
-  --line: color-mix(in oklab, var(--ink) 14%, var(--base));
+:root.by-dan { --a: #fea54b; --b: #9a63b4; --base: #160f17; --g: linear-gradient(90deg, #fea54b, #c77b5e 45%, #8a5aa6); }
+
+:root {
+  --dim: color-mix(in oklab, var(--ink) 84%, var(--base));
+  --low: color-mix(in oklab, var(--ink) 62%, var(--base));
+  --line: color-mix(in oklab, var(--ink) 15%, var(--base));
   --up: color-mix(in oklab, var(--ink) 5%, var(--base));
   --up2: color-mix(in oklab, var(--ink) 9%, var(--base));
-  --down: color-mix(in oklab, #000 22%, var(--base));
-  --wash: color-mix(in oklab, var(--a) 15%, var(--base));
+  --down: color-mix(in oklab, #000 17%, var(--base));
+  --wash: color-mix(in oklab, var(--a) 14%, var(--base));
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--base); color-scheme: dark; transition: background-color .35s; }
+html { background: var(--base); color-scheme: dark; scroll-behavior: smooth; scroll-padding-top: 84px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; transition: background-color .5s; }
 body {
-  margin: 0; min-height: 100vh; color: var(--ink);
-  font: 400 0.9375rem/1.5 var(--f);
-  -webkit-font-smoothing: antialiased;
-  background:
-    radial-gradient(64% 48% at 78% 0%, color-mix(in oklab, var(--b) 22%, transparent), transparent 68%),
-    radial-gradient(46% 36% at 14% 8%, color-mix(in oklab, var(--a) 12%, transparent), transparent 66%),
-    var(--base);
+  margin: 0; min-height: 100vh; overflow-x: clip; color: var(--ink);
+  font: 400 1rem/1.6 var(--f); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
-h1, h2, p { margin: 0; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
 button, input { font: inherit; color: inherit; }
-button { cursor: pointer; background: none; border: 0; padding: 0; }
+button { touch-action: manipulation; cursor: pointer; background: none; border: 0; padding: 0; }
+b, strong { font-weight: 650; }
+a { color: inherit; }
 ::selection { background: var(--a); color: var(--on); }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
 [hidden] { display: none !important; }
-code {
-  font: 600 0.82rem/1.35 var(--mono);
-  padding: 2px 6px; border-radius: 4px;
-  background: var(--up2); color: var(--ink);
+code { font: 600 .86em/1.35 var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--up2); color: var(--ink); overflow-wrap: anywhere; }
+
+.wrap { width: min(1120px, 100% - 2 * var(--pad)); margin-inline: auto; }
+
+/* Backdrop: the site's diamond field, still, fading out towards the bottom */
+.bg {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M13 8.5 17.5 13 13 17.5 8.5 13Z' fill='none' stroke='%23f6efe8' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 26px 26px;
+  opacity: .055;
+  -webkit-mask: radial-gradient(90% 70% at 80% 0%, #000, #0000 72%), radial-gradient(60% 50% at 0% 100%, #0008, #0000 70%);
+  mask: radial-gradient(90% 70% at 80% 0%, #000, #0000 72%), radial-gradient(60% 50% at 0% 100%, #0008, #0000 70%);
 }
 
-/* Top accent strip */
-.topbar-accent { position: fixed; inset: 0 0 auto; height: 3px; z-index: 60; background: var(--g); }
+/* Five slanted ticks: the overlay's own sublevel meter */
+.tk {
+  --n: 0; display: block; width: 92px; height: 12px; transform: skewX(-20deg);
+  background: linear-gradient(90deg, var(--a) calc(var(--n) * 20%), color-mix(in oklab, var(--ink) 20%, transparent) 0);
+  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 5px), #0000 0) 0 0 / 20% 100%;
+  mask: linear-gradient(90deg, #000 calc(100% - 5px), #0000 0) 0 0 / 20% 100%;
+  transition: --n .5s steps(5);
+}
+.tk.in { --n: 5; }
 
-/* Header */
+/* Scroll progress along the top edge, as in the skins */
+.song { position: fixed; inset: 0 0 auto; height: 3px; z-index: 60; background: var(--a); transform: scaleX(0); transform-origin: 0 0; transition: background-color var(--t2); }
+@supports (animation-timeline: scroll()) { .song { animation: song linear both; animation-timeline: scroll(root); } }
+@keyframes song { to { transform: none; } }
+
+/* ---------- Header ---------- */
 .top {
-  position: sticky; top: 3px; z-index: 50;
-  display: flex; align-items: center; gap: 16px; height: 64px;
-  padding-inline: max(18px, (100% - 880px) / 2);
-  background: color-mix(in oklab, var(--base) 78%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
-  border-bottom: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+  position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: clamp(16px, 2.4vw, 34px); height: 72px;
+  padding-inline: max(var(--pad), (100% - 1120px) / 2);
 }
-.top::after {
-  content: ""; position: absolute; inset: auto 0 -1px; height: 1px;
-  background: var(--g); opacity: .5;
-  -webkit-mask: linear-gradient(90deg, #0000, #000 18% 82%, #0000);
-  mask: linear-gradient(90deg, #0000, #000 18% 82%, #0000);
+.top::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--base); border-bottom: 1px solid var(--line); opacity: 0; transition: opacity var(--t2); }
+.top.on::before { opacity: 1; }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .top::before { background: color-mix(in oklab, var(--base) 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); border-bottom-color: color-mix(in oklab, var(--ink) 9%, transparent); }
 }
-.mark {
-  display: inline-flex; align-items: center; gap: 10px; margin-right: auto;
-  font-family: var(--fd); font-size: 1.05rem; font-weight: 850; font-stretch: 118%;
-  letter-spacing: -.03em; color: var(--ink);
-}
-.mark svg { width: 26px; height: 26px; fill: #fff; transition: transform var(--t2) var(--snap); }
-.mark:hover svg { transform: rotate(180deg); }
+.top::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--g); opacity: 0; transition: opacity var(--t2); -webkit-mask: linear-gradient(90deg, #0000, #000 20% 80%, #0000); mask: linear-gradient(90deg, #0000, #000 20% 80%, #0000); }
+.top.on::after { opacity: .55; }
+.mark { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; margin-right: auto; font-family: var(--fd); font-size: 1.0625rem; font-weight: 800; font-stretch: 118%; letter-spacing: -.03em; text-decoration: none; }
+.mark svg { width: 30px; height: 30px; fill: #fff; transition: transform var(--t2) var(--snap); }
+.nav { display: flex; gap: clamp(16px, 2vw, 30px); }
+.nav a { position: relative; padding: 11px 0; font-size: .9688rem; font-weight: 500; color: var(--dim); text-decoration: none; transition: color var(--t1); }
+.nav .tk { position: absolute; left: 0; bottom: 2px; width: 100%; height: 5px; opacity: 0; transition: --n var(--t2) steps(5), opacity var(--t1); }
+.nav a[aria-current] { color: var(--ink); }
+.nav a[aria-current] .tk { opacity: 1; --n: 5; }
 
-.pal {
-  display: flex; flex: none; padding: 3px; border-radius: 6px;
-  background: var(--up2); transform: skewX(-14deg);
-}
-.pal button {
-  min-width: 46px; height: 30px; padding: 0 9px; border-radius: 4px;
-  font-size: .8rem; font-weight: 750; color: var(--dim);
-  transition: color var(--t1), background var(--t2);
-}
+/* Palette switch */
+.pal { display: flex; flex: none; padding: 4px; border-radius: 6px; background: var(--up2); transform: skewX(-14deg); }
+.pal button { position: relative; min-width: 50px; height: 36px; padding: 0 10px; border-radius: 4px; font-size: .875rem; font-weight: 700; color: var(--dim); transition: color var(--t1), background var(--t2); }
 .pal button > span { display: block; transform: skewX(14deg); }
-.pal button[aria-pressed="true"] { background: var(--a); color: var(--on); }
-.pal button[aria-pressed="false"]:hover { color: var(--ink); }
+.pal button::after { content: ""; position: absolute; inset: -5px 0; }
+.pal [aria-pressed="true"] { background: var(--a); color: var(--on); }
 
-/* Container */
-main { max-width: 880px; margin: 0 auto; padding: 26px 18px 56px; }
+/* ---------- Buttons: a slanted plate that behaves like a key ---------- */
+.btn {
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px;
+  font-family: var(--fd); font-size: 1rem; font-weight: 800; font-stretch: 112%; letter-spacing: -.02em; line-height: 1; white-space: nowrap;
+  color: var(--on); text-decoration: none; transition: transform var(--t1) var(--out);
+}
+.btn::before, .btn::after { content: ""; position: absolute; inset: 0; border-radius: 5px; transform: skewX(-14deg); }
+.btn::before { z-index: -2; background: var(--a); box-shadow: 0 5px 0 color-mix(in oklab, var(--a) 55%, #000); transition: box-shadow var(--t1) var(--out), background-color var(--t2); }
+.btn::after { z-index: -1; background: var(--ink); clip-path: inset(0 100% 0 0 round 5px); transition: clip-path var(--t2) var(--out); }
+.btn > span { display: inline-flex; align-items: center; gap: 12px; }
+.btn:active { transform: translateY(4px); }
+.btn:active::before { box-shadow: 0 1px 0 color-mix(in oklab, var(--a) 55%, #000); }
+.btn:disabled { opacity: .5; pointer-events: none; }
+.hot::before { box-shadow: 0 5px 0 color-mix(in oklab, var(--a) 55%, #000), 0 22px 54px -18px color-mix(in oklab, var(--a) 80%, transparent); }
+/* Download arrow, as on the site's main button */
+.btn.dl > span::after {
+  content: ""; width: 15px; height: 18px; background: currentColor; transition: transform var(--t2) var(--snap);
+  clip-path: polygon(40% 0, 60% 0, 60% 48%, 84% 26%, 98% 38%, 50% 80%, 2% 38%, 16% 26%, 40% 48%, 40% 0, 40% 88%, 0 88%, 0 100%, 100% 100%, 100% 88%, 40% 88%);
+}
+/* Second button: the same plate, switched off */
+.btn-g { color: var(--ink); }
+.btn-g::before { background: var(--up2); box-shadow: inset 0 0 0 2px var(--a), 0 5px 0 color-mix(in oklab, #000 45%, var(--up2)); }
+.btn-g:active::before { box-shadow: inset 0 0 0 2px var(--a), 0 1px 0 color-mix(in oklab, #000 45%, var(--up2)); }
+.btn-s { min-height: 44px; padding: 0 22px; font-size: .9375rem; }
+.btn-stop { color: var(--ink); }
+.btn-stop::before { background: color-mix(in oklab, var(--err) 12%, var(--up2)); box-shadow: inset 0 0 0 2px var(--err), 0 5px 0 color-mix(in oklab, #000 45%, var(--up2)); }
+.btn-stop::after { background: var(--err); }
+.btn-stop:active::before { box-shadow: inset 0 0 0 2px var(--err), 0 1px 0 color-mix(in oklab, #000 45%, var(--up2)); }
 
-.head-title {
-  font-family: var(--fd); font-stretch: 125%; font-weight: 900;
-  font-size: clamp(1.85rem, 3.6vw, 2.5rem); line-height: .96; letter-spacing: -.04em;
-  background: linear-gradient(180deg, #fff 25%, color-mix(in oklab, var(--ink) 80%, var(--b)) 115%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
+/* ---------- Hero ---------- */
+.hero { position: relative; margin-top: -72px; padding: calc(72px + clamp(36px, 6vw, 84px)) 0 clamp(44px, 5vw, 72px); overflow: clip; }
+.hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(70% 90% at 82% 0%, color-mix(in oklab, var(--b) 30%, transparent), transparent 70%), linear-gradient(180deg, color-mix(in oklab, #000 17%, var(--base)), transparent 92%); transition: background .5s; }
+/* Fine grain, the way a print has it */
+.hero::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .08; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.eyebrow { display: flex; align-items: center; gap: 16px; margin-bottom: 26px; font-size: .9375rem; font-weight: 600; color: var(--dim); }
+h1 {
+  font-family: var(--fd); font-stretch: 125%; font-size: clamp(2.75rem, 1.2rem + 6vw, 5.6rem); line-height: .9; font-weight: 850; letter-spacing: -.045em; text-wrap: balance;
 }
-.lead { color: var(--dim); margin-top: 8px; margin-bottom: 14px; font-size: .95rem; }
+/* The title in metal, lit from above; the last mark in the brand's colours */
+h1 > span { background: linear-gradient(180deg, #fff 22%, color-mix(in oklab, var(--ink) 82%, var(--b)) 112%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+h1 em { font-style: normal; background: var(--g); background-size: 160% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sub { max-width: 46ch; margin-top: clamp(22px, 2.6vw, 34px); font-size: clamp(1.0625rem, .95rem + .5vw, 1.3rem); line-height: 1.48; color: var(--dim); text-wrap: pretty; }
+.sub b { color: var(--ink); }
 
-.status {
-  display: flex; gap: 8px 16px; flex-wrap: wrap;
-  color: var(--dim); margin: 0 0 22px; font-size: .84rem; font-weight: 600;
-}
-.status b { color: var(--ink); font-weight: 750; }
-.dot {
-  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  margin-right: 6px; background: var(--low); vertical-align: 1px;
-}
-.dot.on { background: var(--ok); box-shadow: 0 0 8px color-mix(in oklab, var(--ok) 65%, transparent); }
+/* Live state, as the site's compatibility list: four-pixel bar, term, value */
+.status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px clamp(18px, 2.4vw, 40px); margin-top: clamp(36px, 4.4vw, 64px); }
+.status > div { padding-top: 14px; border-top: 4px solid var(--a); transition: border-color var(--t2); }
+.status > div.off { border-top-color: var(--line); }
+.status dt { font-size: .875rem; font-weight: 600; color: var(--dim); }
+.status dd { display: flex; align-items: center; gap: 10px; margin-top: 2px; font-family: var(--fd); font-stretch: 112%; font-size: clamp(1.15rem, 1rem + .5vw, 1.45rem); font-weight: 800; letter-spacing: -.025em; line-height: 1.2; }
+.dot { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 2px; background: var(--low); transform: skewX(-14deg); }
+.dot.on { background: var(--ok); box-shadow: 0 0 12px color-mix(in oklab, var(--ok) 60%, transparent); }
 .dot.warn { background: var(--warn); }
 
-.tk {
-  display: block; width: 64px; height: 8px; transform: skewX(-20deg); margin-bottom: 8px;
-  background: linear-gradient(90deg, var(--a) 100%, transparent 0);
-  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 4px), #0000 0) 0 0 / 20% 100%;
-  mask: linear-gradient(90deg, #000 calc(100% - 4px), #0000 0) 0 0 / 20% 100%;
-}
+/* ---------- Sections: header on the left, what you do on the right ---------- */
+.sec { position: relative; padding-block: var(--sec); border-top: 1px solid var(--line); }
+.sec.alt { background: color-mix(in oklab, var(--down) 80%, transparent); }
+.row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 6vw, 96px); align-items: start; }
+.sh { display: grid; gap: 18px; }
+.sh .no { font-family: var(--fd); font-stretch: 125%; font-weight: 800; font-size: .9375rem; letter-spacing: -.01em; color: var(--a); }
+h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem + 3vw, 3.4rem); font-weight: 800; line-height: .92; letter-spacing: -.035em; text-wrap: balance; }
+.lead { max-width: 40ch; font-size: 1.0625rem; line-height: 1.5; color: var(--dim); text-wrap: pretty; }
+.lead b { color: var(--ink); }
 
-section {
-  background: linear-gradient(155deg, color-mix(in oklab, var(--up) 84%, var(--base)), color-mix(in oklab, var(--down) 90%, var(--base)));
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 20px 22px;
-  margin-bottom: 14px;
-  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ink) 7%, transparent), 0 18px 44px -24px #000c;
-}
-section h2 {
-  font-family: var(--fd); font-stretch: 120%; font-weight: 850;
-  font-size: 1.15rem; letter-spacing: -.025em; margin-bottom: 12px;
-}
-
-.url { display: flex; gap: 10px; align-items: center; }
-.url input {
-  flex: 1; min-width: 0; height: 42px; padding: 0 12px; border: 0; border-radius: 7px;
-  background: color-mix(in oklab, var(--down) 92%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font: 600 0.85rem/1 var(--mono); color: var(--ink);
-}
-
-/* Slanted keycap buttons (.btn) */
-.btn {
-  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
-  min-height: 42px; padding: 0 22px;
-  font-family: var(--fd); font-size: .9rem; font-weight: 800; font-stretch: 114%;
-  letter-spacing: -.015em; line-height: 1; white-space: nowrap;
-  color: var(--on); transition: transform var(--t1) var(--out);
-}
-.btn::before, .btn::after {
-  content: ""; position: absolute; inset: 0; border-radius: 5px; transform: skewX(-14deg);
-}
-.btn::before {
-  z-index: -2; background: var(--a);
-  box-shadow: 0 4px 0 color-mix(in oklab, var(--a) 52%, #000);
-  transition: box-shadow var(--t1) var(--out), background-color var(--t2);
-}
-.btn::after {
-  z-index: -1; background: var(--ink);
-  clip-path: inset(0 100% 0 0 round 5px);
-  transition: clip-path var(--t2) var(--out);
-}
-.btn:hover::after { clip-path: inset(0 0 0 0 round 5px); }
-.btn:active { transform: translateY(3px); }
-.btn:active::before { box-shadow: 0 1px 0 color-mix(in oklab, var(--a) 52%, #000); }
-.btn:disabled { opacity: .5; pointer-events: none; }
-
-.btn-g { color: var(--ink); min-height: 38px; padding: 0 18px; font-size: .85rem; }
-.btn-g::before {
-  background: var(--up2);
-  box-shadow: inset 0 0 0 1.5px var(--a), 0 4px 0 color-mix(in oklab, #000 45%, var(--up2));
-}
-.btn-g:hover { color: var(--on); }
-
-.btn-stop { color: #ffd4d4; min-height: 38px; padding: 0 18px; font-size: .85rem; }
-.btn-stop::before {
-  background: color-mix(in oklab, var(--err) 20%, var(--up2));
-  box-shadow: inset 0 0 0 1.5px var(--err), 0 4px 0 #0007;
-}
-.btn-stop::after { background: var(--err); }
-.btn-stop:hover { color: #190606; }
-
-.hint { color: var(--dim); font-size: .84rem; }
-.msg { font-size: .85rem; font-weight: 650; margin-top: 8px; min-height: 1.2em; }
+.hint { color: var(--dim); font-size: .9375rem; line-height: 1.55; }
+.hint b { color: var(--ink); }
+.msg { min-height: 1.4em; margin-top: 14px; font-size: .9375rem; font-weight: 650; }
+.msg:empty { display: none; }
 .msg.ok { color: var(--ok); }
 .msg.err { color: var(--err); }
 
-/* Radio / startup options */
-.radios { display: grid; gap: 8px; margin: 8px 0 14px; }
-.radio-card {
-  display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
-  padding: 10px 12px; border-radius: 8px;
-  background: color-mix(in oklab, var(--ink) 4%, var(--base));
-  border: 1px solid var(--line);
-  transition: border-color var(--t1), background var(--t1);
-}
-.radio-card:hover { border-color: color-mix(in oklab, var(--a) 55%, var(--line)); }
-.radio-card.active {
-  background: var(--wash);
-  border-color: var(--a);
-}
-.radio-card input { margin-top: 3px; accent-color: var(--a); flex: none; }
-.radio-card b { display: block; font-size: .9rem; color: var(--ink); }
-.radio-card span { display: block; font-size: .81rem; color: var(--dim); }
+/* Steps, as on the site's setup tracks: rows between hairlines */
+.steps { counter-reset: s; }
+.steps li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 2px 14px; padding: 16px 0 18px; border-top: 1px solid var(--line); counter-increment: s; }
+.steps li:last-child { border-bottom: 1px solid var(--line); }
+.steps li::before { content: counter(s, decimal-leading-zero); grid-row: span 2; font: 800 .9375rem/1.7 var(--fd); font-stretch: 125%; color: var(--a); }
+.steps li b { font-size: 1.125rem; font-weight: 750; line-height: 1.35; }
+.steps li span { color: var(--dim); font-size: .9375rem; }
 
-.check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
-.check input { margin-top: 4px; accent-color: var(--a); }
-.check span b { font-size: .9rem; font-weight: 600; }
+/* The OBS address: a field on a hairline, and the key to copy it */
+.url { display: flex; align-items: stretch; gap: 22px; margin-bottom: 26px; }
+.url input {
+  flex: 1; min-width: 0; height: 52px; padding: 0 16px; border: 0; border-radius: 6px;
+  background: color-mix(in oklab, var(--down) 70%, transparent); box-shadow: inset 0 0 0 1px var(--line), inset 0 -2px 0 var(--a);
+  font: 600 .9375rem/1 var(--mono); color: var(--ink); text-overflow: ellipsis;
+}
+.url input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--a), inset 0 -2px 0 var(--a); }
 
-.foot {
-  display: flex; justify-content: space-between; align-items: center;
-  gap: 10px; flex-wrap: wrap; margin-top: 18px;
-  padding-top: 14px; border-top: 1px solid var(--line);
+.where { margin-bottom: 26px; padding: 16px 18px; border-left: 4px solid var(--a); background: linear-gradient(90deg, color-mix(in oklab, var(--a) 10%, transparent), transparent 80%); }
+.where .hint { margin: 0; }
+
+/* Choices: rows between hairlines, a slanted mark that fills like a key */
+.opts { display: grid; margin: 10px 0 0; }
+.opt {
+  position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 16px; align-items: start; padding: 16px 16px 18px 14px; cursor: pointer;
+  border-top: 1px solid var(--line); transition: background var(--t2), box-shadow var(--t2);
+}
+.opts .opt:last-child { border-bottom: 1px solid var(--line); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt .box {
+  grid-row: span 2; width: 20px; height: 20px; margin-top: 3px; border-radius: 3px; transform: skewX(-14deg);
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ink) 30%, transparent); transition: background var(--t1), box-shadow var(--t1);
+}
+.opt .box::after { content: ""; display: block; width: 100%; height: 100%; background: var(--on); transform: skewX(14deg) scale(0); transition: transform var(--t2) var(--snap); }
+.opt.radio .box::after { clip-path: polygon(30% 30%, 70% 30%, 70% 70%, 30% 70%); }
+.opt.check .box::after { clip-path: polygon(14% 50%, 28% 36%, 42% 50%, 74% 18%, 88% 32%, 42% 78%); }
+.opt b { font-size: 1.0625rem; font-weight: 700; line-height: 1.4; }
+.opt span:not(.box) { color: var(--dim); font-size: .9375rem; line-height: 1.5; }
+.opt:hover { background: color-mix(in oklab, var(--ink) 3%, transparent); }
+.opt:hover .box { box-shadow: inset 0 0 0 2px var(--a); }
+.opt input:focus-visible ~ .box { outline: 3px solid var(--ink); outline-offset: 3px; }
+.opt.active, .opt:has(input:checked) { background: linear-gradient(90deg, color-mix(in oklab, var(--a) 13%, transparent), color-mix(in oklab, var(--a) 3%, transparent)); box-shadow: inset 4px 0 0 var(--a); }
+.opt input:checked ~ .box { background: var(--a); box-shadow: 0 3px 0 color-mix(in oklab, var(--a) 55%, #000); }
+.opt input:checked ~ .box::after { transform: skewX(14deg) scale(1); }
+.group { margin-top: 30px; font-size: .875rem; font-weight: 700; letter-spacing: .02em; color: var(--dim); }
+.group:first-child { margin-top: 0; }
+
+/* ---------- Footer ---------- */
+.foot { padding: clamp(40px, 5vw, 72px) 0 40px; border-top: 1px solid var(--line); background: color-mix(in oklab, var(--down) 80%, transparent); }
+.foot-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 30px; }
+.foot-mark { display: flex; align-items: center; gap: 14px; font-family: var(--fd); font-stretch: 125%; font-weight: 800; font-size: 1.25rem; letter-spacing: -.03em; }
+.foot-mark svg { width: 34px; height: 34px; fill: var(--ink); }
+.foot .hint { margin-top: 6px; }
+.foot-bar { height: 3px; margin-top: clamp(32px, 4vw, 56px); background: var(--g); opacity: .7; -webkit-mask: linear-gradient(90deg, #0000, #000 20% 80%, #0000); mask: linear-gradient(90deg, #0000, #000 20% 80%, #0000); }
+
+@media (hover: hover) {
+  .btn:hover::after { clip-path: inset(0 0 0 0 round 5px); }
+  .btn.dl:hover > span::after { transform: translateY(4px); }
+  .btn-g:hover, .btn-stop:hover { color: var(--on); }
+  .mark:hover svg { transform: rotate(180deg); }
+  .nav a:hover { color: var(--ink); }
+  .nav a:hover .tk { opacity: 1; --n: 5; }
+  .pal button[aria-pressed="false"]:hover { color: var(--ink); }
+}
+
+@media (max-width: 860px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .nav { display: none; }
+}
+@media (max-width: 600px) {
+  .status { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .url { flex-direction: column; gap: 18px; }
+  .url .btn { align-self: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  html { scroll-behavior: auto; }
 }
 </style>
 </head>
 <body>
-<div class="topbar-accent" aria-hidden="true"></div>
+<div class="bg" aria-hidden="true"></div>
+<div class="song" aria-hidden="true"></div>
 
-<header class="top">
+<header class="top" id="top">
   <div class="mark">
     <svg viewBox="50 50 156 156" aria-hidden="true">
       <path d="M54 88Q54 54 88 54H180L144 90H100Q90 90 90 100V144L54 180ZM202 168Q202 202 168 202H76L112 166H156Q166 166 166 156V112L202 76ZM123 105.8Q128 100.8 133 105.8L150.2 123Q155.2 128 150.2 133L133 150.2Q128 155.2 123 150.2L105.8 133Q100.8 128 105.8 123Z"/>
     </svg>
     <span>DanOverlay</span>
   </div>
-  <div class="pal" role="group" aria-label="Theme">
+  <nav class="nav" aria-label="Sections">
+    <a href="#obs">OBS<i class="tk"></i></a>
+    <a href="#tosu">tosu<i class="tk"></i></a>
+    <a href="#startup">Startup<i class="tk"></i></a>
+  </nav>
+  <div class="pal" role="group" aria-label="Colors">
     <button id="palMain" type="button" aria-pressed="true"><span>Main</span></button>
     <button id="palDan" type="button" aria-pressed="false"><span>Dan</span></button>
   </div>
 </header>
 
 <main>
-  <h1 class="head-title">DanOverlay</h1>
-  <p class="lead">Everything you need to show DanOverlay in OBS or in tosu. Leave DanOverlay running and the overlay updates by itself.</p>
-  <div class="status" id="status">Checking…</div>
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow"><i class="tk" aria-hidden="true"></i>Control panel</p>
+      <h1><span>Put it on stream<em>.</em></span></h1>
+      <p class="sub">Everything you need to show DanOverlay in <b>OBS</b> or in <b>tosu</b>. Leave DanOverlay running and the overlay updates by itself.</p>
+      <dl class="status" id="status" aria-live="polite">
+        <div id="stAppBox"><dt>DanOverlay</dt><dd id="stApp"><i class="dot"></i>Checking…</dd></div>
+        <div id="stGameBox" class="off"><dt>Game</dt><dd id="stGame"><i class="dot"></i>…</dd></div>
+        <div id="stClientsBox" class="off"><dt>Overlays open</dt><dd id="stClients">…</dd></div>
+      </dl>
+    </div>
+  </section>
 
   <!-- 1. OBS -->
-  <section>
-    <i class="tk" aria-hidden="true"></i>
-    <h2>OBS (or any browser)</h2>
-    <div class="url">
-      <input id="url" type="text" readonly aria-label="OBS Browser Source URL">
-      <button id="copy" type="button" class="btn"><span>Copy</span></button>
+  <section class="sec" id="obs">
+    <div class="wrap row">
+      <header class="sh">
+        <i class="tk" aria-hidden="true"></i>
+        <h2>OBS, or any browser</h2>
+        <p class="lead">One address. It follows the skin you have on, with a <b>transparent background</b>.</p>
+      </header>
+      <div>
+        <div class="url">
+          <input id="url" type="text" readonly aria-label="OBS Browser Source URL">
+          <button id="copy" type="button" class="btn"><span>Copy</span></button>
+        </div>
+        <ol class="steps">
+          <li><b>Add a Browser source</b><span>In OBS: <b>Sources → + → Browser</b>.</span></li>
+          <li><b>Paste the address</b><span>The one above, as it is.</span></li>
+          <li><b>Set it to 800 × 450</b><span>That size fits every skin.</span></li>
+        </ol>
+      </div>
     </div>
-    <p class="hint" style="margin-top:10px">In OBS: <b>Sources → + → Browser</b>, paste the URL above. It automatically follows your active skin with a transparent background (<b>800 × 450</b> fits every skin).</p>
   </section>
 
   <!-- 2. tosu -->
-  <section>
-    <i class="tk" aria-hidden="true"></i>
-    <h2>tosu</h2>
-    <p class="hint" id="tosuInfo" style="margin-bottom:12px">Looking for tosu…</p>
-    <button id="installTosu" type="button" class="btn"><span>Install in tosu</span></button>
-    <div class="msg" id="tosuMsg"></div>
-    <p class="hint" style="margin-top:10px">After installing, DanOverlay appears in tosu's dashboard with its own settings (Skin, Layout, Background, Scaling). tosu's in-game overlay is Windows-only and is turned on in <code>tosu.env</code> with <code>ENABLE_INGAME_OVERLAY=true</code>.</p>
+  <section class="sec alt" id="tosu">
+    <div class="wrap row">
+      <header class="sh">
+        <i class="tk" aria-hidden="true"></i>
+        <h2>tosu</h2>
+        <p class="lead">Install it once and DanOverlay shows up in tosu's dashboard, with its own settings: <b>Skin, Layout, Background, Scaling</b>.</p>
+      </header>
+      <div>
+        <div class="where"><p class="hint" id="tosuInfo">Looking for tosu…</p></div>
+        <button id="installTosu" type="button" class="btn hot dl"><span>Install in tosu</span></button>
+        <div class="msg" id="tosuMsg"></div>
+        <p class="hint" style="margin-top:26px">tosu's in-game overlay is Windows-only. Turn it on in <code>tosu.env</code> with <code>ENABLE_INGAME_OVERLAY=true</code>.</p>
+      </div>
+    </div>
   </section>
 
   <!-- 3. Startup -->
-  <section>
-    <i class="tk" aria-hidden="true"></i>
-    <h2>Starting DanOverlay</h2>
-    <div id="startChoice">
-      <p class="hint">When I open DanOverlay:</p>
-      <div class="radios">
-        <label class="radio-card" data-card="window">
-          <input type="radio" name="start" value="window">
-          <div>
-            <b>Show the window + OBS / tosu server</b>
-            <span>Classic desktop window plus localhost on port 24051 for OBS and tosu overlays.</span>
+  <section class="sec" id="startup">
+    <div class="wrap row">
+      <header class="sh">
+        <i class="tk" aria-hidden="true"></i>
+        <h2>Starting DanOverlay</h2>
+        <p class="lead">Pick what opens with it. You can change this any time.</p>
+      </header>
+      <div>
+        <div id="startChoice">
+          <p class="group">When I open DanOverlay</p>
+          <div class="opts">
+            <label class="opt radio radio-card" data-card="window">
+              <input type="radio" name="start" value="window">
+              <span class="box" aria-hidden="true"></span>
+              <b>The window, plus the OBS / tosu server</b>
+              <span>The classic desktop window, and localhost on port 24051 for OBS and tosu.</span>
+            </label>
+            <label class="opt radio radio-card" data-card="background">
+              <input type="radio" name="start" value="background">
+              <span class="box" aria-hidden="true"></span>
+              <b>No window, only the OBS / tosu server</b>
+              <span>Runs in the background with no WebView2 window, about 140 MB less RAM.</span>
+            </label>
+            <label class="opt radio radio-card" data-card="window_only">
+              <input type="radio" name="start" value="window_only">
+              <span class="box" aria-hidden="true"></span>
+              <b>Only the window, no server</b>
+              <span>The desktop window alone, port 24051 stays closed. Reopen this page any time with <code>--open</code>.</span>
+            </label>
           </div>
-        </label>
-        <label class="radio-card" data-card="background">
-          <input type="radio" name="start" value="background">
-          <div>
-            <b>No window, only OBS / tosu server</b>
-            <span>Runs in the background with no WebView2 window (~140 MB less RAM).</span>
-          </div>
-        </label>
-        <label class="radio-card" data-card="window_only">
-          <input type="radio" name="start" value="window_only">
-          <div>
-            <b>Window only (classic, no OBS / tosu localhost server)</b>
-            <span>Opens only the desktop window without starting port 24051. Reopen this page anytime with <code>--open</code>.</span>
-          </div>
-        </label>
+        </div>
+
+        <p class="group" style="margin-top:30px">Also</p>
+        <div class="opts">
+          <label class="opt check">
+            <input type="checkbox" id="autostart">
+            <span class="box" aria-hidden="true"></span>
+            <b>Start DanOverlay when I log in</b>
+            <span>Then OBS and tosu always find it running.</span>
+          </label>
+          <label class="opt check">
+            <input type="checkbox" id="openPanel">
+            <span class="box" aria-hidden="true"></span>
+            <b>Open this page when DanOverlay starts without a window</b>
+            <span>Never at login.</span>
+          </label>
+        </div>
+
+        <div id="menuRow" hidden style="margin-top:30px">
+          <button id="menuEntry" type="button" class="btn btn-g btn-s"><span>Add DanOverlay to the applications menu</span></button>
+          <div class="msg" id="menuMsg"></div>
+        </div>
       </div>
     </div>
-
-    <label class="check">
-      <input type="checkbox" id="autostart">
-      <span><b>Start DanOverlay automatically when I log in</b><br><span class="hint">Then OBS and tosu always find it running.</span></span>
-    </label>
-    <label class="check">
-      <input type="checkbox" id="openPanel">
-      <span><b>Open this page when DanOverlay starts without a window</b><br><span class="hint">Never at login.</span></span>
-    </label>
-    <div id="menuRow" hidden style="margin-top:12px">
-      <button id="menuEntry" type="button" class="btn btn-g"><span>Add DanOverlay to the applications menu</span></button>
-      <div class="msg" id="menuMsg"></div>
-    </div>
   </section>
-
-  <div class="foot">
-    <span class="hint">This page: <code id="self"></code></span>
-    <button id="stop" type="button" class="btn btn-stop"><span>Stop DanOverlay</span></button>
-  </div>
 </main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-in">
+      <div>
+        <div class="foot-mark">
+          <svg viewBox="50 50 156 156" aria-hidden="true"><path d="M54 88Q54 54 88 54H180L144 90H100Q90 90 90 100V144L54 180ZM202 168Q202 202 168 202H76L112 166H156Q166 166 166 156V112L202 76ZM123 105.8Q128 100.8 133 105.8L150.2 123Q155.2 128 150.2 133L133 150.2Q128 155.2 123 150.2L105.8 133Q100.8 128 105.8 123Z"/></svg>
+          <span>DanOverlay</span>
+        </div>
+        <p class="hint">This page: <code id="self"></code></p>
+      </div>
+      <button id="stop" type="button" class="btn btn-stop btn-s"><span>Stop DanOverlay</span></button>
+    </div>
+    <div class="foot-bar" aria-hidden="true"></div>
+  </div>
+</footer>
 
 <script>
 (function () {
@@ -375,6 +468,34 @@ section h2 {
   applyPalette(document.documentElement.classList.contains("by-dan") ? "dan" : "main");
   $("palMain").onclick = function () { applyPalette("main"); };
   $("palDan").onclick = function () { applyPalette("dan"); };
+
+  // Header turns to glass once the page moves; the tick meters fill as their section comes in
+  var top = $("top");
+  function onScroll() { top.classList.toggle("on", window.scrollY > 8); }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+  var ticks = document.querySelectorAll(".sh .tk, .eyebrow .tk");
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+    }, { threshold: 1 });
+    ticks.forEach(function (t) { io.observe(t); });
+    var links = {};
+    document.querySelectorAll(".nav a").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+    var spy = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        var a = links[e.target.id];
+        if (!a) return;
+        if (e.isIntersecting) {
+          Object.keys(links).forEach(function (k) { links[k].removeAttribute("aria-current"); });
+          a.setAttribute("aria-current", "true");
+        }
+      });
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    document.querySelectorAll(".sec[id]").forEach(function (s) { spy.observe(s); });
+  } else {
+    ticks.forEach(function (t) { t.classList.add("in"); });
+  }
 
   // OBS URL (clean single URL + Copy)
   $("url").value = origin + "/?transparent=1";
@@ -455,16 +576,29 @@ section h2 {
   call("get_setup").then(applySetup);
 
   // Status
+  function cell(id, dot, text, on) {
+    var dd = $(id);
+    dd.textContent = "";
+    if (dot !== null) {
+      var i = document.createElement("i");
+      i.className = "dot" + (dot ? " " + dot : "");
+      dd.appendChild(i);
+    }
+    dd.appendChild(document.createTextNode(text));
+    $(id + "Box").classList.toggle("off", !on);
+  }
   function refresh() {
     Promise.all([fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }), call("status")]).then(function (res) {
       var st = res[0], info = res[1] || {}, game = info.game || {};
       var on = game.osu || game.etterna;
-      $("status").innerHTML =
-        "<span><i class='dot on'></i>DanOverlay running</span>" +
-        "<span><i class='dot " + (on ? "on" : "warn") + "'></i>" + (game.osu ? "osu! running" : game.etterna ? "Etterna running" : "game not detected") + "</span>" +
-        "<span>Overlays open: <b>" + Math.max(0, st.clients || 0) + "</b></span>";
+      var clients = Math.max(0, st.clients || 0);
+      cell("stApp", "on", "Running", true);
+      cell("stGame", on ? "on" : "warn", game.osu ? "osu! running" : game.etterna ? "Etterna running" : "Not detected", !!on);
+      cell("stClients", null, String(clients), clients > 0);
     }).catch(function () {
-      $("status").innerHTML = "<span><i class='dot'></i>DanOverlay is not running</span>";
+      cell("stApp", "", "Not running", false);
+      cell("stGame", "", "Unknown", false);
+      cell("stClients", null, "0", false);
     });
   }
   refresh();

@@ -1,6 +1,32 @@
-# ISOR — Isotonic Strain Organic Residual
+<p align="center">
+  <a href="../../README.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/danoverlay-wordmark-light.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../docs/assets/danoverlay-wordmark-dark.png">
+      <img alt="DanOverlay" src="../../docs/assets/danoverlay-wordmark-dark.png" width="220">
+    </picture>
+  </a>
+</p>
 
-**Next-Generation Dan & Difficulty Estimation Engine for DanOverlay (osu!mania 4K Rice).**
+<h1 align="center">ISOR</h1>
+
+<p align="center">
+  <b>Isotonic Strain Organic Residual</b><br>
+  The next-generation dan and difficulty estimation engine of DanOverlay, for osu!mania 4K rice.
+</p>
+
+<p align="center"><img src="../../docs/assets/hairline.png" width="100%" height="3" alt=""></p>
+
+<table>
+  <tr>
+    <td align="center" width="25%"><h2>73.57%</h2><sub><b>Exact rate</b><br>within ±0.20, 1,101 shared maps</sub></td>
+    <td align="center" width="25%"><h2>0.1612</h2><sub><b>MAE</b><br>in dans, same shared maps</sub></td>
+    <td align="center" width="25%"><h2>1,280 / 1,280</h2><sub><b>Rice coverage</b><br>tiers 1 to 18, MAE 0.1950</sub></td>
+    <td align="center" width="25%"><h2>98-D</h2><sub><b>Feature vector</b><br>7 strain streams, column entropy</sub></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Build <code>3.3.1</code> (<code>isor_2911</code>), E4 C¹ MoE + <code>ISOR-Phys96</code>, nested Song-Group out-of-fold on <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a>.</sub></p>
 
 ISOR is an advanced, physiologically grounded difficulty estimation engine designed as an **alternate engine** for DanOverlay. Users can freely switch between the legacy engine and ISOR via the overlay settings panel. Both engines coexist seamlessly without breaking compatibility.
 
@@ -11,7 +37,9 @@ ISOR is an advanced, physiologically grounded difficulty estimation engine desig
 > - **7K / non-4K keymodes are out of scope** (domain validation strictly enforces $K = 4$).  
 > - Supported estimation scales are **Dan Reform** (20-tier continuous scale from 1st Dan to Kappa) and **Celestial** (35 discrete rank slots across 7 tiers). Legacy Signicial, Shoegazer, and LN Course ladders remain on legacy mode.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## Table of Contents
 
@@ -29,7 +57,9 @@ ISOR is an advanced, physiologically grounded difficulty estimation engine desig
 12. [Known Limitations & Scope Constraints](#12-known-limitations--scope-constraints)
 13. [Overlay Integration & Runtime Dispatch](#13-overlay-integration--runtime-dispatch)
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 1. The Acronym
 
@@ -42,7 +72,9 @@ The name **ISOR** embodies the four methodological pillars that drive its calcul
 | **O** | **Organic** | An organic difficulty baseline constructed from the continuous convex triangulation of three human-aligned projections: modulated Star Rating ($DP_{\text{SR}}$), 10-second choke point density ($DP_{\text{choke}}$), and multi-skillset MinaCalc MSD ($DP_{\text{MSD}}$). |
 | **R** | **Residual** | A regularized meta-corrector ($L_2$ Ridge) that estimates the subtle mathematical **residual** between the organic base and human consensus ratings. It operates strictly within reliable domain gates with continuous blending across low- and high-tier regimes. |
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 2. Core Design Philosophy
 
@@ -57,7 +89,9 @@ The name **ISOR** embodies the four methodological pillars that drive its calcul
 5. **Non-Destructive Coexistence:**  
    ISOR lives alongside the legacy model without overwriting existing workflows, allowing real-time comparative inspection.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 3. High-Level Architecture
 
@@ -107,7 +141,9 @@ flowchart TD
     OUT --> CEL["Celestial Output: 35 Slots (7 Tiers × 5 Ranks)"]
 ```
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 4. Execution Pipeline
 
@@ -252,7 +288,9 @@ $$
 DP_{\text{final}} = \min\left(DP_{\text{blended}} + \text{lift}_{\text{apex}}, \; 20.99\right)
 $$
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 5. Mathematical & Algorithmic Foundations
 
@@ -390,7 +428,9 @@ The design matrix is $[\mathbf{Z}, \boldsymbol{\Phi}, \mathbf{1}]$ and $\mathbf{
 same ridge solve, so the model class changes while the estimator stays a closed-form linear solve in
 the lifted space. The lift is $C^\infty$, which preserves the engine's continuity guarantee.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 5bis. Verified State of the Current Build (`3.3.1` / `isor_2911`)
 
@@ -493,7 +533,9 @@ $$
 \forall r_1 < r_2 \implies DP(r_1) \le DP(r_2)
 $$
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 6. Feature Vector Specification (98-D)
 
@@ -540,7 +582,9 @@ The 5-expert E4 ensemble supplements the Ridge features with mirror-invariant an
 | **SR-aligned slice & regime stats** | `sr_stat_names` + `use_sreg16` | 34 + 16 | Quantiles & regime summaries aligned across `10–13.5` and `13.5+` SR bands |
 | **`ISOR-Phys96` slice tensors** | `Z_bio`, `Z_sr`, `w_sl` | Sequence | End-to-end 96%-clear Newton root solver over per-slice strain tensors |
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 7. Estimation Modes & Tier Systems
 
@@ -581,7 +625,9 @@ $$
 
 * **Stratified Slot-Level Cross-Validation:** Achieves **76.9% exact tier accuracy** across 7 broad tiers, and **25.6% exact slot accuracy** across all 35 granular slots (random baseline is 2.86%).
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 8. Mod & Custom Rate Scaling
 
@@ -594,7 +640,9 @@ $$
 
 > **Mathematical Guarantee:** Rate scaling across all modes satisfies $\frac{\partial DP}{\partial r} \ge 0$.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 9. Calibration, Benchmarking & Empirical Validation
 
@@ -756,7 +804,9 @@ Scale (Tiers 11–17)**. A tie is a per-map difference of $|\Delta\text{MAE}| \l
 
 * **Official Packs (`152` maps, `1st -> Kappa`):** **125 / 152** exact Dan OOF (**`0.3049 MAE`**), **126 / 152** (`0.3060 MAE`) in live inference.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 10. Repository & Module Structure
 
@@ -775,7 +825,9 @@ config/
 
 > **Zero Duplication:** ISOR directly interfaces with existing core modules (`parser`, `validator`, `feature_extractor`, `classifier`, `primary_sr_bridge`, `minacalc_bridge`).
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 11. Architectural Guarantees
 
@@ -785,7 +837,9 @@ config/
 4. **Deterministic Reproducibility:** identical inputs produce identical outputs. The engine is **not** claimed to be bit-exact across platforms (floating-point libm differences and the `msd.exe` subprocess make that unprovable); what *is* guaranteed by construction is that a given rate always resolves to the same value regardless of the order in which rates were queried.
 5. **No Regressions on Out-of-Sample Sets:** Generalization confirmed via external practice and official packs.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 12. Known Limitations & Scope Constraints
 
@@ -797,7 +851,9 @@ config/
 * **Sub-0.75× Rate Plateau:** Rates below $0.75\times$ are plateaued against the lower native anchor to preserve monotonicity.
 * **Celestial Intra-Tier Overlap:** Human consensus in Celestial packs exhibits real overlap across adjacent slots, bounding maximum 35-slot exact accuracy near $\approx 26\%$.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 13. Overlay Integration & Runtime Dispatch
 
@@ -824,8 +880,14 @@ print(f"Calculated Rating: {result['dan_label']} ({result['dp']:.2f} DP)")
 ### 13.2 Standalone PyInstaller Bundling
 Both `config/vsrg_ridge_model.json` and `config/celestial_ruler.json` are bundled as read-only assets in the frozen PyInstaller distribution. `resource_path.py` resolves runtime configuration paths transparently.
 
----
+<br>
+
+<img src="../../docs/assets/ticks.png" height="9" alt="">
 
 ## 14. Acknowledgements & Credits
 
 - **ROXY ([Algorithm Specification](https://github.com/LeoBlackMT/osumania_map_analyser/blob/main/docs/roxy_algorithm.md) | [Source Code](https://github.com/LeoBlackMT/osumania_map_analyser/blob/main/ManiaMapAnalyser%20by%20Leo_Black/js/estimator/roxyEstimator.js)) by Leo_Black (MIT)** — Primary inspiration for the biomechanical strain modeling (dual burst/sustain decay, pattern entropy, and physiological strain streams), as well as providing the reference VSRG DanEstimation Benchmark corpus used for ground-truth validation.
+
+<p align="center"><img src="../../docs/assets/hairline.png" width="100%" height="3" alt=""></p>
+
+<p align="center"><sub><a href="../../README.md">Back to DanOverlay</a> · <a href="https://dan-overlay.pages.dev/try.html">Test ISOR in your browser</a></sub></p>

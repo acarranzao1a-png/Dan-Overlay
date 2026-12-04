@@ -1,88 +1,246 @@
-# DanOverlay — osu!mania & Etterna 4K/7K Dan Estimation Overlay
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/danoverlay-wordmark-light.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/danoverlay-wordmark-dark.png">
+    <img alt="DanOverlay" src="docs/assets/danoverlay-wordmark-dark.png" width="460">
+  </picture>
+</p>
 
-**DanOverlay** is a high-performance, real-time overlay for **osu!mania** and **Etterna** that estimates your Dan tier and skillset ratings as you select and play charts. It connects seamlessly to live game data ([tosu](https://tosu.app) for osu!mania, lightweight Lua bridges for Etterna), runs state-of-the-art difficulty calculation engines (**ISOR** & **Legacy**), and displays your estimated Dan rank through a GPU-accelerated HTML overlay using [pywebview](https://github.com/r0x0r/pywebview).
+<h3 align="center">What dan is this map?</h3>
 
----
+<p align="center">
+  A real-time dan estimation overlay for <b>osu!mania</b> and <b>Etterna</b>, 4K and 7K.<br>
+  It reads the chart you have selected and puts its dan on screen. Change the rate and the number moves with it.
+</p>
 
-## Key Highlights
+<p align="center">
+  <a href="https://github.com/acarranzao1a-png/Dan-Overlay/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/acarranzao1a-png/Dan-Overlay?style=for-the-badge&label=release&labelColor=050a18&color=ff6a3d"></a>
+  <img alt="Windows and Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-x64-050a18?style=for-the-badge&labelColor=050a18&color=1b1f2b">
+  <img alt="4K and 7K" src="https://img.shields.io/badge/keys-4K%20%C2%B7%207K-050a18?style=for-the-badge&labelColor=050a18&color=1b1f2b">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-050a18?style=for-the-badge&labelColor=050a18&color=1b1f2b"></a>
+</p>
 
-- **Multi-Game Compatibility** — Automatic real-time tracking for **osu!mania** (stable & lazer) and **Etterna** (Rebirth, Til Death, Simply Love, and all Etterna themes).
-- **Universal Format Support** — Parses native `.osu` beatmaps as well as `.sm` and `.ssc` simfiles with full split timing, custom BPMs, STOPS, and DELAYS in $<15\text{ ms}$.
-- **Dual Estimation Engines** — Select between **ISOR** (*Next-Gen Rice Triangulation*) and **Legacy** (*Sunny + MinaCalc v3*) directly from the overlay settings.
-- **Top-Tier Rice Accuracy** — ISOR (`3.3.1`, E4 $C^1$ MoE + `ISOR-Phys96`) holds the **highest exact-tier rate of any full-scope estimator** on the competitive Leo_Black VSRG Benchmark: **73.57%** on the 1,101 shared maps (`MAE 0.1612`) and **72.8%** across all 1,114 maps in the 11–17 band (`100% coverage`), ahead of Koishi, Mixed, XDC1 and ROXY. See [the engine README](src/08_isor_engine/README.md) for the nested Song-Group out-of-fold evaluation.
-- **Real-Time Performance** — Vectorized NumPy SR & parallelized worker pipeline compute full analysis in **~250–350 ms** on standard maps and under **~900 ms** on dense 600+ KB marathons with LRU cache recall.
-- **Small and light** — The single-file build is **71 MB** (down from 147 MB), caps OpenBLAS/OMP pools, drops unused `pandas`, and bounds every hot-path cache, cutting Python idle RSS under `--no-window` to **~58–74 MB**.
-- **Etterna Wife% & Grade Recognition** — Tracks live accuracy, evaluation screen results, and official Etterna grades (`F` through `AAAAA`).
-- **12 Built-In Skins** — Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth Dedicated HUD, Cyber HUD, Minimalist Stream HUD, Dynamic Orbital Island, Chrono-Tachometer Blade and Swiss Brutalist Ticker.
-- **Multiple Estimation Ladders**:
-  - **ISOR Engine:** **Reform** (20-tier continuous scale: 1st Dan $\to$ Kappa) and **Celestial** (35 discrete rank slots across 7 tiers).
-  - **Legacy Engine:** **Reform**, **Celestial**, **Signicial** (18 stages), **Shoegazer** (12 stages), and **LN Course** (16 stages).
-- **Strict Rate Monotonicity** — Mathematically guaranteed $\frac{\partial DP}{\partial r} \ge 0$: playback speedups (HT $\to$ NM $\to$ DT $\to$ custom Lazer / Etterna rates $0.5\text{x} \to 2.0\text{x}$) never lower your estimated Dan rating.
-- **Dynamic Audio Visualizer & Chart Export** — Real-time FFT audio spectrum synced to playback, plus one-click PNG density graph generation.
-- **OBS, tosu and Linux** — The same skins and the same engine can also run without a window: as an OBS Browser source, inside tosu (`tosu_overlay/DanOverlay`), or in any browser, with an optional transparent background, on Windows and Linux. See [docs/compatibility.md](docs/compatibility.md).
+<p align="center">
+  <a href="https://github.com/acarranzao1a-png/Dan-Overlay/releases/latest"><b>Download</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://dan-overlay.pages.dev/">Website</a>
+  &nbsp;·&nbsp;
+  <a href="https://dan-overlay.pages.dev/try.html">Test ISOR in your browser</a>
+  &nbsp;·&nbsp;
+  <a href="src/08_isor_engine/README.md">How ISOR works</a>
+  &nbsp;·&nbsp;
+  <a href="docs/changelog-3.3.1.md">Changelog</a>
+</p>
 
----
+<p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
-## Calculation Engines: ISOR vs. Legacy
+<table>
+  <tr>
+    <td align="center" width="25%"><h2>73.57%</h2><sub><b>Exact rate</b><br>within ±0.20 dan, on the 1,101 maps every leading engine answers</sub></td>
+    <td align="center" width="25%"><h2>0.1612</h2><sub><b>Mean absolute error</b><br>in dans, same 1,101 shared maps</sub></td>
+    <td align="center" width="25%"><h2>1,114 / 1,114</h2><sub><b>Coverage</b><br>every map of the 11–17 band answered</sub></td>
+    <td align="center" width="25%"><h2>~300 ms</h2><sub><b>Per analysis</b><br>on a standard map, under ~900 ms on dense marathons</sub></td>
+  </tr>
+</table>
 
-DanOverlay offers two fully selectable engines to match your preference:
+<p align="center"><sub>ISOR <code>3.3.1</code> on <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a>, osu!mania 4K rice, out-of-fold. <a href="#benchmark">Full results below.</a></sub></p>
 
-| Feature / Metric | ISOR Engine (*Recommended*) | Legacy Engine |
-| :---| :---: | :---: |
-| **Primary Methodology** | Convex Triangulation + Dual-Band Ridge + E4 $C^1$ MoE (`G_Hub45`, `G_L1`, `S32`, `RK32`, `Phys96_v2a`) | Sunny Star Rating Rebirth + MinaCalc MSD Skillset Frontier Interpolation |
-| **Target Map Scope** | **4K Rice Beatmaps & Simfiles** (Streams, Chordjacks, Speed bursts, Tech, Marathons) | **4K Rice, 4K LN Courses & 7K Beatmaps** |
-| **Supported Ladders** | **Reform** (1st Dan $\to$ Kappa) & **Celestial** (35 slots) | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
-| **VSRG Benchmark, Tiers 11–17** | **Exact rate 72.8 % (`73.57 %` shared 1,101) · MAE 0.1655 (`0.1612` shared) · coverage 1114/1114** | MAE 0.5478 (Sunny) / heuristic |
-| **Continuous Sub-Tier Derivation** | Quintile scale (`Low`, `Mid-Low`, `Mid`, `Mid-High`, `High`) directly from $DP$ | Zone boundary confidence heuristic |
-| **Biomechanical Modeling** | 7 physical strain streams + rolling Shannon column entropy | 4 Sunny strain components (Jbar, Pbar, Xbar, Abar) |
+<br>
 
-> **Switching Engines:** Press `Ctrl + ,` (or right-click the overlay window) to open Settings, choose your preferred Algorithm under **Estimation Engine**, and click **Save**.
+<img src="docs/assets/ticks.png" height="9" alt="">
 
----
+## What it does
 
-## VSRG Benchmark Results (Leo_Black Benchmark)
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>osu!mania and Etterna</h4>
+      Live tracking for osu! <b>stable and lazer</b> through <a href="https://tosu.app">tosu</a>, and for <b>Etterna</b> through small Lua bridges it installs in Til Death, Rebirth, Simply Love and <code>_fallback</code>.
+    </td>
+    <td width="33%" valign="top">
+      <h4>Two engines</h4>
+      <b>ISOR</b>, the rice engine that leads the benchmark, and <b>Legacy</b> (Sunny SR + MinaCalc) for LN courses and 7K. Switch in the settings.
+    </td>
+    <td width="33%" valign="top">
+      <h4>Every rate</h4>
+      HT, DT, NC, lazer custom rates and Etterna music rates from <b>0.5×</b> to <b>2.0×</b>. Faster never reads lower: the dan is monotonic in the rate.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>12 skins</h4>
+      Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
+    </td>
+    <td width="33%" valign="top">
+      <h4>OBS, tosu and Linux</h4>
+      The same skins and engine without a window: as an <b>OBS Browser source</b>, inside <b>tosu</b>, or in any browser, with a transparent background. On Windows and Linux.
+    </td>
+    <td width="33%" valign="top">
+      <h4>Every ladder</h4>
+      <b>Reform</b> (1st dan to Kappa) and <b>Celestial</b> on both engines; <b>Signicial</b>, <b>Shoegazer</b> and <b>LN Course</b> on Legacy.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>Any chart format</h4>
+      Native <code>.osu</code>, <code>.sm</code> and <code>.ssc</code>, with split timing, BPM changes, stops and delays, parsed in under 15 ms.
+    </td>
+    <td width="33%" valign="top">
+      <h4>Etterna scoring</h4>
+      Live Wife%, the evaluation screen and Etterna's own grades, <code>F</code> to <code>AAAAA</code>.
+    </td>
+    <td width="33%" valign="top">
+      <h4>Small and light</h4>
+      One <b>71 MB</b> file. Bounded caches and capped thread pools keep idle memory at <b>~58–74 MB</b> with <code>--no-window</code>.
+    </td>
+  </tr>
+</table>
 
-> **Evaluation Methodology & Transparency:**  
-> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark). To guarantee full reproducibility and transparency, the complete `3.3.1` (`isor_2911`) predictions for all 1,382 benchmark rows are provided in [isor_2911/isor_2911.csv](isor_2911/isor_2911.csv).
+<br>
 
-### A. High Rice Scale (Tiers 11.0 – 17.0 · 1114 Maps) — *Core Competitive Arena*
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+## Setting it up
+
+The `.exe` runs as it is, with no installer. What you do depends on the game.
+
+<table>
+  <tr>
+    <th width="50%" align="left">osu!mania</th>
+    <th width="50%" align="left">Etterna</th>
+  </tr>
+  <tr>
+    <td valign="top">
+      <b>1 · Open osu!</b><br><sub>Stable or lazer, at song select.</sub><br><br>
+      <b>2 · Run <a href="https://tosu.app">tosu</a></b><br><sub>A small background program that reads osu!'s memory. The overlay needs it.</sub><br><br>
+      <b>3 · Run DanOverlay.exe</b><br><sub>It finds tosu on its own. Select a map and the dan shows up.</sub>
+    </td>
+    <td valign="top">
+      <b>1 · Run DanOverlay.exe</b><br><sub>It detects your Etterna install and the themes you have.</sub><br><br>
+      <b>2 · Let it bridge your theme</b><br><sub>Til Death, Rebirth, Simply Love and <code>_fallback</code>. A <code>.dan_backup</code> is kept.</sub><br><br>
+      <b>3 · Play</b><br><sub>Dan, MSD, Wife% and grade update live, rates included.</sub>
+    </td>
+  </tr>
+</table>
+
+> [!TIP]
+> On a custom Etterna theme the bridge could not patch, follow the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md) or ask on Discord (`agent_ale`).
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>Shortcuts</h4>
+      <kbd>Tab</kbd> pin or unpin the overlay above the game<br>
+      <kbd>F1</kbd> or <kbd>Ctrl</kbd> + <kbd>,</kbd> settings<br>
+      <kbd>F2</kbd> reset the window size
+    </td>
+    <td width="50%" valign="top">
+      <h4>Mods and rates</h4>
+      <b>DT / NC</b> 1.5× on stable, 1.01×–2.0× on lazer<br>
+      <b>HT</b> 0.75× on stable, 0.5×–0.99× on lazer<br>
+      <b>Etterna</b> music rates, 0.5× to 2.0×<br>
+      <sub>Other mods do not change timing, so they do not change the dan.</sub>
+    </td>
+  </tr>
+</table>
+
+<br>
+
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+## On stream: OBS, tosu and Linux
+
+DanOverlay also runs a small local server, so the same skins can be shown where a web page can: an **OBS Browser source**, tosu's overlay system (including its in-game overlay on Windows), or a normal browser tab. The engine is the very same one the window uses.
+
+The first time, the **control panel** opens in your browser at `http://127.0.0.1:24051/__compat/panel.html`. From there:
+
+| | |
+| :--- | :--- |
+| **OBS** | Copy one address into a Browser source (`800 × 450` fits every skin). It follows your active skin, with a transparent background. |
+| **tosu** | **Install in tosu** copies the overlay into tosu's `static` folder; it turns into *Update* when a newer one is bundled. |
+| **Startup** | With the window, without it (about 140 MB less RAM), or the window alone. Optionally at login. |
+| **Linux** | Extract `DanOverlay-<version>-linux-x64.tar.gz` and double-click `DanOverlay`. The panel can add it to your applications menu. |
+
+Everything else, including scaling modes and URL options, is in [docs/compatibility.md](docs/compatibility.md).
+
+<br>
+
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+## Two engines: ISOR and Legacy
+
+| | **ISOR** *(recommended)* | **Legacy** |
+| :--- | :--- | :--- |
+| **Method** | Convex triangulation + dual-band Ridge + E4 $C^1$ MoE (`G_Hub45`, `G_L1`, `S32`, `RK32`, `Phys96_v2a`) | Sunny Star Rating Rebirth + MinaCalc MSD skillset frontier interpolation |
+| **Charts** | **4K rice** beatmaps and simfiles: streams, chordjacks, speed, tech, marathons | **4K rice, 4K LN courses and 7K** |
+| **Ladders** | **Reform** (1st dan → Kappa) and **Celestial** (35 slots) | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
+| **Benchmark, tiers 11–17** | **72.8 % exact** (`73.57 %` on the shared 1,101) · **MAE 0.1655** (`0.1612` shared) · **1114 / 1114** | MAE 0.5478 (Sunny) / heuristic |
+| **Sub-tier** | Quintiles (`Low`, `Mid-Low`, `Mid`, `Mid-High`, `High`) straight from $DP$ | Zone boundary confidence heuristic |
+| **Physiology** | 7 strain streams + rolling Shannon column entropy | 4 Sunny strain components (Jbar, Pbar, Xbar, Abar) |
+
+> [!NOTE]
+> **Switching engines:** press <kbd>Ctrl</kbd> + <kbd>,</kbd> (or right-click the overlay) to open Settings, pick the algorithm under **Estimation Engine** and click **Save**.
+
+<br>
+
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+<a id="benchmark"></a>
+
+## How close it gets
+
+Every public dan estimator, run locally on [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark) with its official reference dataset and scoring. For full reproducibility, ISOR `3.3.1` (`isor_2911`) predictions for all 1,382 benchmark rows are in [isor_2911/isor_2911.csv](isor_2911/isor_2911.csv).
+
+<p align="center">
+  <img src="src/08_isor_engine/assets/benchmark_accuracy_breakdown.png" alt="Benchmark leaderboard: exact rate and mean absolute error on the shared maps" width="880">
+</p>
+
+### Tiers 11 to 17 · 1,114 maps
+
+The core competitive range.
+
+| Algorithm | Valid maps | Coverage | MAE ↓ | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (full scope) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **ISOR (DanOverlay 3.3.1)** | **1114 / 1114** | **100.0%** | **0.1655** | 0.2446 | **72.8%** | **96.4%** | **#1** |
-| **Koishi** *(Partial)* | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.5% | **98.0%** | *(Incomplete Scope)* |
-| **Mixed** | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.7% | 96.0% | #2 |
-| **XDC1** *(Partial)* | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 68.0% | 95.7% | #3 |
-| **Roxy** *(Partial)* | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.8% | 95.0% | *(Incomplete Scope)* |
-| **Azusa** *(Partial)* | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.1% | 93.3% | *(Incomplete Scope)* |
-| **Companella** | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 39.0% | 77.0% | #4 |
-| **Daniel** *(Partial)* | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.4% | 67.5% | *(Incomplete Scope)* |
-| **Sunny (Native)** | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.2% | 57.4% | #5 |
+| Koishi *(partial)* | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.5% | **98.0%** | *(incomplete scope)* |
+| Mixed | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.7% | 96.0% | #2 |
+| XDC1 *(partial)* | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 68.0% | 95.7% | #3 |
+| Roxy *(partial)* | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.8% | 95.0% | *(incomplete scope)* |
+| Azusa *(partial)* | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.1% | 93.3% | *(incomplete scope)* |
+| Companella | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 39.0% | 77.0% | #4 |
+| Daniel *(partial)* | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.4% | 67.5% | *(incomplete scope)* |
+| Sunny (native) | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.2% | 57.4% | #5 |
 
-**ISOR (`3.3.1`) leads the `1,101`-map shared benchmark leaderboard at `73.57%` exact rate (`0.1612 MAE`)** and delivers **100% coverage** (`1,114 / 1,114` in Tiers 11–17; `1,280 / 1,280` Rice overall at `0.1950 MAE`). See [the engine README](src/08_isor_engine/README.md#5bis-verified-state-of-the-current-build-331--isor_2911) for the full audit.
+**ISOR `3.3.1` leads the 1,101-map shared leaderboard at `73.57%` exact (`0.1612` MAE)** and answers every map: `1,114 / 1,114` in tiers 11–17 and `1,280 / 1,280` rice maps overall, at `0.1950` MAE. The full audit is in [the engine README](src/08_isor_engine/README.md#5bis-verified-state-of-the-current-build-331--isor_2911).
 
-<p align="center">
-  <img src="src/08_isor_engine/assets/benchmark_accuracy_breakdown.png" alt="Benchmark Accuracy Breakdown" width="820" />
-</p>
+### Head to head · tiers 11 to 17
 
-### B. Head-to-Head Comparison (Tiers 11.0 – 17.0)
-Direct symmetric comparison on common matched charts (tie threshold: $|\Delta\text{MAE}| \le 0.005$):
+Symmetric comparison on the charts both engines answer (tie when $|\Delta\text{MAE}| \le 0.005$):
 
-| Algorithm | Common Maps | ISOR MAE | Algorithm MAE | Wins | Losses | Ties |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 | 0.1591 | 0.1510 | 526 | 538 | 32 |
-| **XDC1** | 1102 | **0.1601** | 0.1717 | **553** | 505 | 44 |
-| **Mixed** | 1103 | **0.1602** | 0.1699 | **589** | 478 | 36 |
-| **Roxy** | 1096 | **0.1589** | 0.1980 | **647** | 407 | 42 |
+| Against | Common maps | ISOR MAE | Their MAE | ISOR wins | Losses | Ties |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Koishi | 1096 | 0.1591 | **0.1510** | 526 | 538 | 32 |
+| XDC1 | 1102 | **0.1601** | 0.1717 | **553** | 505 | 44 |
+| Mixed | 1103 | **0.1602** | 0.1699 | **589** | 478 | 36 |
+| Roxy | 1096 | **0.1589** | 0.1980 | **647** | 407 | 42 |
 
 <p align="center">
-  <img src="src/08_isor_engine/assets/benchmark_head_to_head.png" alt="Direct Symmetric Head-to-Head Comparison" width="800" />
+  <img src="src/08_isor_engine/assets/benchmark_head_to_head.png" alt="Head to head: share of maps where ISOR or the rival is closer" width="820">
 </p>
 
-**For the complete mathematical specification, the E4 `C¹` MoE + `Phys96` architecture, and the full pattern breakdown, read [src/08_isor_engine/README.md](src/08_isor_engine/README.md).**
+> [!IMPORTANT]
+> These are **held-out predictions**: each map is read by a model trained without it (nested Song-Group out-of-fold). The app's own model has seen nearly all of these maps and reads them closer, so that number is never the one quoted. The E4 $C^1$ MoE + `Phys96` architecture, the pattern breakdown and every figure are in [src/08_isor_engine/README.md](src/08_isor_engine/README.md).
 
----
+<br>
 
-## Architecture
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+## Under the hood
+
+Architecture diagrams, a module-by-module reference and the maths of every ladder. Open what you need.
+
+<details>
+<summary><b>Architecture</b> &nbsp;·&nbsp; data flow, pipeline, directory structure</summary>
 
 ### System Architecture Flowcharts
 
@@ -399,9 +557,10 @@ flowchart LR
     FFT spectrum bars"]
 ```
 
----
+</details>
 
-## Module reference
+<details>
+<summary><b>Module reference</b> &nbsp;·&nbsp; every file in the runtime, engines, overlay and config</summary>
 
 ### Runtime (`src/02_runtime_bridge/`)
 
@@ -791,9 +950,10 @@ for saving.
 | `family_profiles.json` | Per-family classifier parameters (signal weights, correction bounds) |
 | `role_scales.json` | Role aggregation weights for the MinaCalc path |
 
----
+</details>
 
-## Estimation Systems
+<details>
+<summary><b>Estimation systems</b> &nbsp;·&nbsp; Reform, 7K, Shoegazer, Celestial, Signicial, LN Course</summary>
 
 ### 4K Reform Dan System
 
@@ -1086,73 +1246,48 @@ flowchart TD
     CONF --> OUT["Output: LnCourseResult\n(stage_key, label, confidence, dp_ln, ln_family)"]
 ```
 
----
+</details>
 
-## Build
+<br>
 
-### Dependencies
+<img src="docs/assets/ticks.png" height="9" alt="">
 
-- Python ≥ 3.12
-- See `src/04_packaging_and_launch/requirements.txt` for pip packages
-- WebView2 Runtime (Windows) — auto-detected, download from Microsoft if missing
-- `tools/bin/msd.exe` — MinaCalc CLI binary (included in the repository)
-- ffmpeg/ffprobe — for the audio visualizer, stored via Git LFS
-  (`src/01_overlay_ui/ffmpeg/`); the overlay looks for them next to the
-  executable, then falls back to PATH
+## Building from source
 
-### Development
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>You need</h4>
+      Python ≥ 3.12, and the pip packages in <code>src/04_packaging_and_launch/requirements.txt</code><br><br>
+      <b>WebView2 Runtime</b> (Windows), detected on start; get it from Microsoft if it is missing<br><br>
+      <code>tools/bin/msd.exe</code>, the MinaCalc CLI, included in the repository<br><br>
+      <b>ffmpeg / ffprobe</b> for the audio visualizer, stored with Git LFS in <code>src/01_overlay_ui/ffmpeg/</code>; looked for next to the executable, then on PATH
+    </td>
+    <td width="50%" valign="top">
+      <h4>Run it</h4>
 
 ```bash
-# Create virtual environment and install
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-
-# Run in development mode
 .venv\Scripts\python src/01_overlay_ui/main.py
 ```
 
-### Packaging (PyInstaller)
+<h4>Package it</h4>
 
 ```bash
-# Single-file executable
-build.bat
-
-# Debug build (--onedir, faster compile)
-build.bat --dev
+build.bat          # single-file executable
+build.bat --dev    # --onedir, faster to compile
+build_linux.sh     # Linux .tar.gz
 ```
 
-The build script validates that all required files exist (config JSONs, msd.exe,
-ffmpeg, web assets) before compiling.
+<sub>The build checks that every required file exists (config JSONs, msd.exe, ffmpeg, web assets) before compiling.</sub>
+    </td>
+  </tr>
+</table>
 
----
+<br>
 
-## Usage
-
-### For osu!mania
-1. Install [tosu](https://tosu.app) and launch it.
-2. Launch the DanOverlay executable (or run `main.py` in dev mode).
-3. Select a beatmap in osu! — the overlay shows the estimated Dan in real time.
-
-### For Etterna
-1. Launch DanOverlay — it will automatically detect your Etterna installation and active theme (`Til Death`, `Rebirth`, `_fallback`, etc.) and inject the bridge scripts.
-2. Open Etterna and select any song — DanOverlay immediately reads the chart and active rates ($0.5\text{x} \to 2.0\text{x}$) in real time.
-3. *Note:* If you use a non-standard custom theme where the auto-installer could not inject the lines, check [src/02_runtime_bridge/etterna/bridges/README.md](src/02_runtime_bridge/etterna/bridges/README.md) for manual setup or report it on Discord (`agent_ale`).
-
-### Shortcuts
-- Press **Tab** to pin/unpin the overlay above the game window.
-- Press **F1** (or `Ctrl + ,`) to open settings.
-- Press **F2** to reset the window size.
-
-### Mod support
-
-| Mod / Game | Behaviour |
-|:---|:---|
-| **DT / NC** (osu!) | 1.5× speed (stable); custom 1.01×–2.0× (lazer) |
-| **HT** (osu!) | 0.75× speed (stable); custom 0.5×–0.99× (lazer) |
-| **Music Rates** (Etterna) | Continuous scaling from 0.5× to 2.0× |
-| **Other mods** | No timing effect on SR calculation |
-
----
+<img src="docs/assets/ticks.png" height="9" alt="">
 
 ## Acknowledgements
 
@@ -1165,6 +1300,8 @@ ffmpeg, web assets) before compiling.
 - **Etterna MinaCalc MSD** — Multi-skillset difficulty ratings utilized for pattern characterization.
 - **tosu** — Real-time osu! memory and WebSocket data provider.
 
----
+<p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
-*Author: 8DOUL (Discord: agent_ale)*
+<p align="center">
+  <sub>Made by <b>8DOUL</b> · Discord <code>agent_ale</code> · <a href="https://dan-overlay.pages.dev/">dan-overlay.pages.dev</a> · MIT license</sub>
+</p>
