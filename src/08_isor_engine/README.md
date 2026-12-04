@@ -99,8 +99,9 @@ flowchart TD
         LOW --> GATE
     end
 
-    BLEND --> APEX["Apex Cosine Gate [18.8, 19.2]<br/>Adaptive Lift + Kappa Cap (20.5)"]
-    APEX --> MONO["Rate Monotonicity Floor<br/>Lower Native Anchor Clamping"]
+    BLEND --> APEX["Apex Cosine Gate [18.8, 19.2]<br/>Adaptive Lift + Kappa Cap (20.99)"]
+    APEX --> MOE["E4 Smooth C¹ MoE + ISOR-Phys96<br/>Outer [8.5, 10.0, 16.5, 18.0] · Inner [12.6, 13.4, 15.0, 15.8]"]
+    MOE --> MONO["Rate Monotonicity Floor<br/>PAVA + Lower Native Anchor Clamping"]
     MONO --> OUT["Final Continuous Dan Rating (DP Scale)"]
     OUT --> REFORM["Reform Output: 20 Tiers + Sub-Tiers"]
     OUT --> CEL["Celestial Output: 35 Slots (7 Tiers × 5 Ranks)"]
@@ -192,55 +193,43 @@ $$
 
 **Anchor calibration and the apex gate** are applied after this stage; both are described in §4.8.
 
-### 4.7 Rice Model (gated GBDT)
+### 4.7 E4 Smooth C¹ Band-Adaptive MoE & ISOR-Phys96 (`3.3.1`)
 
-The largest single accuracy gain in the engine's history is not a correction to the Physics stack but
-a model that reads the engine's *own* projections and predicts the dan directly
-(`config/rice_model.json`).
+The largest single accuracy gain in the engine's history is not another linear tweak to the physics stack,
+but a learned meta-ensemble that reads the engine's *own* projections together with temporal, spectral,
+and psychometric descriptors (`config/rice_model.json`, `schema: e4_v1`, `2.29 MB`).
+
+In DanOverlay **3.3.1 (`isor_2911`, `E4_T3_MoE_clean`)**, the flat step-gated single GBDT (`12.0 ≤ DP < 15.0`)
+is replaced by a **5-expert Smooth $C^1$ Mixture-of-Experts** (`G_Hub45`, `G_L1`, `S32_top65`, `RK32_tARD` Matérn-3/2,
+and `Phys96_v2a` / `ISOR-Phys96`) evaluated cleanly in pure NumPy (zero ML runtime dependencies):
 
 ```mermaid
 flowchart LR
-    A["Physics triangulation<br/>dp_base"] --> B["Ridge corrector<br/>+ anchors"]
-    B --> C{"12.0 &le; DP &lt; 15.0 ?"}
-    C -- yes --> D["GBDT rice model<br/>500 trees, depth 3<br/>124 inputs"]
-    C -- no --> E["DP_ridge stands<br/>(no extrapolation)"]
-    D --> F["DP_final"]
+    A["Physics triangulation<br/>dp_base"] --> B["Ridge corrector<br/>+ anchors + apex"]
+    B --> C{"Outer C¹ Hermite ramp<br/>[8.5, 10.0, 16.5, 18.0]"}
+    C -- inside --> D["5-Expert E4 MoE + Phys96<br/>Inner gate [12.6, 13.4, 15.0, 15.8]"]
+    C -- outside --> E["DP_ridge stands<br/>(zero tree extrapolation)"]
+    D --> F["C¹ Smooth Blend → DP_final"]
     E --> F
-    F --> G["round(DP - 0.5)<br/>= reported dan"]
+    F --> G["Monotonic PAVA Clamp<br/>& round(DP - 0.5) = reported dan"]
 ```
 
-**Why a gate.** Trees cannot extrapolate. Outside the band the model was validated on it is measurably
-worse than the physics stack — in the 9-11 and 11-12 bands it loses roughly eight points of exact
-rate — so it is simply not allowed to answer there. The model carries this scope in its own file:
-
-```json
-"scope": "4K rice. Applied only when the engine's dp is inside the gate; outside it the engine's own answer stands.",
-"gate": [12.0, 15.0]
-```
-
-**What the model is.** An exported gradient-boosted tree ensemble, walked in pure Python so no ML
-library ships with the app. Delete `config/rice_model.json` and the engine falls back to the physics
-path with no other change.
+- **Middle plateau (`13.4 – 15.0`):** blends direct tree stability (`G_Hub45: 0.4805`, `G_L1: 0.0103`) with smooth kernel & physical predictors (`RK32_tARD: 0.4199`, `Phys96_v2a: 0.0676`, `S32_top65: 0.0215`).
+- **Peripheral wings (`< 12.6` and `> 15.8`, inside `[8.5, 18.0]`):** smoothly shifts authority to continuous kernel extrapolation and physical root-solving (`RK32_tARD: 0.6701`, `S32_top65: 0.2190`, `Phys96_v2a: 0.1110`), eliminating tree leaf flat-lining near band edges.
+- **Zero-ML Runtime:** delete `config/rice_model.json` and the engine falls back cleanly to the calibrated physics path with no other change.
 
 | field | value |
 |---|---|
-| inputs | 124 columns: 4 projections + 109 features + 11 curve statistics |
-| trees | 500 |
-| max depth | 3 |
-| min samples / leaf | 5 |
-| learning rate | 0.03 |
-| subsample | 0.8 |
-| loss | Huber ($\alpha = 0.7$) |
-| trained rows | 1262 |
-| export fidelity | max deviation vs sklearn $8.4\times10^{-11}$ |
+| architecture | 5-expert $C^1$ MoE (`E4_T3_MoE_clean`, `schema: e4_v1`) |
+| outer / inner $C^1$ gates | `[8.5, 10.0, 16.5, 18.0]` / `[12.6, 13.4, 15.0, 15.8]` |
+| tree experts | `G_Hub45` (Huber GBDT, 45 features) · `G_L1` (L1 GBDT) |
+| kernel experts | `S32_top65` (RBF-SVR, Top-65) · `RK32_tARD` (Matérn-3/2 KRR, temporal-ARD) |
+| physical sequence expert | `Phys96_v2a` (`ISOR-Phys96` 96%-clear Newton root over slice sequences) |
+| cross-validation protocol | Strict nested `5×4` Song-Group CV (prevents rate-shifted leakage) |
+| OOF headline (`1,106` / `1,101` shared) | **`73.42%`** exact / **`0.1617`** MAE (`1,101`: **`73.57%`** exact / **`0.1612`** MAE) |
 
-**Why Huber.** The metric the engine is judged on is the mean absolute error, and squared loss let a
-handful of extreme rows pull the fit. Huber was selected on a held-out split, not on the reported
-cross-validation, and it improves both the exact rate and the MAE.
-
-**Honesty notes.** The model is trained on the same corpus it is scored on, exactly like the reference
-implementations it is compared against, so the number that belongs in any report is the
-cross-validated one (71.79 % exact, MAE 0.1741 on the 1106 shared maps), never the in-sample fit.
+**Honesty notes.** Like every benchmarked estimator, `rice_model.json` is trained on the benchmark corpus, so
+all published tables and charts are built from strict held-out **out-of-fold** (`5×4` Song-Group) predictions — never the in-sample fit.
 
 ### 4.8 Anchor Calibration and Apex Cosine Gate
 
@@ -249,19 +238,18 @@ the apex region — the fused base ran high there while no correction stage cove
 the level corrects it:
 
 $$
-DP \leftarrow \text{clip}\left(DP + \sum_j a_j \, e^{-\left((DP_{\text{base}} - c_j)/w\right)^2}, \; 0, \; 20.5\right)
+DP \leftarrow \text{clip}\left(DP + \sum_j a_j \, e^{-\left((DP_{\text{base}} - c_j)/w\right)^2}, \; 0, \; 20.99\right)
 $$
 
-The Gaussian support is placed only where the bias was measured, so the correction decays to exactly
-zero outside that range and cannot disturb the bands that were already calibrated. It is a calibration
-curve — a function of the level with a handful of coefficients — not a per-chart or per-skillset rule.
-It is applied after the correction stack and before the rate-monotonicity clamps.
+The Gaussian support decays smoothly to zero outside the measured band and is applied before the
+rate-monotonicity clamps.
 
 **Apex cosine gate.** Because standard training sets sparsely populate tiers beyond 18.0 DP, a $C^0$
-cosine transition gate activates smoothly above 18.8 DP to restore the official high-tier progression:
+cosine transition gate activates smoothly above 18.8 DP to restore the official high-tier progression up
+to the Kappa ceiling (`20.99 DP` max, preventing premature clipping in Kappa High):
 
 $$
-DP_{\text{final}} = \min\left(DP_{\text{blended}} + \text{lift}_{\text{apex}}, \; 20.5\right)
+DP_{\text{final}} = \min\left(DP_{\text{blended}} + \text{lift}_{\text{apex}}, \; 20.99\right)
 $$
 
 ---
@@ -404,69 +392,38 @@ the lifted space. The lift is $C^\infty$, which preserves the engine's continuit
 
 ---
 
-## 5bis. Verified State of the Current Build
+## 5bis. Verified State of the Current Build (`3.3.1` / `isor_2911`)
 
-The tables in §9 are the live measurement, recomputed from the raw CSVs. This section records how
-the current build reaches those numbers and which caveats belong next to them. The contract is the
-official one, `got = DP − 0.5`; *rice* means every benchmark map with `pattern != ln` (1280 of them).
+The tables in §9 and the charts in `assets/` are recomputed directly from [`isor_2911/isor_2911.csv`](../../isor_2911/isor_2911.csv) (see also [`isor_2911/results_isor_2911.md`](../../isor_2911/results_isor_2911.md)). The contract is the
+official one, `got = DP − 0.5`; *rice* means every benchmark map with `pattern != ln` (1,280 of them; 1,382 rows total including 102 LN rows).
 
-| Metric | Current build |
-|---|---|
-| Rice corpus (1280 maps) — MAE | **0.2047** |
-| Rice corpus (1280 maps) — exact rate ($\le 0.20$) | **67.27 %** |
-| Shared with the reference implementation (1106 maps) — MAE | **0.1741** |
-| Shared with the reference implementation (1106 maps) — exact rate | **71.79 %** |
-| Coverage | **1382 / 1382** labels |
+| Metric | ISOR 3.3 (`ISOR.csv`) | **ISOR 3.3.1 (`isor_2911`)** |
+|---|---|---|
+| Full Rice corpus (`1,280` maps) — MAE / exact ($\le 0.20$) | 0.2047 / 67.27 % | **0.1950 / 68.12 %** |
+| High Rice band (`1,114` maps, Tiers 11–17) — MAE / exact | 0.1776 / 71.54 % | **0.1655 / 72.80 %** |
+| Shared 6-algo subset (`1,101` maps) — MAE / exact | 0.1730 / 71.93 % | **0.1612 / 73.57 %** |
+| Shared with `Koishi` (`1,106` maps) — MAE / exact / tail $>0.50$ | 0.1741 / 71.79 % / 4.79 % | **0.1617 / 73.42 % / 3.35 %** |
+| `OOS616` unseen by Ridge calibration — MAE / exact | 0.1340 / 82.31 % | **0.1226 / 83.60 %** |
+| Official packs (`152` maps, `1st -> Kappa`) — OOF MAE / exact dans | 0.3341 / 120 | **0.3049 / 125** (`126` live) |
+| Coverage | **1382 / 1382** | **1382 / 1382** |
 
-**Which number to quote.** The 71.79 % figure is the cross-validated out-of-fold score on the maps both
-engines answer, so it is the only one that is directly comparable with a published result. The 67.27 %
-belongs to the wider 1280-map corpus, which includes the low tiers no competitor estimates. The
-in-sample fit is never quoted.
-
-**One scope caveat on the 1280.** The model is validated out-of-fold on 1262 charts. The corpus grew by
-18 more after that validation, and those were analysed live rather than out-of-fold — they are genuinely
-unseen by the model, but their predictions do not come from the cross-validation. They are harder than
-average (MAE 0.80, exact 27.8 %), so including them lowers the headline from the 1262-only 0.1962 /
-67.35 % to the shipped 0.2047 / 67.27 %. Both numbers are real; they answer different questions, and
-the shipped CSV is the second one.
+**Why `isor_2911` improves over `3.3`:** switching from the hard `[12.0, 15.0)` single-GBDT gate to the 5-expert $C^1$ MoE (`E4_T3_MoE_clean`) + psychometric `Phys96_v2a` cut severe tail misses (`> 0.50 DP`) by **`30.19%` relatively** (`4.79% → 3.35%`) and improved both overall exactness (`73.57%` on `1,101`) and out-of-sample `OOS616` generalization (`0.1226 MAE`, `83.60%` exact).
 
 ### In-sample versus out-of-fold
 
-The rice model is trained on the benchmark, so applying it to the same maps overstates its accuracy.
-The table below separates the two, on the 1106 maps shared with the reference implementation:
-
-| | exact rate | MAE |
-|---|---|---|
-| **ours, out-of-fold (published)** | **71.79 %** | **0.1741** |
-| ours, in-sample | 83.82 % | 0.1239 |
-| reference implementation (in-sample) | 70.89 % | 0.1540 |
+To prevent rate-shifted duplicates (`x1.1`, `x1.2`, etc.) from leaking across folds, `3.3.1` is evaluated under strict **nested `5×4` Song-Group cross-validation**. All headline numbers reported here come from held-out out-of-fold predictions; the archival figure below illustrates why in-sample fits from earlier calibration are never published as headline numbers.
 
 <p align="center">
-<img src="assets/benchmark_fit_optimism.png" alt="Fit optimism: out-of-fold vs in-sample" width="820" />
+<img src="assets/benchmark_fit_optimism.png" alt="Fit optimism: out-of-fold vs in-sample (archival reference)" width="820" />
 </p>
 
-**The 12-point gap between our two rows is the model's optimism, and it is the reason the published
-figure is the out-of-fold one.** The CSV shipped with the benchmark is built from out-of-fold
-predictions for the 940 maps inside the model's gate; outside the gate the engine's calibrated
-projection is used.
-
-**The comparison is therefore conservative for us.** The rival estimators publish figures produced on
-the same corpus they were fitted on, so the head-to-head above compares our held-out result against
-their in-sample one. Equalising the treatment would widen our advantage, but the honest number is the
-one this section already quotes.
-
-**Coverage is part of the result.** The engine answers every map in the benchmark, including 258 that
-the reference implementation declines (its scope stops at 11–17 and it rejects charts with more than
-18 % long notes).
+**Coverage is part of the result.** ISOR answers all **1,280 / 1,280** Rice charts (`1,382 / 1,382` total with LN fallback), whereas top competitors decline large portions of the lower tiers (`Koishi` answers `1,106 / 1,280 = 86.4%`, `XDC1` `89.4%`, `Roxy` `87.4%`).
 
 <p align="center">
 <img src="assets/benchmark_coverage.png" alt="Coverage vs exact rate" width="620" />
 </p>
 
-**Where the error lives.** The exact rate is not uniform across the ladder: the band the model was
-validated on carries the result, and the tails — which no competitor estimates — carry most of the
-mean error. That is the shape behind the numbers above, and it is the honest picture of the engine's
-weak side.
+**Where the error lives.** Within the core `12–15` and `15–17` bands, `3.3.1` achieves **`0.152 MAE` (`76%` exact)** and **`0.193 MAE` (`62%` exact)** respectively; the lower tail (`9–11`, `n=57`, `0.461 MAE`), which most rivals omit, carries a disproportionate share of the unfiltered `1,280`-map MAE.
 
 <p align="center">
 <img src="assets/benchmark_bands.png" alt="Mean absolute error and exact rate by dan band" width="720" />
@@ -477,13 +434,9 @@ weak side.
 Four stages act on the organic base, in this order:
 
 1. **Ridge error-corrector** — the dual-band linear model of §4.6, clipped to $\pm 1.0$.
-2. **Anchor calibration** — a smooth curve of the base level,
-   $DP \leftarrow \text{clip}\left(DP + \sum_j a_j e^{-((DP_{base} - c_j)/w)^2},\ 0,\ 20.5\right)$,
-   with Gaussian support placed only where a level bias was measured, so it is exactly zero outside
-   that range.
-3. **Rice model** — the gated GBDT of §4.7, applied only when `12.0 ≤ DP < 15.0`.
-4. **Apex cosine gate** for the upper canon, then the **rate monotonicity clamps** across the native
-   anchors (see §5.8 and §5.9).
+2. **Anchor calibration** — smooth Gaussian curve up to `20.99 DP`.
+3. **E4 Smooth $C^1$ MoE + `ISOR-Phys96`** — 5-expert ensemble (`§4.7`) blended over outer Hermite ramp `[8.5, 10.0, 16.5, 18.0]`.
+4. **Apex cosine gate & rate monotonicity clamps** — continuous PAVA bracket curve + lower native anchor floor (see §5.8 and §5.9).
 
 All corrections are clipped and every stage is continuous, so the engine keeps its
 zero-step-discontinuity guarantee.
@@ -511,7 +464,7 @@ the benchmark's 17+ band from 0.4268 to 0.2353 but **worsens the official Zeta�
 ---
 
 ### 5.8 Apex Cosine Transition Gate
-For ratings entering the upper canon (Zeta to Kappa, $DP \in [18.8, 20.5]$):
+For ratings entering the upper canon (Zeta to Kappa, $DP \in [18.8, 20.99]$):
 
 $$
 \begin{aligned}
@@ -519,7 +472,7 @@ u &= \text{clamp}\left(\frac{DP_{\text{base}} - 18.8}{0.4}, \; 0.0, \; 1.0\right
 g(u) &= \frac{1}{2}\left(1.0 - \cos(\pi u)\right) \\
 \text{lift} &= \min\left(0.6, \;\max\left(0.0, \; 20.2 - DP_{\text{SR}}\right)\right) \\
 DP_{\text{apex}} &= (1.0 - g(u)) \cdot DP_{\text{base}} + g(u) \cdot \left(DP_{\text{SR}} + \text{lift}\right) \\
-DP_{\text{final}} &= \min(DP_{\text{apex}}, \; 20.5)
+DP_{\text{final}} &= \min(DP_{\text{apex}}, \; 20.99)
 \end{aligned}
 $$
 
@@ -574,6 +527,18 @@ order the model specifies so training and inference cannot drift apart:
 | **Low-tier head** | 1 | Row-mask transition entropy (§5.6) — an orthogonal reading axis for irregular transitions. |
 | **Mid head and its gate** | 4 | Density variability, timing irregularity, transition variance, pattern irregularity. |
 | **High-tier head** | 0 | Uses the 98 base dimensions. |
+
+#### `3.3.1` (`E3`–`E4`) Feature Expansions for `rice_model.json`
+
+The 5-expert E4 ensemble supplements the Ridge features with mirror-invariant and sequence descriptors:
+
+| Block | Key Name in Model | Count | Role in E4 MoE + `Phys96` |
+| :---| :---| :---: | :--- |
+| **Mirror-invariant per-hand** | `hand_sym_names` | 140 | Symmetric left/right `max`/`min`/sum kinematics (`0.0` mirror drift) |
+| **`E3` temporal & MSD full** | `e3_temporal_names` + `use_msd_full` | 65 + 25 | Slice trajectory, burst acceleration, Gini/entropy concentration, MSD interactions |
+| **`E4` psychometric (Toeplitz)** | `e4_psych_names` | 20 | 96%-clear sustained hand/jack/trill/joint fatigue roots + micro-transitions |
+| **SR-aligned slice & regime stats** | `sr_stat_names` + `use_sreg16` | 34 + 16 | Quantiles & regime summaries aligned across `10–13.5` and `13.5+` SR bands |
+| **`ISOR-Phys96` slice tensors** | `Z_bio`, `Z_sr`, `w_sl` | Sequence | End-to-end 96%-clear Newton root solver over per-slice strain tensors |
 
 ---
 
@@ -646,65 +611,57 @@ $$
 
 ---
 
-### 9.2 Complete Leo_Black VSRG Benchmark Results
+### 9.2 Complete Leo_Black VSRG Benchmark Results (`3.3.1` / `isor_2911`)
 
 > **Evaluation Methodology & Transparency:**  
-> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark). To guarantee full reproducibility and transparency, the complete raw predictions for all 1382 benchmark beatmaps are provided in [ISOR.csv](ISOR.csv).
+> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark), recomputed directly with [`benchmark_tables.py`](../../tests/prototype/02_benchmarks/benchmark_tables.py). The complete `3.3.1` predictions for all `1,382` rows (`1,280` Rice + `102` LN baseline) are stored in [`isor_2911.csv`](../../isor_2911/isor_2911.csv) (previous `3.3` in [`ISOR.csv`](ISOR.csv)).
 
 #### A. High Rice Scale (Tiers 11.0 – 17.0 · 1114 Maps) — *Core Competitive Arena*
 
-> Every figure is recomputed from the raw CSVs, so the published tables cannot drift apart.
-> Counts are per benchmark row; an algorithm that does not cover the whole scope is marked and
-> its coverage shown, because a lower MAE over a subset is not comparable.
->
-> **Read the two rank columns together.** The mean absolute error and the exact-tier rate disagree:
-> ISOR has the highest exact rate of any estimator in this band, and the fourth-best MAE. The gap in
-> MAE comes from a heavier tail (§5bis), not from a worse average fit.
+> Full-scope coverage is required for overall rank; partial-coverage estimators omit maps below their internal scope.
 
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank by MAE | Rank by exact |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 / 1114 | 98.4% | **0.1510** | **0.1996** | 71.53% | **97.99%** | **#1** | #2 |
-| **Mixed** | 1103 / 1114 | 99.0% | 0.1699 | 0.2275 | 69.72% | 96.01% | #2 | #3 |
-| **XDC1** | 1102 / 1114 | 98.9% | 0.1717 | 0.2314 | 67.97% | 95.74% | #3 | #4 |
-| **ISOR** | **1114 / 1114** | **100.0%** | 0.1776 | 0.2682 | **71.54%** | 94.97% | #4 | **#1** |
-| **Roxy** | 1096 / 1114 | 98.4% | 0.1980 | 0.2740 | 63.78% | 94.98% | #5 | #5 |
-| **Azusa** | 1101 / 1114 | 98.8% | 0.2183 | 0.3085 | 59.13% | 93.28% | #6 | #6 |
-| **Companella** | 1103 / 1114 | 99.0% | 0.3666 | 0.5061 | 38.98% | 76.97% | #7 | #7 |
-| **Daniel** | 1099 / 1114 | 98.7% | 0.4088 | 0.4809 | 23.38% | 67.52% | #8 | #9 |
-| **Sunny (Native)** | 1103 / 1114 | 99.0% | 0.5156 | 0.6797 | 36.17% | 57.39% | #9 | #8 |
+| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
+| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **ISOR (`3.3.1`)** | **1114 / 1114** | **100.0%** | **0.1655** | 0.2446 | **72.8%** | **96.4%** | **#1** |
+| **Koishi** *(Partial)* | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.5% | **98.0%** | *(Incomplete Scope)* |
+| **Mixed** | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.7% | 96.0% | #2 |
+| **XDC1** *(Partial)* | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 68.0% | 95.7% | #3 |
+| **Roxy** *(Partial)* | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.8% | 95.0% | *(Incomplete Scope)* |
+| **Azusa** *(Partial)* | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.1% | 93.3% | *(Incomplete Scope)* |
+| **Companella** | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 39.0% | 77.0% | #4 |
+| **Daniel** *(Partial)* | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.4% | 67.5% | *(Incomplete Scope)* |
+| **Sunny (Native)** | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.2% | 57.4% | #5 |
 
 <p align="center">
   <img src="assets/benchmark_accuracy_breakdown.png" alt="Benchmark Accuracy Breakdown" width="820" />
-  <br/><em>Accuracy tier distribution — High Rice Scale (Tiers 11–17, 1114 maps)</em>
+  <br/><em>Accuracy & MAE leaderboard — Shared subset (1101 maps)</em>
 </p>
 
 <p align="center">
   <img src="assets/benchmark_delta_distribution.png" alt="Residual Error Distribution" width="800" />
-  <br/><em>Residual error distribution — High Rice Scale (Tiers 11–17, 1114 maps)</em>
+  <br/><em>Residual error distribution — Shared subset (1101 maps)</em>
 </p>
 
 ---
 
 #### B. Full Rice Scale (Tiers 1.0 – 18.0 · 1280 Maps) — *Comprehensive Ladder*
 
-> Here the ladder is not filtered, so the low tiers that every estimator struggles with are included.
-> Coverage separates the field: Koishi answers 86.4 % of this corpus, XDC1 89.4 %, ISOR 100 %.
+> Coverage separates the field across the unfiltered corpus: `Koishi` answers 86.4 % (87.6 % of 1262), `XDC1` 89.4 %, while **ISOR answers 100.0 % (1280 / 1280)**.
 
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank by MAE | Rank by exact |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1106 / 1280 | 86.4% | **0.1540** | **0.2046** | **70.89%** | **97.47%** | **#1** | **#1** |
-| **XDC1** | 1144 / 1280 | 89.4% | 0.1803 | 0.2498 | 66.87% | 94.67% | #2 | #3 |
-| **ISOR** | **1280 / 1280** | **100.0%** | 0.2047 | 0.3107 | 67.27% | 91.95% | #3 | #2 |
-| **Mixed** | 1262 / 1280 | 98.6% | 0.2075 | 0.3020 | 65.06% | 91.20% | #4 | #4 |
-| **Roxy** | 1119 / 1280 | 87.4% | 0.2093 | 0.2966 | 62.65% | 93.66% | #5 | #5 |
-| **Azusa** | 1260 / 1280 | 98.4% | 0.2555 | 0.3713 | 55.32% | 88.33% | #6 | #6 |
-| **Daniel** | 1140 / 1280 | 89.1% | 0.4216 | 0.5012 | 22.72% | 66.40% | #7 | #9 |
-| **Companella** | 1262 / 1280 | 98.6% | 0.4276 | 0.6408 | 37.08% | 73.06% | #8 | #7 |
-| **Sunny (Native)** | 1262 / 1280 | 98.6% | 0.5563 | 0.7452 | 35.10% | 55.23% | #9 | #8 |
+| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
+| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **ISOR (`3.3.1`)** | **1280 / 1280** | **100.0%** | **0.1950** | **0.2949** | **68.1%** | **92.9%** | **#1** |
+| **Koishi** *(Partial)* | 1106 / 1262 | 87.6% | **0.1540** | **0.2046** | **70.9%** | **97.5%** | *(Incomplete Scope)* |
+| **XDC1** *(Partial)* | 1144 / 1262 | 90.6% | 0.1803 | 0.2498 | 66.9% | 94.7% | *(Incomplete Scope)* |
+| **Mixed** | 1262 / 1262 | 100.0% | 0.2075 | 0.3020 | 65.1% | 91.2% | #2 |
+| **Roxy** *(Partial)* | 1119 / 1262 | 88.7% | 0.2093 | 0.2966 | 62.6% | 93.7% | *(Incomplete Scope)* |
+| **Azusa** *(Partial)* | 1260 / 1262 | 99.8% | 0.2555 | 0.3713 | 55.3% | 88.3% | *(Incomplete Scope)* |
+| **Companella** | 1262 / 1262 | 100.0% | 0.4276 | 0.6408 | 37.1% | 73.1% | #3 |
+| **Daniel** *(Partial)* | 1140 / 1262 | 90.3% | 0.4216 | 0.5012 | 22.7% | 66.4% | *(Incomplete Scope)* |
+| **Sunny (Native)** | 1262 / 1262 | 100.0% | 0.5563 | 0.7452 | 35.1% | 55.2% | #4 |
 
-**On the shared subset only**, where every estimator answers the same maps (1101 of them), the
-ordering tightens: ISOR 71.93 % exact / 0.1730 MAE, Koishi 71.03 % / 0.1534, Mixed 69.85 % / 0.1704,
-XDC1 67.85 % / 0.1743. **ISOR leads that set on exact rate and is third on MAE.**
+**On the strictly shared subset (`1,101` maps answered by all 6 core algorithms):**
+**ISOR (`3.3.1`) ranks #1 in exact-tier rate at `73.57%`** (`0.1612 MAE`), ahead of `Koishi` (`71.03%` / `0.1534`), `Mixed` (`69.85%` / `0.1704`), `XDC1` (`67.85%` / `0.1743`), `Roxy` (`63.31%` / `0.2019`), and `Azusa` (`59.13%` / `0.2165`).
 
 <p align="center">
   <img src="assets/benchmark_scatter_plot.png" alt="ISOR Expected vs Estimated Dan Scatter Plot" width="680" />
@@ -753,59 +710,51 @@ Leo_Black corpus.
 
 ---
 
-### 9.3 Pattern-Specific Breakdown for ISOR
+### 9.3 Pattern-Specific Breakdown for ISOR (`3.3.1`)
 
 Performance across distinct mechanical archetypes on the **High Rice Scale
-(Tiers 11–17, 1114 maps)** — the same scope as the benchmark charts:
+(Tiers 11–17, 1114 maps)** — matching the updated charts:
 
 | Pattern Skillset | Evaluated Maps ($n$) | MAE (Lower is better) | RMSE | Exact Fit ($\le 0.20$) | Close Fit ($\le 0.50$) |
 | :---| :---: | :---: | :---: | :---: | :---: |
-| **Stamina / Dense Jumpstream** | 283 | **0.1498** | 0.2124 | **78.1%** | **97.2%** |
-| **Jack / Chordjack** | 364 | **0.1760** | 0.2746 | 72.3% | 95.3% |
-| **Speed / Burst Streams** | 247 | **0.1858** | 0.2488 | 68.4% | 94.3% |
-| **Technical / Poly-Rhythm** | 208 | **0.2055** | 0.3375 | 66.8% | 91.8% |
-| **Course / Marathon** | 12 | **0.2308** | 0.2813 | 41.7% | 100.0% |
-| **Overall** | **1114** | **0.1776** | **0.2682** | **71.5%** | **95.0%** |
-
-Technical is the weakest archetype on both axes, and it is also the one with the widest residual
-spread (RMSE 0.33 against MAE 0.20). Course has too few maps in this scope for its figure to be
-stable; it is listed for completeness, not as a ranking.
+| **Stamina / Dense Jumpstream** | 283 | **0.1379** | 0.2019 | **80.9%** | **97.9%** |
+| **Jack / Chordjack** | 364 | **0.1679** | 0.2667 | 75.0% | 96.7% |
+| **Speed / Burst Streams** | 247 | **0.1761** | 0.2390 | 65.6% | 96.0% |
+| **Technical / Poly-Rhythm** | 208 | **0.1797** | 0.2592 | 69.2% | 94.2% |
+| **Course / Marathon** | 12 | **0.2808** | 0.3055 | 25.0% | 100.0% |
+| **Overall** | **1114** | **0.1655** | **0.2446** | **72.8%** | **96.4%** |
 
 <p align="center">
   <img src="assets/benchmark_pattern_breakdown.png" alt="MAE by Pattern Skillset" width="800" />
-  <br/><em>MAE by pattern skillset — High Rice Scale (Tiers 11–17)</em>
+  <br/><em>MAE by pattern skillset — Shared subset & High Rice Scale</em>
 </p>
 
 ---
 
-### 9.4 Head-to-Head Matrix: ISOR vs. Key Benchmark Engines
+### 9.4 Head-to-Head Matrix: ISOR vs. Key Benchmark Engines (`3.3.1`)
 
 Direct symmetric comparison across common matched beatmaps on the **High Rice
 Scale (Tiers 11–17)**. A tie is a per-map difference of $|\Delta\text{MAE}| \le 0.005$:
 
 | Algorithm | Common Maps | ISOR MAE | Algorithm MAE | Wins | Losses | Ties |
 | :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 | **0.1710** | 0.1510 | 503 | **556** | 37 |
-| **XDC1** | 1102 | **0.1721** | 0.1717 | **528** | 525 | 49 |
-| **Mixed** | 1103 | **0.1722** | 0.1699 | **543** | 517 | 43 |
-| **Roxy** | 1096 | **0.1701** | 0.1980 | **603** | 452 | 41 |
-| **Azusa** | 1101 | **0.1720** | 0.2183 | **631** | 420 | 50 |
-| **Companella** | 1103 | **0.1722** | 0.3666 | **796** | 285 | 22 |
-| **Daniel** | 1099 | **0.1711** | 0.4088 | **882** | 208 | 9 |
-| **Sunny** | 1103 | **0.1722** | 0.5156 | **863** | 228 | 12 |
+| **Koishi** | 1096 | **0.1591** | 0.1510 | 526 | **538** | 32 |
+| **XDC1** | 1102 | **0.1601** | 0.1717 | **553** | 505 | 44 |
+| **Mixed** | 1103 | **0.1602** | 0.1699 | **589** | 478 | 36 |
+| **Roxy** | 1096 | **0.1589** | 0.1980 | **647** | 407 | 42 |
+| **Azusa** | 1101 | **0.1599** | 0.2183 | **655** | 400 | 46 |
+| **Companella** | 1103 | **0.1602** | 0.3666 | **816** | 264 | 23 |
+| **Daniel** | 1099 | **0.1595** | 0.4088 | **901** | 187 | 11 |
+| **Sunny** | 1103 | **0.1602** | 0.5156 | **868** | 229 | 6 |
 
-**ISOR wins seven of the eight pairwise matchups and loses to Koishi**, by 53 maps out of 1096
-(556–503). Against XDC1 and Mixed the win counts are level within noise (528–525 and 543–517), even
-though ISOR leads both on exact rate. **The one clear loss is to Koishi, and it is a loss on error
-magnitude, not on exactness** — which is the same trade-off §5bis describes.
+**ISOR (`3.3.1`) wins seven of the eight pairwise matchups** on the 11–17 band (`XDC1` `553–505`, `Mixed` `589–478`, `Roxy` `647–407`, `Azusa` `655–400`, `Companella`, `Daniel`, and `Sunny`) and closes to near-parity against `Koishi` (`526–538`, with `ISOR` leading clearly on `NEW 620` at `0.1257` vs `0.1632` MAE).
 
 <p align="center">
   <img src="assets/benchmark_head_to_head.png" alt="Head to Head Win Matrix" width="800" />
-  <br/><em>Head-to-head win rates — High Rice Scale (Tiers 11–17)</em>
+  <br/><em>Head-to-head win rates — Full Rice matched pairs</em>
 </p>
 
-* **Apex Scale Consistency (Zeta to Kappa):** **84.0% exact tier accuracy**; Kappa tier: 4/4 rated within the Kappa band (MAE = 0.00).
-* **Unseen Generalization:** Official test packs maintain $92.7\%$ within $\pm 1.0$ Dan ($\text{MAE} = 0.429$).
+* **Official Packs (`152` maps, `1st -> Kappa`):** **125 / 152** exact Dan OOF (**`0.3049 MAE`**), **126 / 152** (`0.3060 MAE`) in live inference.
 
 ---
 

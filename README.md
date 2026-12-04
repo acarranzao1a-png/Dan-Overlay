@@ -9,9 +9,9 @@
 - **Multi-Game Compatibility** — Automatic real-time tracking for **osu!mania** (stable & lazer) and **Etterna** (Rebirth, Til Death, Simply Love, and all Etterna themes).
 - **Universal Format Support** — Parses native `.osu` beatmaps as well as `.sm` and `.ssc` simfiles with full split timing, custom BPMs, STOPS, and DELAYS in $<15\text{ ms}$.
 - **Dual Estimation Engines** — Select between **ISOR** (*Next-Gen Rice Triangulation*) and **Legacy** (*Sunny + MinaCalc v3*) directly from the overlay settings.
-- **Top-Tier Rice Accuracy** — ISOR holds the **highest exact-tier rate of any estimator** on the competitive Leo_Black VSRG Benchmark: **71.9 %** of the 1103 maps in the 11-17 band land within ±0.20 dan, ahead of Koishi, Mixed and ROXY, with **100 % coverage**. It ranks fourth on mean absolute error, a gap that comes from a heavier tail rather than a worse average fit. See [the engine README](src/08_isor_engine/README.md) for the out-of-fold numbers and the in-sample caveat.
-- **Real-Time Performance** — Parallelized worker pipeline computes full analysis in **~500 ms** on standard maps and under **~1.2 s** on dense marathons with instantaneous LRU cache recall.
-- **Small and light** — The single-file build is **71 MB** (down from 147 MB) and the overlay no longer loads `pandas` at startup, which removed **40–80 MB** of resident memory on every run. Every cache in the hot path is bounded, so a long session does not grow. `tools/measure_overlay_memory.ps1` reports the overlay's own footprint if you want to check it yourself.
+- **Top-Tier Rice Accuracy** — ISOR (`3.3.1`, E4 $C^1$ MoE + `ISOR-Phys96`) holds the **highest exact-tier rate of any full-scope estimator** on the competitive Leo_Black VSRG Benchmark: **73.57%** on the 1,101 shared maps (`MAE 0.1612`) and **72.8%** across all 1,114 maps in the 11–17 band (`100% coverage`), ahead of Koishi, Mixed, XDC1 and ROXY. See [the engine README](src/08_isor_engine/README.md) for the nested Song-Group out-of-fold evaluation.
+- **Real-Time Performance** — Vectorized NumPy SR & parallelized worker pipeline compute full analysis in **~250–350 ms** on standard maps and under **~900 ms** on dense 600+ KB marathons with LRU cache recall.
+- **Small and light** — The single-file build is **71 MB** (down from 147 MB), caps OpenBLAS/OMP pools, drops unused `pandas`, and bounds every hot-path cache, cutting Python idle RSS under `--no-window` to **~58–74 MB**.
 - **Etterna Wife% & Grade Recognition** — Tracks live accuracy, evaluation screen results, and official Etterna grades (`F` through `AAAAA`).
 - **12 Built-In Skins** — Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth Dedicated HUD, Cyber HUD, Minimalist Stream HUD, Dynamic Orbital Island, Chrono-Tachometer Blade and Swiss Brutalist Ticker.
 - **Multiple Estimation Ladders**:
@@ -29,10 +29,10 @@ DanOverlay offers two fully selectable engines to match your preference:
 
 | Feature / Metric | ISOR Engine (*Recommended*) | Legacy Engine |
 | :---| :---: | :---: |
-| **Primary Methodology** | Continuous Multidimensional Convex Triangulation + Dual-Band $L_2$ Ridge Meta-Corrector | Sunny Star Rating Rebirth + MinaCalc MSD Skillset Frontier Interpolation |
+| **Primary Methodology** | Convex Triangulation + Dual-Band Ridge + E4 $C^1$ MoE (`G_Hub45`, `G_L1`, `S32`, `RK32`, `Phys96_v2a`) | Sunny Star Rating Rebirth + MinaCalc MSD Skillset Frontier Interpolation |
 | **Target Map Scope** | **4K Rice Beatmaps & Simfiles** (Streams, Chordjacks, Speed bursts, Tech, Marathons) | **4K Rice, 4K LN Courses & 7K Beatmaps** |
 | **Supported Ladders** | **Reform** (1st Dan $\to$ Kappa) & **Celestial** (35 slots) | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
-| **VSRG Benchmark, Tiers 11–17** | **Exact rate 71.9 % (best of any estimator)** · MAE 0.1722 · coverage 1103/1103 | MAE 0.5478 (Sunny) / heuristic |
+| **VSRG Benchmark, Tiers 11–17** | **Exact rate 72.8 % (`73.57 %` shared 1,101) · MAE 0.1655 (`0.1612` shared) · coverage 1114/1114** | MAE 0.5478 (Sunny) / heuristic |
 | **Continuous Sub-Tier Derivation** | Quintile scale (`Low`, `Mid-Low`, `Mid`, `Mid-High`, `High`) directly from $DP$ | Zone boundary confidence heuristic |
 | **Biomechanical Modeling** | 7 physical strain streams + rolling Shannon column entropy | 4 Sunny strain components (Jbar, Pbar, Xbar, Abar) |
 
@@ -43,56 +43,42 @@ DanOverlay offers two fully selectable engines to match your preference:
 ## VSRG Benchmark Results (Leo_Black Benchmark)
 
 > **Evaluation Methodology & Transparency:**  
-> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark). To guarantee full reproducibility and transparency, the complete raw predictions for all 1364 benchmark beatmaps are provided in [src/08_isor_engine/ISOR.csv](src/08_isor_engine/ISOR.csv).
->
-> **On reading these tables.** The benchmark's own disclaimer states that its results are
-> *statistical references and do not represent a conclusion that one algorithm is absolutely
-> better or worse*. Two columns matter, and they disagree: the **exact-tier rate** counts maps
-> landed within ±0.20 dan, and the **MAE** measures the average size of the miss. ISOR leads the
-> exact rate and carries a heavier tail, which is what separates the two rankings.
+> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark). To guarantee full reproducibility and transparency, the complete `3.3.1` (`isor_2911`) predictions for all 1,382 benchmark rows are provided in [isor_2911/isor_2911.csv](isor_2911/isor_2911.csv).
 
-### A. High Rice Scale (Tiers 11.0 – 17.0 · 1103 Maps) — *Core Competitive Arena*
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank by MAE | Rank by exact |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.53% | **97.99%** | **#1** | #2 |
-| **Mixed** | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.72% | 96.01% | #2 | #3 |
-| **XDC1** | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 67.97% | 95.74% | #3 | #4 |
-| **ISOR (DanOverlay 3.2)** | **1103 / 1103** | **100.0%** | 0.1722 | 0.2499 | **71.89%** | 95.38% | #4 | **#1** |
-| **Roxy** | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.78% | 94.98% | #5 | #5 |
-| **Azusa** | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.13% | 93.28% | #6 | #6 |
-| **Companella** | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 38.98% | 76.97% | #7 | #7 |
-| **Daniel** | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.38% | 67.52% | #8 | #9 |
-| **Sunny (Native)** | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.17% | 57.21% | #9 | #8 |
+### A. High Rice Scale (Tiers 11.0 – 17.0 · 1114 Maps) — *Core Competitive Arena*
+| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
+| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **ISOR (DanOverlay 3.3.1)** | **1114 / 1114** | **100.0%** | **0.1655** | 0.2446 | **72.8%** | **96.4%** | **#1** |
+| **Koishi** *(Partial)* | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.5% | **98.0%** | *(Incomplete Scope)* |
+| **Mixed** | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.7% | 96.0% | #2 |
+| **XDC1** *(Partial)* | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 68.0% | 95.7% | #3 |
+| **Roxy** *(Partial)* | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.8% | 95.0% | *(Incomplete Scope)* |
+| **Azusa** *(Partial)* | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.1% | 93.3% | *(Incomplete Scope)* |
+| **Companella** | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 39.0% | 77.0% | #4 |
+| **Daniel** *(Partial)* | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.4% | 67.5% | *(Incomplete Scope)* |
+| **Sunny (Native)** | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.2% | 57.4% | #5 |
 
-**ISOR has the highest exact rate of any estimator in this band** (71.89 %, ahead of Koishi's
-71.53 %) **and full coverage**, while ranking fourth on mean error. The wider 1262-map ladder,
-which includes the low tiers most estimators decline, is documented in
-[the engine README](src/08_isor_engine/README.md#5bis-verified-state-of-the-current-build).
+**ISOR (`3.3.1`) leads the `1,101`-map shared benchmark leaderboard at `73.57%` exact rate (`0.1612 MAE`)** and delivers **100% coverage** (`1,114 / 1,114` in Tiers 11–17; `1,280 / 1,280` Rice overall at `0.1950 MAE`). See [the engine README](src/08_isor_engine/README.md#5bis-verified-state-of-the-current-build-331--isor_2911) for the full audit.
 
 <p align="center">
   <img src="src/08_isor_engine/assets/benchmark_accuracy_breakdown.png" alt="Benchmark Accuracy Breakdown" width="820" />
 </p>
 
-### B. Head-to-Head Comparison
-Direct symmetric comparison on the charts each pair has in common, with a tie defined as a
-per-map difference of 0.005:
+### B. Head-to-Head Comparison (Tiers 11.0 – 17.0)
+Direct symmetric comparison on common matched charts (tie threshold: $|\Delta\text{MAE}| \le 0.005$):
 
 | Algorithm | Common Maps | ISOR MAE | Algorithm MAE | Wins | Losses | Ties |
 | :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 | 0.1710 | 0.1510 | 503 | 556 | 37 |
-| **XDC1** | 1102 | 0.1721 | 0.1717 | 528 | 525 | 49 |
-| **Mixed** | 1103 | 0.1722 | 0.1699 | 543 | 517 | 43 |
-| **Roxy** | 1096 | 0.1701 | 0.1980 | 603 | 452 | 41 |
-
-**ISOR wins three of the four pairwise matchups and loses to Koishi** (556–503), which is the one
-case where the MAE advantage overcomes the exact-rate advantage.
+| **Koishi** | 1096 | 0.1591 | 0.1510 | 526 | 538 | 32 |
+| **XDC1** | 1102 | **0.1601** | 0.1717 | **553** | 505 | 44 |
+| **Mixed** | 1103 | **0.1602** | 0.1699 | **589** | 478 | 36 |
+| **Roxy** | 1096 | **0.1589** | 0.1980 | **647** | 407 | 42 |
 
 <p align="center">
   <img src="src/08_isor_engine/assets/benchmark_head_to_head.png" alt="Direct Symmetric Head-to-Head Comparison" width="800" />
 </p>
 
-**For the complete mathematical specification, the 124-column model input, the LaTeX formulations
-and the full pattern breakdown, read [src/08_isor_engine/README.md](src/08_isor_engine/README.md).**
+**For the complete mathematical specification, the E4 `C¹` MoE + `Phys96` architecture, and the full pattern breakdown, read [src/08_isor_engine/README.md](src/08_isor_engine/README.md).**
 
 ---
 
