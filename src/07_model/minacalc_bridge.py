@@ -16,10 +16,13 @@ Note: goal and mode are accepted for API compatibility but are not forwarded
 to msd.exe, which computes pure MSD regardless of goal/mode.
 """
 
+from collections import OrderedDict
+import concurrent.futures
 import json
 import os
 import subprocess
 import sys
+import threading
 
 # ── Locate the binary ─────────────────────────────────────────────────────────
 
@@ -55,7 +58,12 @@ _CLI_PATH: str | None = _find_cli()
 
 # ── In-process cache ──────────────────────────────────────────────────────────
 
-_cache: dict[tuple, dict] = {}  # (abspath, mtime_ns, rate) -> result
+_CACHE_LOCK = threading.Lock()
+_CACHE_MAX = 64
+_PARSED_ROWS_CACHE_MAX = 8
+_cache: OrderedDict[tuple, dict] = OrderedDict()  # (abspath, mtime_ns, rate) -> result
+_parsed_rows_cache: OrderedDict[tuple, tuple] = OrderedDict()
+_MSD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="MSD-Worker")
 
 
 def _cache_key(osu_path: str, rate: float) -> tuple:
@@ -63,7 +71,7 @@ def _cache_key(osu_path: str, rate: float) -> tuple:
         mtime = os.stat(osu_path).st_mtime_ns
     except OSError:
         mtime = 0
-    return (os.path.abspath(osu_path), mtime, rate)
+    return (os.path.abspath(osu_path), mtime, round(float(rate), 4))
 
 
 # ── .osu → Etterna rows conversion ───────────────────────────────────────────
@@ -78,6 +86,13 @@ def _parse_osu_rows(
     Long note releases are encoded in the end-time field and do not appear
     as separate hit objects in osu! format, so no special filtering is needed.
     """
+    pkey = _cache_key(osu_path, rate)
+    with _CACHE_LOCK:
+        hit = _parsed_rows_cache.get(pkey)
+        if hit is not None:
+            _parsed_rows_cache.move_to_end(pkey)
+            return hit
+
     keycount = 0
     in_difficulty_section = False
     in_hitobjects_section = False
@@ -124,11 +139,17 @@ def _parse_osu_rows(
         column = min(int(x // column_width), keycount - 1)
         rows[time_s] = rows.get(time_s, 0) | (1 << column)
 
-    etterna_rows = [{"notes": rows[t], "time": t} for t in sorted(rows)]
-    times = list(sorted(rows))
+    times = sorted(rows)
+    etterna_rows = [{"notes": rows[t], "time": t} for t in times]
     duration_s = (times[-1] - times[0]) if len(times) >= 2 else 0.0
 
-    return etterna_rows, len(raw_hits), duration_s
+    result = (etterna_rows, len(raw_hits), duration_s)
+    with _CACHE_LOCK:
+        _parsed_rows_cache[pkey] = result
+        _parsed_rows_cache.move_to_end(pkey)
+        while len(_parsed_rows_cache) > _PARSED_ROWS_CACHE_MAX:
+            _parsed_rows_cache.popitem(last=False)
+    return result
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
@@ -190,8 +211,17 @@ def calc(osu_path: str, rate: float = 1.0, goal: float = 0.96,
                 break
         t = (_r - lo) / max(hi - lo, 1e-9)
 
-    res_lo = _calc_native(osu_path, lo)
-    res_hi = _calc_native(osu_path, hi)
+    key = _cache_key(osu_path, rate)
+    with _CACHE_LOCK:
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+            return hit
+
+    f_lo = _MSD_POOL.submit(_calc_native, osu_path, lo)
+    f_hi = _MSD_POOL.submit(_calc_native, osu_path, hi)
+    res_lo = f_lo.result()
+    res_hi = f_hi.result()
     if res_lo is None or res_hi is None:
         return None
 
@@ -204,16 +234,22 @@ def calc(osu_path: str, rate: float = 1.0, goal: float = 0.96,
         interpolated = float(v_lo) + t * (v_hi - float(v_lo))
         out[k] = round(max(0.0, interpolated), 4)
 
-    key = _cache_key(osu_path, rate)
-    _cache[key] = out
+    with _CACHE_LOCK:
+        _cache[key] = out
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_MAX:
+            _cache.popitem(last=False)
     return out
 
 
 def _calc_native(osu_path: str, rate: float) -> dict | None:
     """Compute MSD at a native rate only (0.75 / 1.0 / 1.5)."""
     key = _cache_key(osu_path, rate)
-    if key in _cache:
-        return _cache[key]
+    with _CACHE_LOCK:
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+            return hit
 
     parsed = _parse_osu_rows(osu_path, rate)
     if parsed is None:
@@ -254,7 +290,11 @@ def _calc_native(osu_path: str, rate: float) -> dict | None:
     data["duration_s"] = duration_s
     data["note_count"] = note_count
 
-    _cache[key] = data
+    with _CACHE_LOCK:
+        _cache[key] = data
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_MAX:
+            _cache.popitem(last=False)
     return data
 
 

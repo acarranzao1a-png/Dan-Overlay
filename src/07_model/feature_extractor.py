@@ -157,16 +157,16 @@ def extract_features(parsed):
 
     # ── Transition variance (column layout complexity) ─────────────
 
-    if len(rows) >= 2:
+    if row_count >= 2:
         transition_diffs = []
-        for i in range(1, len(rows)):
-            prev_cols = set(rows[i - 1]["cols"])
+        prev_cols = set(rows[0]["cols"])
+        for i in range(1, row_count):
             curr_cols = set(rows[i]["cols"])
             union = len(prev_cols | curr_cols)
-            inter = len(prev_cols & curr_cols)
-            # Jaccard distance: 1 - overlap/union
             if union > 0:
+                inter = len(prev_cols & curr_cols)
                 transition_diffs.append(1.0 - inter / union)
+            prev_cols = curr_cols
         transition_var = sum(transition_diffs) / len(transition_diffs) if transition_diffs else 0.0
     else:
         transition_var = 0.0
@@ -278,19 +278,15 @@ def extract_features(parsed):
     # Captures handstream/dense chordjack signal orthogonal to SR
     frac_chords_3plus = hand_ratio + quad_ratio
     if frac_chords_3plus > 0 and row_count > 0 and nps_values:
-        # Average NPS during rows with 3+ notes
-        chord_times = set()
-        for r in rows:
-            if len(r["cols"]) >= 3:
-                chord_times.add(r["t"])
+        # Average NPS during rows with 3+ notes (sorted + bisect: O(W log C) vs O(W * C))
+        chord_times = sorted({r["t"] for r in rows if len(r["cols"]) >= 3})
         if chord_times:
-            # Find NPS windows that overlap with chord timestamps
             nps_during_chords = []
             overall_nps_mean = sum(nps_values) / len(nps_values)
+            n_ct = len(chord_times)
             for center_t, nps_val in nps_data:
-                lo = center_t - 250
-                hi = center_t + 250
-                if any(lo <= ct <= hi for ct in chord_times):
+                idx = bisect_left(chord_times, center_t - 250)
+                if idx < n_ct and chord_times[idx] <= center_t + 250:
                     nps_during_chords.append(nps_val)
             if nps_during_chords and overall_nps_mean > 0:
                 density_amp = sum(nps_during_chords) / len(nps_during_chords) / overall_nps_mean
@@ -301,6 +297,9 @@ def extract_features(parsed):
             chord_complexity = 0.0
     else:
         chord_complexity = 0.0
+
+    # Pre-sort rows once and share across all 5 downstream structural feature blocks
+    _shared_row_data = _row_arrays(parsed)
 
     return {
         "stream_purity":       round(stream_purity, 4),
@@ -332,12 +331,12 @@ def extract_features(parsed):
         # LN features (from note_events)
         **_extract_ln_features(parsed),
         # Column-level movement features (4K)
-        **_extract_motion_features(parsed),
+        **_extract_motion_features(parsed, _row_data=_shared_row_data),
         # Multi-resolution, peak, per-hand and ergonomic blocks
-        **_extract_multiscale(parsed),
-        **_extract_peak_stats(parsed),
-        **_extract_per_hand(parsed),
-        **_extract_ergonomics(parsed),
+        **_extract_multiscale(parsed, _row_data=_shared_row_data),
+        **_extract_peak_stats(parsed, _row_data=_shared_row_data),
+        **_extract_per_hand(parsed, _row_data=_shared_row_data),
+        **_extract_ergonomics(parsed, _row_data=_shared_row_data),
     }
 
 
@@ -371,10 +370,10 @@ def _pct(values, q):
     return float(s[idx])
 
 
-def _extract_multiscale(parsed):
+def _extract_multiscale(parsed, _row_data=None):
     """Pattern statistics at four resolutions, reduced by a peak percentile."""
     out = {}
-    times, cols = _row_arrays(parsed)
+    times, cols = _row_data if _row_data is not None else _row_arrays(parsed)
     n = len(cols)
     scales = (8, 16, 32, 64)
     if n < 64:
@@ -383,25 +382,53 @@ def _extract_multiscale(parsed):
                 out["ms%d_%s_p95" % (w, name)] = 0.0
                 out["ms%d_%s_p50" % (w, name)] = 0.0
         return out
+
+    # Precompute bitmasks & prefix sums once in O(N) instead of O(8*N) set ops
+    masks = [0] * n
+    ps_lens = [0] * (n + 1)
+    ps_hand = [0] * (n + 1)
+    acc_l = 0
+    acc_h = 0
+    for i, c in enumerate(cols):
+        m = 0
+        for col_idx in c:
+            if col_idx >= 0:
+                m |= 1 << col_idx
+        masks[i] = m
+        lc = len(c)
+        acc_l += lc
+        if lc >= 3:
+            acc_h += 1
+        ps_lens[i + 1] = acc_l
+        ps_hand[i + 1] = acc_h
+
+    ps_sh = [0] * n
+    ps_an = [0] * n
+    acc_s = 0
+    acc_a = 0
+    for i in range(n - 1):
+        if masks[i] & masks[i + 1]:
+            acc_s += 1
+            if cols[i] != cols[i + 1]:
+                acc_a += 1
+        ps_sh[i + 1] = acc_s
+        ps_an[i + 1] = acc_a
+
     for w in scales:
         stride = max(1, w // 2)
         chord_v, jack_v, hand_v, anc_v, dens_v = [], [], [], [], []
         pairs = w - 1
+        inv_w = 1.0 / w
+        inv_p = 1.0 / pairs
         for s in range(0, n - w + 1, stride):
-            seg = cols[s:s + w]
-            chord_v.append(sum(len(c) for c in seg) / w)
-            shared = 0
-            anchor = 0
-            for a, b in zip(seg, seg[1:]):
-                if set(a) & set(b):
-                    shared += 1
-                    if a != b:
-                        anchor += 1
-            jack_v.append(shared / pairs)
-            anc_v.append(anchor / pairs)
-            hand_v.append(sum(1 for c in seg if len(c) >= 3) / w)
-            dt = (times[s + w - 1] - times[s]) / 1000.0
-            dens_v.append(sum(len(c) for c in seg) / dt if dt > 0.02 else 0.0)
+            e = s + w
+            sum_l = ps_lens[e] - ps_lens[s]
+            chord_v.append(sum_l * inv_w)
+            jack_v.append((ps_sh[e - 1] - ps_sh[s]) * inv_p)
+            anc_v.append((ps_an[e - 1] - ps_an[s]) * inv_p)
+            hand_v.append((ps_hand[e] - ps_hand[s]) * inv_w)
+            dt = (times[e - 1] - times[s]) / 1000.0
+            dens_v.append(sum_l / dt if dt > 0.02 else 0.0)
         for name, vals in (("chord", chord_v), ("jack", jack_v), ("hand", hand_v),
                            ("anchor", anc_v), ("dens", dens_v)):
             out["ms%d_%s_p95" % (w, name)] = round(_pct(vals, 95), 4)
@@ -409,11 +436,11 @@ def _extract_multiscale(parsed):
     return out
 
 
-def _extract_peak_stats(parsed):
+def _extract_peak_stats(parsed, _row_data=None):
     """Shape of the per-second density distribution."""
     out = {"peak_p50": 0.0, "peak_p90": 0.0, "peak_p95": 0.0, "peak_p98": 0.0,
            "peak_max": 0.0, "peak_cv": 0.0, "peak_top10": 0.0, "peak_p95_over_mean": 0.0}
-    times, cols = _row_arrays(parsed)
+    times, cols = _row_data if _row_data is not None else _row_arrays(parsed)
     if len(times) < 60:
         return out
     first, last = times[0], times[-1]
@@ -443,7 +470,7 @@ def _extract_peak_stats(parsed):
     return out
 
 
-def _extract_per_hand(parsed):
+def _extract_per_hand(parsed, _row_data=None):
     """Mirror-invariant left/right split: symmetric functionals of (L, R)."""
     keys = ("ph_strong_dens", "ph_weak_dens", "ph_mean_dens", "ph_imbalance",
             "ph_weak_over_strong",
@@ -451,7 +478,7 @@ def _extract_per_hand(parsed):
             "ph_strong_jack", "ph_weak_jack", "ph_mean_jack", "ph_jack_asym",
             "ph_switch_rate")
     out = {k: 0.0 for k in keys}
-    times, cols = _row_arrays(parsed)
+    times, cols = _row_data if _row_data is not None else _row_arrays(parsed)
     n = len(cols)
     if n < 60:
         return out
@@ -460,33 +487,43 @@ def _extract_per_hand(parsed):
         return out
     notes_l = notes_r = chord_l = chord_r = 0
     jack_l = jack_r = switches = 0
-    prev_l = prev_r = None
-    hand_side = []  # -1 = pure left, +1 = pure right, 0 = both hands
+    prev_lm = -1
+    prev_rm = -1
+    prev_side = 0
     for c in cols:
-        left = [x for x in c if x < 2]
-        right = [x for x in c if x >= 2]
-        notes_l += len(left)
-        notes_r += len(right)
-        if len(left) >= 2:
+        lm = 0
+        rm = 0
+        nl = 0
+        nr = 0
+        for x in c:
+            if x < 2:
+                nl += 1
+                if x >= 0:
+                    lm |= 1 << x
+            else:
+                nr += 1
+                rm |= 1 << (x - 2)
+        notes_l += nl
+        notes_r += nr
+        if nl >= 2:
             chord_l += 1
-        if len(right) >= 2:
+        if nr >= 2:
             chord_r += 1
-        if prev_l is not None and set(left) & prev_l:
-            jack_l += 1
-        if prev_r is not None and set(right) & prev_r:
-            jack_r += 1
-        prev_l, prev_r = set(left), set(right)
-        if left and not right:
-            hand_side.append(-1)
-        elif right and not left:
-            hand_side.append(1)
+        if prev_lm >= 0:
+            if lm & prev_lm:
+                jack_l += 1
+            if rm & prev_rm:
+                jack_r += 1
+        prev_lm, prev_rm = lm, rm
+        if nl and not nr:
+            side = -1
+        elif nr and not nl:
+            side = 1
         else:
-            hand_side.append(0)
-    # Symmetric hand switch: consecutive single-hand rows on opposite hands
-    # (no left-column tie-breaker on cross-hand chords).
-    for a, b in zip(hand_side, hand_side[1:]):
-        if a != 0 and b != 0 and a != b:
+            side = 0
+        if prev_side != 0 and side != 0 and prev_side != side:
             switches += 1
+        prev_side = side
     dens_l = notes_l / span
     dens_r = notes_r / span
     ch_l = chord_l / n
@@ -520,13 +557,13 @@ def _extract_per_hand(parsed):
     return out
 
 
-def _extract_ergonomics(parsed):
+def _extract_ergonomics(parsed, _row_data=None):
     """What the fingers do: travel between columns, holds, cutting."""
     keys = ("erg_travel_mean", "erg_travel_p95", "erg_travel_max",
             "erg_cut_rate", "erg_hold_ratio", "erg_release_density",
             "erg_same_col_rate", "erg_adjacent_rate")
     out = {k: 0.0 for k in keys}
-    times, cols = _row_arrays(parsed)
+    times, cols = _row_data if _row_data is not None else _row_arrays(parsed)
     singles = [c[0] for c in cols if len(c) == 1]
     if len(singles) < 25:
         return out
@@ -596,29 +633,44 @@ def _motion_at_pace(gaps):
     A gap counts when the local median gap sits within 1.6x the 25th percentile
     of all gaps: the chart is compared against its own fast sections, not
     against a global average.
+
+    Exact O(N) prefix-sum equivalence: around[m // 2] <= limit iff strictly
+    more than m // 2 elements of `around` satisfy g <= limit (zero per-row sorting).
     """
-    if not gaps:
+    n = len(gaps)
+    if n == 0:
         return []
-    valid = sorted(g for g in gaps if 0 < g <= _MOTION_MAX_GAP_MS)
+    max_g = _MOTION_MAX_GAP_MS
+    valid = sorted(g for g in gaps if 0 < g <= max_g)
     if not valid:
-        return [False] * len(gaps)
+        return [False] * n
     pace = valid[min(len(valid) - 1, int(len(valid) * _MOTION_PACE_QUANTILE))]
     limit = pace * _MOTION_PACE_SLACK
-    out = []
-    for i in range(len(gaps)):
-        lo = max(0, i - _MOTION_PACE_CONTEXT)
-        hi = min(len(gaps) - 1, i + _MOTION_PACE_CONTEXT)
-        around = [gaps[j] for j in range(lo, hi + 1)
-                  if 0 < gaps[j] <= _MOTION_MAX_GAP_MS]
-        if not around:
-            out.append(False)
-            continue
-        around.sort()
-        out.append(around[len(around) // 2] <= limit)
+
+    ps_val = [0] * (n + 1)
+    ps_le = [0] * (n + 1)
+    av = 0
+    al = 0
+    for i, g in enumerate(gaps):
+        if 0 < g <= max_g:
+            av += 1
+            if g <= limit:
+                al += 1
+        ps_val[i + 1] = av
+        ps_le[i + 1] = al
+
+    ctx = _MOTION_PACE_CONTEXT
+    out = [False] * n
+    for i in range(n):
+        lo = i - ctx if i > ctx else 0
+        hi1 = i + ctx + 1 if i + ctx + 1 < n else n
+        m = ps_val[hi1] - ps_val[lo]
+        if m > 0 and (ps_le[hi1] - ps_le[lo]) > (m >> 1):
+            out[i] = True
     return out
 
 
-def _extract_motion_features(parsed):
+def _extract_motion_features(parsed, _row_data=None):
     """Hand/foot movement shares for 4K.  Zeros when not applicable."""
     out = {key: 0.0 for key in _MOTION_KEYS}
     try:
@@ -626,13 +678,17 @@ def _extract_motion_features(parsed):
             return out
     except (TypeError, ValueError):
         return out
-    rows = sorted((parsed.get("rows") or []), key=lambda r: r.get("t") or 0)
-    if len(rows) < _MOTION_MIN_ROWS:
-        return out
-
-    times = [float(r.get("t") or 0.0) for r in rows]
-    cols = [tuple(sorted(r.get("cols") or ())) for r in rows]
-    n = len(rows)
+    if _row_data is not None:
+        times, cols = _row_data
+        if len(cols) < _MOTION_MIN_ROWS:
+            return out
+    else:
+        rows = sorted((parsed.get("rows") or []), key=lambda r: r.get("t") or 0)
+        if len(rows) < _MOTION_MIN_ROWS:
+            return out
+        times = [float(r.get("t") or 0.0) for r in rows]
+        cols = [tuple(sorted(r.get("cols") or ())) for r in rows]
+    n = len(cols)
     gaps = [times[i + 1] - times[i] for i in range(n - 1)]
     in_pace = _motion_at_pace(gaps)
 

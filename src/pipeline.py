@@ -8,6 +8,7 @@
 # v3 replaces the 820-line KNN + Phi logic and 12 JSON configs with
 # a direct skillset-calibrated boundary interpolation.
 
+from collections import OrderedDict
 import concurrent.futures
 import copy
 import os
@@ -29,7 +30,7 @@ from shoegazer_estimator import fields_from_dp as _shoegazer_fields_from_dp
 from ln_course_estimator import estimate as _ln_course_estimate
 from ln_course_estimator import fields_from_dp as _ln_course_fields_from_dp
 
-_PIPELINE_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="Pipeline-Worker")
+_PIPELINE_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="Pipeline-Worker")
 
 
 def _error_payload(error, *, warnings=None):
@@ -464,7 +465,19 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             )
         return res
 
-    # 4K Rice beatmap: run ISOR
+    # 4K Rice beatmap: run ISOR (overlap external display_scores binaries with ISOR!)
+    _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
+    _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
+
+    def _safe_display():
+        try:
+            import display_scores as _display_scores
+            return _display_scores.collect(osu_path, _effective_bpm_rate)
+        except Exception:  # noqa: BLE001
+            return {"display_metric": "off", "display_msd": None, "display_qsr": None}
+
+    display_future = _PIPELINE_POOL.submit(_safe_display)
+
     engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed)
     try:
         raw_isor = analyze_beatmap_isor(engine_path, mod=mod, rate=rate, parsed=parsed, domain=domain)
@@ -494,8 +507,6 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
                 _skillsets[k] = float(msd_res[k])
 
     # Rate adjusted map stats
-    _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
-    _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
     _raw_bpm = float(features.get("bpm", 0.0) or 0.0)
     _raw_min = float(parsed.get("bpm_min", _raw_bpm) or _raw_bpm)
     _raw_max = float(parsed.get("bpm_max", _raw_bpm) or _raw_bpm)
@@ -534,14 +545,9 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     _note_count = int(domain.get("note_count", 0) or 0)
     _avg_nps = (_note_count / _drain_s) if _drain_s > 0 else 0.0
 
-    # Display-only difficulty numbers (MinaCalc v527 / Quaver Skill Rating).
-    # These never feed the estimate: the engine's own dp_msd comes from the
-    # older msd.exe that the model was calibrated against.  collect() returns
-    # Nones whenever the binaries or the setting are unavailable, so this block
-    # cannot break the analysis.
+    # Display-only difficulty numbers (already computed concurrently with ISOR above).
     try:
-        import display_scores as _display_scores
-        _display = _display_scores.collect(osu_path, _effective_bpm_rate)
+        _display = display_future.result()
     except Exception:  # noqa: BLE001
         _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
 
@@ -693,8 +699,8 @@ def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None,
 
 
 # ── Full-result cache for _analyze_map_impl ────────────────────────
-_impl_cache: dict[tuple, dict] = {}
-_IMPL_CACHE_MAX = 96
+_impl_cache: OrderedDict[tuple, dict] = OrderedDict()
+_IMPL_CACHE_MAX = 24
 
 
 def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine="isor", difficulty: str = ""):
@@ -713,6 +719,7 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
     )
     _hit = _impl_cache.get(_key)
     if _hit is not None:
+        _impl_cache.move_to_end(_key)
         return copy.deepcopy(_hit)
 
     if str(engine).lower() == "isor":
@@ -724,8 +731,9 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
 
     if isinstance(_result, dict):
         _impl_cache[_key] = copy.deepcopy(_result)
-        if len(_impl_cache) > _IMPL_CACHE_MAX:
-            _impl_cache.pop(next(iter(_impl_cache)))
+        _impl_cache.move_to_end(_key)
+        while len(_impl_cache) > _IMPL_CACHE_MAX:
+            _impl_cache.popitem(last=False)
 
     return _result
 
@@ -925,7 +933,18 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         except Exception:
             return None
 
+    _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
+    _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
+
+    def _safe_display():
+        try:
+            import display_scores as _display_scores
+            return _display_scores.collect(osu_path, _effective_bpm_rate)
+        except Exception:
+            return {"display_metric": "off", "display_msd": None, "display_qsr": None}
+
     try:
+        display_future = _PIPELINE_POOL.submit(_safe_display)
         mina_future = _PIPELINE_POOL.submit(_safe_mina)
         primary_future = _PIPELINE_POOL.submit(
             _compute_primary_rank_result,
@@ -944,8 +963,6 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
     primary_ok = isinstance(primary_core, dict) and primary_core.get("dp") is not None
 
     # ── Map-level BPM stats (shared by primary and MinaCalc fallback) ──
-    _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
-    _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
     _raw_bpm = float(features.get("bpm", 0.0) or 0.0)
     _raw_min = float(parsed.get("bpm_min", _raw_bpm) or _raw_bpm)
     _raw_max = float(parsed.get("bpm_max", _raw_bpm) or _raw_bpm)
@@ -983,8 +1000,7 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         merged["strain_graph"] = _sr_raw.get("strain_graph")
 
         try:
-            import display_scores as _display_scores
-            _display = _display_scores.collect(osu_path, _effective_bpm_rate)
+            _display = display_future.result()
         except Exception:
             _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
         merged["display_metric"] = _display.get("display_metric")
@@ -1016,8 +1032,7 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
                 mina, ln_family=_ln_family, features=features,
             )
         try:
-            import display_scores as _display_scores
-            _display = _display_scores.collect(osu_path, _effective_bpm_rate)
+            _display = display_future.result()
         except Exception:
             _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
         mina["display_metric"] = _display.get("display_metric")

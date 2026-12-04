@@ -47,14 +47,22 @@ class parser:
     def _read_notes(self, f, line, column_count):
         if "[HitObjects]" not in line:
             return
-        line = next(f)
-        while line is not None:
-            line = line.strip()
-            if not line:
-                line = next(f)
+        column_width = 512 // column_count
+        cols_append = self.columns.append
+        starts_append = self.note_starts.append
+        types_append = self.note_types.append
+        ends_append = self.note_ends.append
+        for raw in f:
+            s = raw.strip()
+            if not s:
                 continue
-            self._parse_hit_object(line, column_count)
-            line = next(f)
+            params = s.split(",")
+            cols_append(int(float(params[0])) // column_width)
+            starts_append(int(params[2]))
+            types_append(int(params[3]))
+            p5 = params[5]
+            colon = p5.find(":")
+            ends_append(int(p5[:colon] if colon != -1 else p5))
 
     def _parse_hit_object(self, line, column_count):
         params = line.split(",")

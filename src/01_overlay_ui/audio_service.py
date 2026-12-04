@@ -18,9 +18,10 @@ class AudioService:
     calling evaluate_js directly.
     """
 
-    def __init__(self, event_bus, stop_event):
+    def __init__(self, event_bus, stop_event, has_consumers=None):
         self._bus = event_bus
         self._stop = stop_event
+        self._has_consumers = has_consumers
 
         # Shared state written by event callbacks, read by the viz loop
         self._state = {
@@ -29,6 +30,7 @@ class AudioService:
             "music_time_wall": 0,
             "music_playing": False,
             "mod_speed_actual": 1.0,
+            "last_time_change_mono": 0.0,
         }
         self._lock = threading.Lock()
 
@@ -42,11 +44,15 @@ class AudioService:
             self._state["music_playing"] = map_info.music_playing
             self._state["mod_speed_actual"] = map_info.mod_speed
             self._state["audio_path"] = getattr(map_info, "audio_path", "")
+            self._state["last_time_change_mono"] = time.monotonic()
 
     def _on_music_time(self, data):
+        new_ms = data.get("ms", 0)
         with self._lock:
-            self._state["music_time_ms"] = data.get("ms", 0)
-            self._state["music_time_wall"] = data.get("wall", time.perf_counter())
+            if new_ms != self._state.get("music_time_ms", 0):
+                self._state["last_time_change_mono"] = time.monotonic()
+            self._state["music_time_ms"] = new_ms
+            self._state["music_time_wall"] = data.get("wall", time.time())
             self._state["music_playing"] = data.get("playing", False)
             self._state["mod_speed_actual"] = data.get("speed", 1.0)
             if data.get("md5"):
@@ -59,7 +65,7 @@ class AudioService:
         to emit events instead of calling window.evaluate_js.
         """
         try:
-            from audio_visualizer import AudioVisualizer
+            from audio_visualizer import AudioVisualizer, LOOKAHEAD_MS
         except ImportError:
             logger.warning("AudioVisualizer not available (missing numpy/ffmpeg?)")
             return
@@ -68,11 +74,25 @@ class AudioService:
         self._viz = viz
         bus = self._bus
         interval = 1.0 / 30  # 30 fps
+        sent_idle = False
+        sent_silent = False
 
         while not self._stop.is_set():
             t0 = time.perf_counter()
 
             try:
+                # In headless mode with zero connected overlay clients, stay asleep
+                # and drop cached PCM samples so idle RAM/CPU stay near zero.
+                if self._has_consumers is not None and not self._has_consumers():
+                    if viz._samples is not None:
+                        with viz._lock:
+                            viz._samples = None
+                            viz._loaded_md5 = None
+                    sent_idle = True
+                    sent_silent = True
+                    self._stop.wait(0.5)
+                    continue
+
                 with self._lock:
                     state_snap = dict(self._state)
 
@@ -82,12 +102,16 @@ class AudioService:
                         with viz._lock:
                             viz._samples = None
                             viz._loaded_md5 = None
-                    bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
-                    time.sleep(interval)
+                    if not sent_idle:
+                        bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
+                        sent_idle = True
+                        sent_silent = True
+                    self._stop.wait(0.25)
                     continue
 
                 md5 = state_snap.get("music_md5", "")
-                playing = state_snap.get("music_playing", False)
+                playing = bool(state_snap.get("music_playing", False))
+                advancing = playing or ((time.monotonic() - state_snap.get("last_time_change_mono", 0.0)) < 0.8)
 
                 # Trigger background audio load on map change
                 if md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5:
@@ -96,15 +120,25 @@ class AudioService:
                 with viz._lock:
                     has_audio = viz._samples is not None
 
-                if has_audio:
-                    # Emit bands whenever audio is loaded — this covers active
-                    # play (state=2), menu preview, and song selection browsing.
-                    from audio_visualizer import LOOKAHEAD_MS
+                if has_audio and advancing:
                     current_ms = viz._interpolate_time(state_snap) + LOOKAHEAD_MS
                     bands = viz._compute_bands(current_ms)
-                    bus.emit(AUDIO_BANDS, {"bands": bands, "active": True})
+                    has_signal = any(b > 0.001 for b in bands)
+                    if has_signal:
+                        bus.emit(AUDIO_BANDS, {"bands": bands, "active": True})
+                        sent_idle = False
+                        sent_silent = False
+                    elif not sent_silent:
+                        bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
+                        sent_silent = True
+                        sent_idle = True
                 else:
-                    bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
+                    if not sent_idle:
+                        bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
+                        sent_idle = True
+                        sent_silent = True
+                    self._stop.wait(0.15)
+                    continue
 
             except Exception:
                 pass

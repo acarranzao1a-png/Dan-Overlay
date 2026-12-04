@@ -16,6 +16,17 @@ the prototype engine projects through its rulers and weights as a 4th vector
 """
 
 import math
+import numpy as _np
+
+_POP4 = (0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4)
+_CLOG2_LUT = [0.0] + [c * math.log2(c) for c in range(1, 256)]
+
+
+def _ensure_clog2(n):
+    cur = len(_CLOG2_LUT)
+    if n >= cur:
+        _log2 = math.log2
+        _CLOG2_LUT.extend(c * _log2(c) for c in range(cur, n + 64))
 
 # ── Calibratable configuration (values are starting points; the tuner varies them) ─
 
@@ -121,32 +132,36 @@ def _entropy_from_counts(counts, total, normalizer):
 
 def build_bio_rows(parsed_rows, tolerance_ms=2.0):
     """Rows from parser rows [{'t': ms, 'cols': (c, ...)}] merged at tolerance."""
-    merged = []
+    merged_t = []
+    merged_m = []
+    tol = tolerance_ms
     for r in parsed_rows:
         t = float(r["t"])
-        cols = sorted(int(c) for c in r["cols"])
-        if merged and abs(t - merged[-1]["t"]) <= tolerance_ms:
-            prev = merged[-1]
-            prev["cols"] = sorted(set(prev["cols"]) | set(cols))
-        else:
-            merged.append({"t": t, "cols": cols})
-    rows = []
-    for r in merged:
         mask = 0
         for c in r["cols"]:
-            if 0 <= c <= 3:
-                mask |= 1 << c
+            ci = int(c)
+            if 0 <= ci <= 3:
+                mask |= 1 << ci
+        if merged_t and abs(t - merged_t[-1]) <= tol:
+            merged_m[-1] |= mask
+        else:
+            merged_t.append(t)
+            merged_m.append(mask)
+    pop = _POP4
+    rows = []
+    append = rows.append
+    for t, mask in zip(merged_t, merged_m):
         if mask == 0:
             continue
         left = mask & 0b0011
         right = mask & 0b1100
-        rows.append({
-            "t": r["t"],
+        append({
+            "t": t,
             "mask": mask,
-            "row_size": _bitcount(mask),
-            "left_count": _bitcount(left),
-            "right_count": _bitcount(right),
-            "hand_mask": [left, right],
+            "row_size": pop[mask],
+            "left_count": pop[left],
+            "right_count": pop[right >> 2],
+            "hand_mask": (left, right),
         })
     return rows
 
@@ -190,230 +205,512 @@ def compute_nps_rows(rows, windows):
 
 def compute_bio_curve(rows, cfg):
     streams_cfg = cfg["streams"]
-    stream_names = list(cfg["stream_weights"].keys())
-    states = {name: {"burst": 0.0, "sustain": 0.0} for name in stream_names}
-    series = {name: [] for name in stream_names}
+    stream_weights = cfg["stream_weights"]
+
+    # Hoist all config scalars and math callables outside the per-row hot loop
+    _exp = math.exp
+    _log2 = math.log2
+    _log1p = math.log1p
+    _isfinite = math.isfinite
 
     r_cfg = cfg["r"]
+    r_b, r_o, r_p, r_cap = r_cfg["base"], r_cfg["offset"], r_cfg["power"], r_cfg["cap"]
     r_same = cfg["r_same_col"]
+    rs_b, rs_o, rs_p, rs_cap = r_same["base"], r_same["offset"], r_same["power"], r_same["cap"]
     r_fast = cfg["r_fast_hand"]
+    rf_b, rf_o, rf_p, rf_cap = r_fast["base"], r_fast["offset"], r_fast["power"], r_fast["cap"]
     r_hand = cfg["hand_in"]["r_hand"]
+    rh_b, rh_o, rh_p, rh_cap = r_hand["base"], r_hand["offset"], r_hand["power"], r_hand["cap"]
     body_r = cfg["chord_in"]["body_r"]
+    bd_b, bd_o, bd_p, bd_cap = body_r["base"], body_r["offset"], body_r["power"], body_r["cap"]
 
-    last_col_time = [float("nan")] * 4
-    last_hand_time = [float("nan")] * 2
-    prev_hand_mask = [0, 0]
-    hand_stamina = [0.0, 0.0]
+    sp_w_row = cfg["speed_in"]["w_row"]
+    sp_w_hmax = cfg["speed_in"]["w_hand_max"]
+    sp_w_hmean = cfg["speed_in"]["w_hand_mean"]
+    jk_w_chord = cfg["jack_in"]["w_chord"]
+    jk_w_anchor = cfg["jack_in"]["w_anchor"]
+    anchor_ms = cfg["jack_in"]["anchor_ms"]
+    inv_40 = 1.0 / 40.0
+    inv_30 = 1.0 / 30.0
+    hd_w_base = cfg["hand_in"]["w_base"]
+    hd_w_rot = cfg["hand_in"]["w_rotation"]
+    ch_w_speed = cfg["chord_in"]["w_speed"]
+    ch_w_sh = cfg["chord_in"]["w_same_hand"]
+    cj_w_jack = cfg["chordjack_in"]["w_jack"]
+    cj_w_ovlp = cfg["chordjack_in"]["w_overlap"]
+    cj_w_hand = cfg["chordjack_in"]["w_hand"]
+    tc_w_chaos = cfg["tech_in"]["w_chaos"]
+    tc_w_ent = cfg["tech_in"]["w_entropy"]
+    tc_w_trans = cfg["tech_in"]["w_transition"]
+    tc_w_chg = cfg["tech_in"]["w_change"]
+    st_w_1k = cfg["stamina_in"]["w_nps1k"]
+    st_w_4k = cfg["stamina_in"]["w_nps4k"]
+    st_w_hand = cfg["stamina_in"]["w_hand"]
+    inv_hand_tau = -1.0 / cfg["stamina_in"]["hand_tau"]
+    inv_log_base = 1.0 / math.log(cfg["stamina_in"]["log_base"])
+    ent_win_ms = cfg["entropy_window_ms"]
 
-    col_counts = [0] * 4
+    activity = compute_activity_stats(rows)
+    d1, d2 = cfg["course_in"]["dur_gate"]
+    b1, b2 = cfg["course_in"]["break_damp"]
+    course_factor = _gate(activity["active_duration_s"], d1, d2) * (
+        1.0 - cfg["course_in"]["w_break"] * _gate(activity["break_density"], b1, b2)
+    )
+
+    # Precompute 1s and 4s rolling row-NPS arrays in one linear two-pointer pass
+    n_rows = len(rows)
+    times_arr = [r["t"] for r in rows]
+    nps1k_arr = [0.0] * n_rows
+    nps4k_arr = [0.0] * n_rows
+    s1 = s4 = end = 0
+    for i in range(n_rows):
+        ti = times_arr[i]
+        t_hi = ti + 1e-9
+        while end < n_rows and times_arr[end] <= t_hi:
+            end += 1
+        m1 = ti - 1000.0
+        while s1 < n_rows and times_arr[s1] <= m1:
+            s1 += 1
+        m4 = ti - 4000.0
+        while s4 < n_rows and times_arr[s4] <= m4:
+            s4 += 1
+        nps1k_arr[i] = float(end - s1)
+        nps4k_arr[i] = (end - s4) * 0.25
+
+    # Unroll the 7 canonical streams when present (matches BIO_CONFIG 100%)
+    sc_sp = streams_cfg["speed"]
+    sc_hd = streams_cfg["hand"]
+    sc_jk = streams_cfg["jack"]
+    sc_cj = streams_cfg["chordjack"]
+    sc_tc = streams_cfg["tech"]
+    sc_st = streams_cfg["stamina"]
+    sc_co = streams_cfg["course"]
+    inv_b_sp, inv_s_sp, bm_sp, sm_sp = -1.0 / sc_sp["burst_tau"], -1.0 / sc_sp["sustain_tau"], sc_sp["burst_mix"], 1.0 - sc_sp["burst_mix"]
+    inv_b_hd, inv_s_hd, bm_hd, sm_hd = -1.0 / sc_hd["burst_tau"], -1.0 / sc_hd["sustain_tau"], sc_hd["burst_mix"], 1.0 - sc_hd["burst_mix"]
+    inv_b_jk, inv_s_jk, bm_jk, sm_jk = -1.0 / sc_jk["burst_tau"], -1.0 / sc_jk["sustain_tau"], sc_jk["burst_mix"], 1.0 - sc_jk["burst_mix"]
+    inv_b_cj, inv_s_cj, bm_cj, sm_cj = -1.0 / sc_cj["burst_tau"], -1.0 / sc_cj["sustain_tau"], sc_cj["burst_mix"], 1.0 - sc_cj["burst_mix"]
+    inv_b_tc, inv_s_tc, bm_tc, sm_tc = -1.0 / sc_tc["burst_tau"], -1.0 / sc_tc["sustain_tau"], sc_tc["burst_mix"], 1.0 - sc_tc["burst_mix"]
+    inv_b_st, inv_s_st, bm_st, sm_st = -1.0 / sc_st["burst_tau"], -1.0 / sc_st["sustain_tau"], sc_st["burst_mix"], 1.0 - sc_st["burst_mix"]
+    inv_b_co, inv_s_co, bm_co, sm_co = -1.0 / sc_co["burst_tau"], -1.0 / sc_co["sustain_tau"], sc_co["burst_mix"], 1.0 - sc_co["burst_mix"]
+    w_sp, w_hd, w_jk = stream_weights["speed"], stream_weights["hand"], stream_weights["jack"]
+    w_cj, w_tc, w_st, w_co = stream_weights["chordjack"], stream_weights["tech"], stream_weights["stamina"], stream_weights["course"]
+
+    b_sp = s_sp = b_hd = s_hd = b_jk = s_jk = b_cj = s_cj = b_tc = s_tc = b_st = s_st = b_co = s_co = 0.0
+    ser_sp = [0.0] * n_rows
+    ser_hd = [0.0] * n_rows
+    ser_jk = [0.0] * n_rows
+    ser_cj = [0.0] * n_rows
+    ser_tc = [0.0] * n_rows
+    ser_st = [0.0] * n_rows
+    ser_co = [0.0] * n_rows
+    local_raw = [0.0] * n_rows
+    dt_row_vals = [0.0] * n_rows
+
+    last_c0 = last_c1 = last_c2 = last_c3 = -1e18
+    last_h0 = last_h1 = -1e18
+    prev_hm0 = prev_hm1 = 0
+    hs0 = hs1 = 0.0
+
+    col0 = col1 = col2 = col3 = 0
     dt_same_vals = []
     dt_hand_vals = []
-    local_raw = []
+    dt_same_app = dt_same_vals.append
+    dt_hand_app = dt_hand_vals.append
 
     mask_counts = [0] * 16
     transition_counts = [0] * 256
-    active_transitions = set()
-    queue = []
+    queue_t = []
+    queue_m = []
+    queue_c = []
+    qt_app, qm_app, qc_app = queue_t.append, queue_m.append, queue_c.append
     queue_head = 0
     mask_total = 0
     transition_total = 0
+    sum_m_clog2 = 0.0
+    sum_t_clog2 = 0.0
+    clog2 = _CLOG2_LUT
 
-    prev_row_time = rows[0]["t"] - 1000 if rows else 0.0
+    prev_row_time = rows[0]["t"] - 1000.0 if rows else 0.0
     prev_dt_row = 1000.0
     prev_mask = 0
 
-    dt_row_vals = []
-
     left_load = right_load = 0.0
     chord_rows = three_rows = 0
-    overlap_events_total = 0
+    overlap_events_total = 0.0
     rotation_total = 0
     eligible_hand = 0
     anchor_strength_total = 0.0
     fast_jack_strength_total = 0.0
-    dt_hand_count = 0
 
-    activity = compute_activity_stats(rows)
-    windows = list(cfg["nps_windows_ms"])
-    compute_nps_rows(rows, windows)
-
-    for row in rows:
+    for idx_r in range(n_rows):
+        row = rows[idx_r]
         t = row["t"]
-        dt_row = max(1.0, t - prev_row_time)
-        dt_row_vals.append(dt_row)
+        dt_row = t - prev_row_time
+        if dt_row < 1.0:
+            dt_row = 1.0
+        dt_row_vals[idx_r] = dt_row
         mask = row["mask"]
-        left = row["hand_mask"][0]
-        right = row["hand_mask"][1]
-        hand_masks = [left, right]
+        left, right = row["hand_mask"]
 
-        dt_hand = [float("nan"), float("nan")]
-        rotation = [0, 0]
+        dt_h0 = -1.0
+        dt_h1 = -1.0
+        rot0 = 0.0
+        rot1 = 0.0
         overlap_row = 0
-        for h in range(2):
-            if hand_masks[h] == 0:
-                continue
-            if math.isfinite(last_hand_time[h]):
-                dt_hand[h] = max(1.0, t - last_hand_time[h])
-                dt_hand_vals.append(dt_hand[h])
-                dt_hand_count += 1
+        if left:
+            if last_h0 > -1e17:
+                dh = t - last_h0
+                if dh < 1.0:
+                    dh = 1.0
+                dt_h0 = dh
+                dt_hand_app(dh)
                 eligible_hand += 1
-                if prev_hand_mask[h] != 0 and (hand_masks[h] & prev_hand_mask[h]) == 0:
-                    rotation[h] = 1.0
-                    rotation_total += 1
-                if (hand_masks[h] & prev_hand_mask[h]) != 0:
-                    overlap_row += 1
-        same_hand_overlap = overlap_row / 2.0
+                if prev_hm0:
+                    if (left & prev_hm0) == 0:
+                        rot0 = 1.0
+                        rotation_total += 1
+                    else:
+                        overlap_row += 1
+        if right:
+            if last_h1 > -1e17:
+                dh = t - last_h1
+                if dh < 1.0:
+                    dh = 1.0
+                dt_h1 = dh
+                dt_hand_app(dh)
+                eligible_hand += 1
+                if prev_hm1:
+                    if (right & prev_hm1) == 0:
+                        rot1 = 1.0
+                        rotation_total += 1
+                    else:
+                        overlap_row += 1
+        same_hand_overlap = overlap_row * 0.5
         overlap_events_total += same_hand_overlap
 
-        dt_same = [float("nan")] * 4
         jack_max = 0.0
         anchor_row = 0.0
-        for c in range(4):
-            if (mask & (1 << c)) == 0:
-                continue
-            col_counts[c] += 1
-            if math.isfinite(last_col_time[c]):
-                dt_same[c] = max(1.0, t - last_col_time[c])
-                dt_same_vals.append(dt_same[c])
-                anchor_row = max(anchor_row, _inverse_gate(dt_same[c], cfg["jack_in"]["anchor_ms"], cfg["jack_in"]["anchor_ms"] + 40.0))
-                fast_jack_strength_total += _inverse_gate(dt_same[c], 120.0, 150.0)
-                jack_max = max(jack_max, _strain_rate(dt_same[c], r_same["base"], r_same["offset"], r_same["power"], r_same["cap"]))
+        if mask & 1:
+            col0 += 1
+            if last_c0 > -1e17:
+                dc = t - last_c0
+                if dc < 1.0:
+                    dc = 1.0
+                dt_same_app(dc)
+                g_a = (dc - anchor_ms) * inv_40
+                a_v = 1.0 - (0.0 if g_a < 0.0 else (1.0 if g_a > 1.0 else g_a))
+                if a_v > anchor_row:
+                    anchor_row = a_v
+                g_f = (dc - 120.0) * inv_30
+                fast_jack_strength_total += 1.0 - (0.0 if g_f < 0.0 else (1.0 if g_f > 1.0 else g_f))
+                eff = dc + rs_o
+                if eff < 16.0:
+                    eff = 16.0
+                jv = (rs_b / eff) ** rs_p
+                jv = rs_cap if jv > rs_cap else (jv if _isfinite(jv) else 0.0)
+                if jv > jack_max:
+                    jack_max = jv
+            last_c0 = t
+        if mask & 2:
+            col1 += 1
+            if last_c1 > -1e17:
+                dc = t - last_c1
+                if dc < 1.0:
+                    dc = 1.0
+                dt_same_app(dc)
+                g_a = (dc - anchor_ms) * inv_40
+                a_v = 1.0 - (0.0 if g_a < 0.0 else (1.0 if g_a > 1.0 else g_a))
+                if a_v > anchor_row:
+                    anchor_row = a_v
+                g_f = (dc - 120.0) * inv_30
+                fast_jack_strength_total += 1.0 - (0.0 if g_f < 0.0 else (1.0 if g_f > 1.0 else g_f))
+                eff = dc + rs_o
+                if eff < 16.0:
+                    eff = 16.0
+                jv = (rs_b / eff) ** rs_p
+                jv = rs_cap if jv > rs_cap else (jv if _isfinite(jv) else 0.0)
+                if jv > jack_max:
+                    jack_max = jv
+            last_c1 = t
+        if mask & 4:
+            col2 += 1
+            if last_c2 > -1e17:
+                dc = t - last_c2
+                if dc < 1.0:
+                    dc = 1.0
+                dt_same_app(dc)
+                g_a = (dc - anchor_ms) * inv_40
+                a_v = 1.0 - (0.0 if g_a < 0.0 else (1.0 if g_a > 1.0 else g_a))
+                if a_v > anchor_row:
+                    anchor_row = a_v
+                g_f = (dc - 120.0) * inv_30
+                fast_jack_strength_total += 1.0 - (0.0 if g_f < 0.0 else (1.0 if g_f > 1.0 else g_f))
+                eff = dc + rs_o
+                if eff < 16.0:
+                    eff = 16.0
+                jv = (rs_b / eff) ** rs_p
+                jv = rs_cap if jv > rs_cap else (jv if _isfinite(jv) else 0.0)
+                if jv > jack_max:
+                    jack_max = jv
+            last_c2 = t
+        if mask & 8:
+            col3 += 1
+            if last_c3 > -1e17:
+                dc = t - last_c3
+                if dc < 1.0:
+                    dc = 1.0
+                dt_same_app(dc)
+                g_a = (dc - anchor_ms) * inv_40
+                a_v = 1.0 - (0.0 if g_a < 0.0 else (1.0 if g_a > 1.0 else g_a))
+                if a_v > anchor_row:
+                    anchor_row = a_v
+                g_f = (dc - 120.0) * inv_30
+                fast_jack_strength_total += 1.0 - (0.0 if g_f < 0.0 else (1.0 if g_f > 1.0 else g_f))
+                eff = dc + rs_o
+                if eff < 16.0:
+                    eff = 16.0
+                jv = (rs_b / eff) ** rs_p
+                jv = rs_cap if jv > rs_cap else (jv if _isfinite(jv) else 0.0)
+                if jv > jack_max:
+                    jack_max = jv
+            last_c3 = t
         anchor_strength_total += anchor_row
 
-        left_load += row["left_count"]
-        right_load += row["right_count"]
-        if row["row_size"] >= 2:
+        lc = row["left_count"]
+        rc = row["right_count"]
+        rsz = row["row_size"]
+        left_load += lc
+        right_load += rc
+        if rsz >= 2:
             chord_rows += 1
-        if row["row_size"] >= 3:
-            three_rows += 1
+            if rsz >= 3:
+                three_rows += 1
 
-        mask_counts[mask] += 1
+        # Incremental O(1) sliding-window Shannon entropy via c*log2(c) table
+        old_mc = mask_counts[mask]
+        new_mc = old_mc + 1
+        if new_mc >= len(clog2):
+            _ensure_clog2(new_mc)
+        mask_counts[mask] = new_mc
+        sum_m_clog2 += clog2[new_mc] - clog2[old_mc]
         mask_total += 1
+
         transition_code = -1
         if prev_mask:
             transition_code = (prev_mask << 4) | mask
-            transition_counts[transition_code] += 1
+            old_tc = transition_counts[transition_code]
+            new_tc = old_tc + 1
+            if new_tc >= len(clog2):
+                _ensure_clog2(new_tc)
+            transition_counts[transition_code] = new_tc
+            sum_t_clog2 += clog2[new_tc] - clog2[old_tc]
             transition_total += 1
-            active_transitions.add(transition_code)
-        queue.append((t, mask, transition_code))
-        while queue_head < len(queue) and queue[queue_head][0] < t - cfg["entropy_window_ms"]:
-            old_t, old_mask, old_code = queue[queue_head]
-            mask_counts[old_mask] -= 1
+        qt_app(t)
+        qm_app(mask)
+        qc_app(transition_code)
+
+        cutoff_t = t - ent_win_ms
+        q_len = len(queue_t)
+        while queue_head < q_len and queue_t[queue_head] < cutoff_t:
+            om = queue_m[queue_head]
+            oc_m = mask_counts[om]
+            mask_counts[om] = oc_m - 1
+            sum_m_clog2 += clog2[oc_m - 1] - clog2[oc_m]
             mask_total -= 1
-            if old_code >= 0:
-                transition_counts[old_code] -= 1
-                if transition_counts[old_code] == 0:
-                    active_transitions.discard(old_code)
+            ocode = queue_c[queue_head]
+            if ocode >= 0:
+                oc_t = transition_counts[ocode]
+                transition_counts[ocode] = oc_t - 1
+                sum_t_clog2 += clog2[oc_t - 1] - clog2[oc_t]
                 transition_total -= 1
             queue_head += 1
 
-        # Fast entropy over active non-zero subsets
         if mask_total > 0:
-            ent_m = 0.0
-            for m in range(16):
-                c = mask_counts[m]
-                if c > 0:
-                    p = c / mask_total
-                    ent_m -= p * math.log2(p)
-            entropy_mask = _clamp(ent_m / 4.0, 0.0, 1.0)
+            em = (_log2(mask_total) - sum_m_clog2 / mask_total) * 0.25
+            entropy_mask = 0.0 if em < 0.0 else (1.0 if em > 1.0 else em)
         else:
+            sum_m_clog2 = 0.0
             entropy_mask = 0.0
 
-        if transition_total > 0 and active_transitions:
-            ent_t = 0.0
-            for code in active_transitions:
-                c = transition_counts[code]
-                if c > 0:
-                    p = c / transition_total
-                    ent_t -= p * math.log2(p)
-            entropy_transition = _clamp(ent_t / 8.0, 0.0, 1.0)
+        if transition_total > 0:
+            et = (_log2(transition_total) - sum_t_clog2 / transition_total) * 0.125
+            entropy_transition = 0.0 if et < 0.0 else (1.0 if et > 1.0 else et)
         else:
+            sum_t_clog2 = 0.0
             entropy_transition = 0.0
 
-        row_chord = (row["row_size"] - 1) / 3.0
-        same_hand_chord = (max(0, row["left_count"] - 1) + max(0, row["right_count"] - 1)) / 2.0
+        row_chord = (rsz - 1) / 3.0
+        same_hand_chord = ((lc - 1 if lc > 1 else 0) + (rc - 1 if rc > 1 else 0)) * 0.5
 
-        hand_rates = []
-        for h in range(2):
-            if hand_masks[h] == 0:
-                continue
-            hdt = dt_hand[h] if math.isfinite(dt_hand[h]) else 1000.0
-            rate = _strain_rate(hdt, r_hand["base"], r_hand["offset"], r_hand["power"], r_hand["cap"])
-            hand_rates.append(rate)
-            hand_stamina[h] = _decay(hand_stamina[h], rate, hdt, cfg["stamina_in"]["hand_tau"])
-        for h in range(2):
-            if hand_masks[h] == 0:
-                hand_stamina[h] = _decay(hand_stamina[h], 0.0, dt_row, cfg["stamina_in"]["hand_tau"])
-
-        hand_max = max(hand_rates) if hand_rates else 0.0
-        hand_mean = sum(hand_rates) / len(hand_rates) if hand_rates else 0.0
-
-        speed_in = (
-            cfg["speed_in"]["w_row"] * _strain_rate(dt_row, r_cfg["base"], r_cfg["offset"], r_cfg["power"], r_cfg["cap"])
-            + cfg["speed_in"]["w_hand_max"] * hand_max
-            + cfg["speed_in"]["w_hand_mean"] * hand_mean
-        )
-        jack_in = jack_max * (1.0 + cfg["jack_in"]["w_chord"] * row_chord + cfg["jack_in"]["w_anchor"] * anchor_row)
+        hand_max = 0.0
+        hand_mean = 0.0
         hand_in = 0.0
-        for h in range(2):
-            if hand_masks[h] == 0:
-                continue
-            hdt = dt_hand[h] if math.isfinite(dt_hand[h]) else 1000.0
-            base_rate = _strain_rate(hdt, r_hand["base"], r_hand["offset"], r_hand["power"], r_hand["cap"])
-            fast_rate = _strain_rate(hdt, r_fast["base"], r_fast["offset"], r_fast["power"], r_fast["cap"])
-            hand_in = max(hand_in, cfg["hand_in"]["w_base"] * base_rate + cfg["hand_in"]["w_rotation"] * rotation[h] * fast_rate)
+        if left and right:
+            hdt0 = dt_h0 if dt_h0 > 0.0 else 1000.0
+            eff0 = hdt0 + rh_o
+            if eff0 < 16.0:
+                eff0 = 16.0
+            br0 = (rh_b / eff0) ** rh_p
+            br0 = rh_cap if br0 > rh_cap else (br0 if _isfinite(br0) else 0.0)
+            hs0 = hs0 * _exp(hdt0 * inv_hand_tau) + br0
+            eff0f = hdt0 + rf_o
+            if eff0f < 16.0:
+                eff0f = 16.0
+            fr0 = (rf_b / eff0f) ** rf_p
+            fr0 = rf_cap if fr0 > rf_cap else (fr0 if _isfinite(fr0) else 0.0)
+            hi0 = hd_w_base * br0 + hd_w_rot * rot0 * fr0
 
-        body = max(0, row["row_size"] - 2) * _strain_rate(dt_row, body_r["base"], body_r["offset"], body_r["power"], body_r["cap"])
-        chord_in = row_chord * (1.0 + cfg["chord_in"]["w_speed"] * speed_in) + cfg["chord_in"]["w_same_hand"] * same_hand_chord + body
-        chordjack_in = row_chord * (
-            cfg["chordjack_in"]["w_jack"] * jack_in
-            + cfg["chordjack_in"]["w_overlap"] * same_hand_overlap
-            + cfg["chordjack_in"]["w_hand"] * hand_in
-        )
-        rhythm_chaos = min(2.0, abs(math.log2((dt_row + 24.0) / (prev_dt_row + 24.0)))) / 2.0 if prev_mask else 0.0
+            hdt1 = dt_h1 if dt_h1 > 0.0 else 1000.0
+            eff1 = hdt1 + rh_o
+            if eff1 < 16.0:
+                eff1 = 16.0
+            br1 = (rh_b / eff1) ** rh_p
+            br1 = rh_cap if br1 > rh_cap else (br1 if _isfinite(br1) else 0.0)
+            hs1 = hs1 * _exp(hdt1 * inv_hand_tau) + br1
+            eff1f = hdt1 + rf_o
+            if eff1f < 16.0:
+                eff1f = 16.0
+            fr1 = (rf_b / eff1f) ** rf_p
+            fr1 = rf_cap if fr1 > rf_cap else (fr1 if _isfinite(fr1) else 0.0)
+            hi1 = hd_w_base * br1 + hd_w_rot * rot1 * fr1
+
+            hand_max = br0 if br0 >= br1 else br1
+            hand_mean = (br0 + br1) * 0.5
+            hand_in = hi0 if hi0 >= hi1 else hi1
+            last_h0 = t
+            prev_hm0 = left
+            last_h1 = t
+            prev_hm1 = right
+        elif left:
+            hdt0 = dt_h0 if dt_h0 > 0.0 else 1000.0
+            eff0 = hdt0 + rh_o
+            if eff0 < 16.0:
+                eff0 = 16.0
+            br0 = (rh_b / eff0) ** rh_p
+            br0 = rh_cap if br0 > rh_cap else (br0 if _isfinite(br0) else 0.0)
+            hs0 = hs0 * _exp(hdt0 * inv_hand_tau) + br0
+            hs1 = hs1 * _exp(dt_row * inv_hand_tau)
+            eff0f = hdt0 + rf_o
+            if eff0f < 16.0:
+                eff0f = 16.0
+            fr0 = (rf_b / eff0f) ** rf_p
+            fr0 = rf_cap if fr0 > rf_cap else (fr0 if _isfinite(fr0) else 0.0)
+            hand_max = br0
+            hand_mean = br0
+            hand_in = hd_w_base * br0 + hd_w_rot * rot0 * fr0
+            last_h0 = t
+            prev_hm0 = left
+        elif right:
+            hdt1 = dt_h1 if dt_h1 > 0.0 else 1000.0
+            eff1 = hdt1 + rh_o
+            if eff1 < 16.0:
+                eff1 = 16.0
+            br1 = (rh_b / eff1) ** rh_p
+            br1 = rh_cap if br1 > rh_cap else (br1 if _isfinite(br1) else 0.0)
+            hs1 = hs1 * _exp(hdt1 * inv_hand_tau) + br1
+            hs0 = hs0 * _exp(dt_row * inv_hand_tau)
+            eff1f = hdt1 + rf_o
+            if eff1f < 16.0:
+                eff1f = 16.0
+            fr1 = (rf_b / eff1f) ** rf_p
+            fr1 = rf_cap if fr1 > rf_cap else (fr1 if _isfinite(fr1) else 0.0)
+            hand_max = br1
+            hand_mean = br1
+            hand_in = hd_w_base * br1 + hd_w_rot * rot1 * fr1
+            last_h1 = t
+            prev_hm1 = right
+        else:
+            dec_h = _exp(dt_row * inv_hand_tau)
+            hs0 *= dec_h
+            hs1 *= dec_h
+
+        eff_r = dt_row + r_o
+        if eff_r < 16.0:
+            eff_r = 16.0
+        rr = (r_b / eff_r) ** r_p
+        rr = r_cap if rr > r_cap else (rr if _isfinite(rr) else 0.0)
+        speed_in = sp_w_row * rr + sp_w_hmax * hand_max + sp_w_hmean * hand_mean
+        jack_in = jack_max * (1.0 + jk_w_chord * row_chord + jk_w_anchor * anchor_row)
+
+        if rsz > 2:
+            eff_bd = dt_row + bd_o
+            if eff_bd < 16.0:
+                eff_bd = 16.0
+            bdr = (bd_b / eff_bd) ** bd_p
+            bdr = bd_cap if bdr > bd_cap else (bdr if _isfinite(bdr) else 0.0)
+            body = (rsz - 2) * bdr
+        else:
+            body = 0.0
+        chord_in = row_chord * (1.0 + ch_w_speed * speed_in) + ch_w_sh * same_hand_chord + body
+        chordjack_in = row_chord * (cj_w_jack * jack_in + cj_w_ovlp * same_hand_overlap + cj_w_hand * hand_in)
+
+        if prev_mask:
+            lg = abs(_log2((dt_row + 24.0) / (prev_dt_row + 24.0)))
+            rhythm_chaos = (2.0 if lg > 2.0 else lg) * 0.5
+        else:
+            rhythm_chaos = 0.0
         tech_in = (
-            cfg["tech_in"]["w_chaos"] * rhythm_chaos
-            + cfg["tech_in"]["w_entropy"] * entropy_mask
-            + cfg["tech_in"]["w_transition"] * entropy_transition
-            + cfg["tech_in"]["w_change"] * (1.0 if mask != prev_mask else 0.0)
+            tc_w_chaos * rhythm_chaos
+            + tc_w_ent * entropy_mask
+            + tc_w_trans * entropy_transition
+            + (tc_w_chg if mask != prev_mask else 0.0)
         )
-        nps1k = row["nps"].get(1000.0, 0.0) or 0.0
-        nps4k = row["nps"].get(4000.0, 0.0) or 0.0
-        log_base = cfg["stamina_in"]["log_base"]
         stamina_in = (
-            cfg["stamina_in"]["w_nps1k"] * math.log1p(nps1k) / math.log(log_base)
-            + cfg["stamina_in"]["w_nps4k"] * math.log1p(nps4k) / math.log(log_base)
-            + cfg["stamina_in"]["w_hand"] * max(hand_stamina)
+            st_w_1k * _log1p(nps1k_arr[idx_r]) * inv_log_base
+            + st_w_4k * _log1p(nps4k_arr[idx_r]) * inv_log_base
+            + st_w_hand * (hs0 if hs0 >= hs1 else hs1)
         )
-        d1, d2 = cfg["course_in"]["dur_gate"]
-        b1, b2 = cfg["course_in"]["break_damp"]
-        course_in = stamina_in * _gate(activity["active_duration_s"], d1, d2) * (1.0 - cfg["course_in"]["w_break"] * _gate(activity["break_density"], b1, b2))
+        course_in = stamina_in * course_factor
 
-        inputs = {
-            "speed": speed_in, "hand": hand_in, "jack": jack_in, "chordjack": chordjack_in,
-            "tech": tech_in, "stamina": stamina_in, "course": course_in,
-        }
-        for name in stream_names:
-            sc = streams_cfg[name]
-            st = states[name]
-            st["burst"] = _decay(st["burst"], inputs[name], dt_row, sc["burst_tau"])
-            st["sustain"] = _decay(st["sustain"], inputs[name], dt_row, sc["sustain_tau"])
-            series[name].append(sc["burst_mix"] * st["burst"] + (1.0 - sc["burst_mix"]) * st["sustain"])
+        b_sp = b_sp * _exp(dt_row * inv_b_sp) + speed_in
+        s_sp = s_sp * _exp(dt_row * inv_s_sp) + speed_in
+        v_sp = bm_sp * b_sp + sm_sp * s_sp
+        ser_sp[idx_r] = v_sp
 
-        raw = sum(cfg["stream_weights"][name] * series[name][-1] for name in stream_names)
-        local_raw.append(raw)
+        b_hd = b_hd * _exp(dt_row * inv_b_hd) + hand_in
+        s_hd = s_hd * _exp(dt_row * inv_s_hd) + hand_in
+        v_hd = bm_hd * b_hd + sm_hd * s_hd
+        ser_hd[idx_r] = v_hd
 
-        for c in range(4):
-            if (mask & (1 << c)) != 0:
-                last_col_time[c] = t
-        for h in range(2):
-            if hand_masks[h] != 0:
-                last_hand_time[h] = t
-                prev_hand_mask[h] = hand_masks[h]
+        b_jk = b_jk * _exp(dt_row * inv_b_jk) + jack_in
+        s_jk = s_jk * _exp(dt_row * inv_s_jk) + jack_in
+        v_jk = bm_jk * b_jk + sm_jk * s_jk
+        ser_jk[idx_r] = v_jk
+
+        b_cj = b_cj * _exp(dt_row * inv_b_cj) + chordjack_in
+        s_cj = s_cj * _exp(dt_row * inv_s_cj) + chordjack_in
+        v_cj = bm_cj * b_cj + sm_cj * s_cj
+        ser_cj[idx_r] = v_cj
+
+        b_tc = b_tc * _exp(dt_row * inv_b_tc) + tech_in
+        s_tc = s_tc * _exp(dt_row * inv_s_tc) + tech_in
+        v_tc = bm_tc * b_tc + sm_tc * s_tc
+        ser_tc[idx_r] = v_tc
+
+        b_st = b_st * _exp(dt_row * inv_b_st) + stamina_in
+        s_st = s_st * _exp(dt_row * inv_s_st) + stamina_in
+        v_st = bm_st * b_st + sm_st * s_st
+        ser_st[idx_r] = v_st
+
+        b_co = b_co * _exp(dt_row * inv_b_co) + course_in
+        s_co = s_co * _exp(dt_row * inv_s_co) + course_in
+        v_co = bm_co * b_co + sm_co * s_co
+        ser_co[idx_r] = v_co
+
+        local_raw[idx_r] = (
+            w_sp * v_sp + w_hd * v_hd + w_jk * v_jk + w_cj * v_cj
+            + w_tc * v_tc + w_st * v_st + w_co * v_co
+        )
 
         prev_row_time = t
         prev_dt_row = dt_row
         prev_mask = mask
+
+    series = {
+        "speed": ser_sp, "hand": ser_hd, "jack": ser_jk, "chordjack": ser_cj,
+        "tech": ser_tc, "stamina": ser_st, "course": ser_co,
+    }
+    col_counts = (col0, col1, col2, col3)
 
     if local_raw:
         sorted_raw = sorted(local_raw)
@@ -424,16 +721,13 @@ def compute_bio_curve(rows, cfg):
         peak_to_sustain_gap = 0.0
 
     # ── Sustained-density and timing-texture summary ──────────────────────────────
-    # Rolling-NPS and interval percentiles expose the sustained density level
-    # (flatness) and the speed texture so the meta-layer can condition its
-    # correction. Continuous functions only.
-    nps1k_sorted = sorted((row.get("nps", {}).get(1000.0, 0.0) or 0.0) for row in rows)
-    nps4k_sorted = sorted((row.get("nps", {}).get(4000.0, 0.0) or 0.0) for row in rows)
+    nps1k_sorted = sorted(nps1k_arr)
+    nps4k_sorted = sorted(nps4k_arr)
     q50_1k = _quantile(nps1k_sorted, 0.50)
     q75_1k = _quantile(nps1k_sorted, 0.75)
     q90_1k = _quantile(nps1k_sorted, 0.90)
     q97_1k = _quantile(nps1k_sorted, 0.97)
-    log_nps_vals = [math.log1p(max(0.0, v)) / math.log(cfg["stamina_in"]["log_base"]) for v in nps1k_sorted]
+    log_nps_sum = sum(_log1p(v if v > 0.0 else 0.0) for v in nps1k_sorted) * inv_log_base
     dt_row_sorted = sorted(dt_row_vals)
     dt_hand_sorted = sorted(dt_hand_vals)
     dt_same_sorted = sorted(dt_same_vals)
@@ -445,7 +739,7 @@ def compute_bio_curve(rows, cfg):
         "nps4k_q75": _quantile(nps4k_sorted, 0.75),
         "nps4k_q90": _quantile(nps4k_sorted, 0.90),
         "nps1k_flatness": _clamp(q50_1k / max(q97_1k, 1e-6), 0.0, 1.0),
-        "log_nps1k_mean": sum(log_nps_vals) / max(len(log_nps_vals), 1),
+        "log_nps1k_mean": log_nps_sum / max(n_rows, 1),
         "dt_row_q25": _quantile(dt_row_sorted, 0.25),
         "dt_row_q50": _quantile(dt_row_sorted, 0.50),
         "dt_row_q75": _quantile(dt_row_sorted, 0.75),
@@ -457,19 +751,19 @@ def compute_bio_curve(rows, cfg):
 
     stats = {
         **activity,
-        "chord_rate": chord_rows / max(len(rows), 1),
-        "three_rate": three_rows / max(len(rows), 1),
-        "overlap_rate": overlap_events_total / max(len(rows), 1),
+        "chord_rate": chord_rows / max(n_rows, 1),
+        "three_rate": three_rows / max(n_rows, 1),
+        "overlap_rate": overlap_events_total / max(n_rows, 1),
         "rotation_rate": rotation_total / max(eligible_hand, 1),
-        "same_hand_q10": _quantile(sorted(dt_hand_vals), 0.10) if dt_hand_vals else 0.0,
+        "same_hand_q10": _quantile(dt_hand_sorted, 0.10) if dt_hand_sorted else 0.0,
         "fast_jack_rate": fast_jack_strength_total / max(len(dt_same_vals), 1),
-        "anchor_rate": anchor_strength_total / max(len(rows), 1),
-        "anchor_imbalance": (max(col_counts) - min(col_counts)) / max(len(rows), 1) if rows else 0.0,
+        "anchor_rate": anchor_strength_total / max(n_rows, 1),
+        "anchor_imbalance": (max(col_counts) - min(col_counts)) / max(n_rows, 1) if n_rows else 0.0,
         "hand_bias": abs(left_load - right_load) / max(left_load, right_load, 1e-6),
         "peak_to_sustain_gap": peak_to_sustain_gap,
         **sustain_stats,
     }
-    return {"series": series, "local_raw": local_raw, "stats": stats, "n_rows": len(rows)}
+    return {"series": series, "local_raw": local_raw, "stats": stats, "n_rows": n_rows}
 
 
 def _quantile(sorted_vals, q):
@@ -485,17 +779,16 @@ def _quantile(sorted_vals, q):
 def _summarize(values, cfg):
     if not values:
         return {"aggregate": 0.0}
-    import numpy as np
-    sorted_vals = np.sort(np.asarray(values, dtype=float))
+    sorted_vals = _np.sort(_np.asarray(values, dtype=float))
     n = len(sorted_vals)
     q50 = _quantile(sorted_vals, 0.50)
     q75 = _quantile(sorted_vals, 0.75)
     q90 = _quantile(sorted_vals, 0.90)
     q97 = _quantile(sorted_vals, 0.97)
     tail_count = max(1, math.ceil(n * cfg["tail_ratio"]))
-    tail_mean = float(np.mean(sorted_vals[n - tail_count:]))
+    tail_mean = float(_np.mean(sorted_vals[n - tail_count:]))
     p = cfg["power_mean_p"]
-    power_mean = float(np.mean(sorted_vals ** p) ** (1.0 / p))
+    power_mean = float(_np.mean(sorted_vals ** p) ** (1.0 / p))
     agg = (cfg["agg"]["q97"] * q97 + cfg["agg"]["q90"] * q90
            + cfg["agg"]["tail"] * tail_mean + cfg["agg"]["q75"] * q75
            + cfg["agg"]["power"] * power_mean + cfg["agg"]["q50"] * q50)

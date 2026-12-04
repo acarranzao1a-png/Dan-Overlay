@@ -36,18 +36,24 @@ def _find_ffmpeg() -> str | None:
         p = os.path.join(mei, "ffmpeg.exe")
         if os.path.isfile(p):
             return p
+    else:
+        local_bin = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg", local_bin)
+        if os.path.isfile(p):
+            return p
     return shutil.which("ffmpeg")
 
 _FFMPEG_PATH = _find_ffmpeg()
 
 # ── constants ────────────────────────────────────────────────────────────
 TOSU_AUDIO_URL = "http://127.0.0.1:24050/files/beatmap/audio"
-SAMPLE_RATE    = 44100
+SAMPLE_RATE    = 22050 # 22.05 kHz mono int16 = 4x less RAM than 44.1 kHz float32
 NUM_BANDS      = 32
-CHUNK_MS       = 10    # real audio window (ms); zero-padded to FFT_N for full resolution
-FFT_N          = 8192  # zero-pad target: 5.38 Hz/bin, covers all log bands with only 10ms audio
-FFT_FPS        = 30    # 30fps push keeps IPC overhead low; JS rAF lerp interpolates to 60fps smoothly
-LOOKAHEAD_MS  = 33    # match 30fps cadence (~33ms/frame)
+CHUNK_MS       = 16    # ~352 samples at 22050 Hz; zero-padded to FFT_N
+FFT_N          = 2048  # 10.77 Hz/bin; 4x faster FFT than 8192 with full log coverage
+FFT_FPS        = 30    # 30fps push keeps IPC overhead low; JS rAF lerp interpolates smoothly
+LOOKAHEAD_MS   = 33    # match 30fps cadence (~33ms/frame)
+_INV_I16       = np.float32(1.0 / 32768.0)
 
 # RMS silence gate: chunks below this level are treated as silence.
 # Calibrated for 16-bit audio normalised to [-1, 1].  Music is typically
@@ -70,14 +76,20 @@ class AudioVisualizer:
 
         self._lock = threading.Lock()
 
-        # logarithmic band edges: 20 Hz → 18 kHz
-        # Subtract a small epsilon from the lower bound so the 20 Hz FFT bin
-        # (which lands at 19.9999... due to floating-point) is captured in band 0.
+        # Precompute FFT bin slices once (avoids 32 full-array boolean masks every 33ms)
         self._band_edges = np.logspace(
             np.log10(20 - 0.5),
-            np.log10(min(18000, SAMPLE_RATE // 2)),
+            np.log10(min(11000, SAMPLE_RATE // 2)),
             NUM_BANDS + 1,
         )
+        freqs = np.fft.rfftfreq(FFT_N, 1.0 / SAMPLE_RATE)
+        self._band_slices: list[tuple[int, int]] = []
+        for i in range(NUM_BANDS):
+            lo = int(np.searchsorted(freqs, self._band_edges[i], side="left"))
+            hi = int(np.searchsorted(freqs, self._band_edges[i + 1], side="left"))
+            self._band_slices.append((lo, hi))
+        self._hanning_cache: dict[int, np.ndarray] = {}
+        self._padded = np.zeros(FFT_N, dtype=np.float32)
 
         # Set to False on first failed evaluate_js (window closed/disposed)
         # so we stop pushing immediately and suppress further pywebview errors.
@@ -143,71 +155,65 @@ class AudioVisualizer:
             if estado_global.get("game") == "etterna" or _FFMPEG_PATH is None:
                 return   # ffmpeg disabled in Etterna mode or not available
 
-            audio_content = None
             audio_path = estado_global.get("audio_path", "")
-            if audio_path and os.path.isfile(audio_path):
+            use_file = bool(audio_path and os.path.isfile(audio_path))
+            audio_content = None
+            if not use_file:
                 try:
-                    with open(audio_path, "rb") as af:
-                        audio_content = af.read()
-                except Exception:
-                    audio_content = None
-
-            if not audio_content:
-                try:
-                    resp = requests.get(TOSU_AUDIO_URL, timeout=10)
+                    resp = requests.get(TOSU_AUDIO_URL, timeout=10, proxies={"http": None, "https": None})
                     if resp.status_code == 200:
                         audio_content = resp.content
                 except Exception:
                     return
-
-            if not audio_content:
-                return
+                if not audio_content:
+                    return
 
             # Map changed while we were downloading → discard this result.
             if estado_global.get("music_md5", "") != md5:
                 return
 
-            # Decode audio to raw 16-bit PCM via ffmpeg subprocess.
-            # ffmpeg auto-detects the input format (mp3, ogg, etc.) so we
-            # don't need ffprobe at all.  Output: mono, 44100 Hz, s16le.
+            # Decode audio directly to compact mono 22050 Hz 16-bit PCM.
+            # Pass audio_path straight to ffmpeg when available (zero full-file RAM copy).
+            cmd = [
+                _FFMPEG_PATH,
+                "-v", "error",
+                "-i", audio_path if use_file else "pipe:0",
+                "-vn",
+                "-f", "s16le",
+                "-acodec", "pcm_s16le",
+                "-ar", str(SAMPLE_RATE),
+                "-ac", "1",
+                "pipe:1",
+            ]
             proc = subprocess.run(
-                [
-                    _FFMPEG_PATH,
-                    "-i", "pipe:0",        # read from stdin
-                    "-f", "s16le",         # raw PCM output
-                    "-acodec", "pcm_s16le",
-                    "-ar", str(SAMPLE_RATE),
-                    "-ac", "1",            # mono
-                    "pipe:1",              # write to stdout
-                ],
-                input=resp.content,
+                cmd,
+                input=None if use_file else audio_content,
                 capture_output=True,
                 timeout=30,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
-            if proc.returncode != 0:
+            audio_content = None
+            if proc.returncode != 0 or not proc.stdout:
                 return
 
-            raw = np.frombuffer(proc.stdout, dtype=np.int16).astype(np.float32)
-            raw /= 32768.0  # 16-bit → [-1, 1]
-
-            if len(raw) < SAMPLE_RATE:
+            # Keep int16 directly (2 bytes/sample instead of float32 4 bytes/sample).
+            raw_i16 = np.frombuffer(proc.stdout, dtype=np.int16)
+            if len(raw_i16) < SAMPLE_RATE:
                 return   # too short to be useful
 
-            duration_ms = (len(raw) / SAMPLE_RATE) * 1000.0
+            duration_ms = (len(raw_i16) / SAMPLE_RATE) * 1000.0
 
-            # ── Reference RMS ──────────────────────────────────────────
-            # 90th-percentile RMS across 1-second windows captures the
-            # song's loud level without being skewed by peaks or silence.
-            win_size  = SAMPLE_RATE
-            rms_vals  = [
-                float(np.sqrt(np.mean(raw[i : i + win_size] ** 2)))
-                for i in range(0, len(raw) - win_size, win_size)
-            ]
+            # ── Reference RMS (computed in small int16 slices: ~0 extra peak RAM) ──
+            win_size = SAMPLE_RATE
+            rms_vals = []
+            inv_scale = 1.0 / 32768.0
+            for i in range(0, len(raw_i16) - win_size, win_size):
+                seg = raw_i16[i : i + win_size].astype(np.float32)
+                rms_vals.append(float(np.sqrt(np.mean(seg * seg))) * inv_scale)
             ref = float(np.percentile(rms_vals, 90)) if rms_vals else MIN_REF_RMS
 
             with self._lock:
-                self._samples      = raw
+                self._samples      = raw_i16
                 self._duration_ms  = duration_ms
                 self._ref_rms      = max(ref, MIN_REF_RMS)
                 self._loaded_md5   = md5
@@ -246,52 +252,47 @@ class AudioVisualizer:
             if end - start < 64:
                 return [0.0] * NUM_BANDS
 
-            chunk   = self._samples[start:end].copy()
+            chunk   = self._samples[start:end].astype(np.float32) * _INV_I16
             ref_rms = self._ref_rms
 
         # ── Silence gate ────────────────────────────────────────────
-        # Check BEFORE FFT. If the audio chunk is truly silent, return
-        # zeros — don't feed noise through FFT+normalize.
-        rms = float(np.sqrt(np.mean(chunk ** 2)))
+        rms = float(np.sqrt(np.mean(chunk * chunk)))
         if rms < SILENCE_RMS:
             return [0.0] * NUM_BANDS
 
-        # Amplitude scale: how loud this moment is relative to the song.
-        # Clamp to [0, 1] so peaks don't blast to infinity.
         amp_scale = min(1.0, rms / ref_rms)
 
-        # ── FFT ─────────────────────────────────────────────────────
-        # Apply Hanning window to the real audio chunk, then zero-pad to FFT_N.
-        # Zero-padding keeps bin_hz = 44100/8192 = 5.38 Hz (same resolution
-        # as a 150ms window) while the real audio window stays 50ms for sync.
-        padded = np.zeros(FFT_N, dtype=np.float32)
-        window = np.hanning(len(chunk))
-        padded[:len(chunk)] = chunk * window
+        # ── FFT (reusable zero-padded buffer + precomputed window & slices) ──
+        n_c = len(chunk)
+        win = self._hanning_cache.get(n_c)
+        if win is None:
+            win = np.hanning(n_c).astype(np.float32)
+            if len(self._hanning_cache) > 8:
+                self._hanning_cache.clear()
+            self._hanning_cache[n_c] = win
+        padded = self._padded
+        padded[:n_c] = chunk * win
+        if n_c < FFT_N:
+            padded[n_c:] = 0.0
         fft_mag = np.abs(np.fft.rfft(padded))
-        freqs   = np.fft.rfftfreq(FFT_N, 1.0 / SAMPLE_RATE)
 
         bands: list[float] = []
-        for i in range(NUM_BANDS):
-            mask = (freqs >= self._band_edges[i]) & (freqs < self._band_edges[i + 1])
-            bands.append(float(np.mean(fft_mag[mask])) if np.any(mask) else -1.0)
+        for lo, hi in self._band_slices:
+            bands.append(float(fft_mag[lo:hi].mean()) if hi > lo else -1.0)
 
         # Fill any bands that had no FFT bins (logarithmic gaps at low freq)
-        # using linear interpolation from nearest valid neighbors.
         for i in range(NUM_BANDS):
             if bands[i] >= 0:
                 continue
-            lo = next((bands[j] for j in range(i - 1, -1, -1) if bands[j] >= 0), 0.0)
-            hi = next((bands[j] for j in range(i + 1, NUM_BANDS) if bands[j] >= 0), 0.0)
-            bands[i] = (lo + hi) / 2.0
+            lo_v = next((bands[j] for j in range(i - 1, -1, -1) if bands[j] >= 0), 0.0)
+            hi_v = next((bands[j] for j in range(i + 1, NUM_BANDS) if bands[j] >= 0), 0.0)
+            bands[i] = (lo_v + hi_v) * 0.5
 
-        # ── Normalize ───────────────────────────────────────────────
-        # Shape = frequency content (relative to each other).
-        # Scale = actual loudness at this moment (amp_scale).
-        # Result: quiet = small bars, loud = tall bars, silence = no bars.
         mx = max(bands)
         if mx == 0:
             return [0.0] * NUM_BANDS
-        return [min(1.0, (b / mx) * amp_scale) for b in bands]
+        inv_mx = amp_scale / mx
+        return [round(min(1.0, b * inv_mx), 3) for b in bands]
 
     # ── push to JS ───────────────────────────────────────────────────
     def _push(self, window, bands: list[float] | None, active: bool,

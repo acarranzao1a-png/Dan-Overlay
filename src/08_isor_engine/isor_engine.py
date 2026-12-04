@@ -16,7 +16,8 @@ import json
 import math
 import os
 import sys
-from collections import defaultdict
+import threading
+from collections import OrderedDict, defaultdict
 import numpy as np
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +43,7 @@ from strain import (
 )
 
 _ISOR_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=5, thread_name_prefix="ISOR-Worker")
+_DP_BRACKET_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="ISOR-Bracket")
 
 # ── Dan Definitions ───────────────────────────────────────────────────────────
 
@@ -565,6 +567,24 @@ RICE_MODEL_DP_OFFSET = 0.5
 RICE_MODEL_GATE = (12.0, 15.0)
 
 
+def _hydrate_blin(blin):
+    """Hydrate a b_lin block into contiguous float64 NumPy arrays and drop raw JSON lists."""
+    bl = dict(blin)
+    bl["_mean"] = np.asarray(bl["mean"], dtype=np.float64)
+    sc = np.asarray(bl["scale"], dtype=np.float64)
+    bl["_scale"] = np.where(sc > 1e-12, sc, 1.0)
+    bl["_coef"] = np.asarray(bl["coef"], dtype=np.float64)
+    bl["_intercept"] = float(bl["intercept"])
+    for raw_k in ("mean", "scale", "coef"):
+        bl.pop(raw_k, None)
+    return bl
+
+
+def _compact_trees(trees):
+    """Convert JSON nested tree lists into compact immutable tuples (lower RAM + faster walk)."""
+    return tuple(tuple(tuple(n) for n in nodes) for nodes in trees)
+
+
 def _hydrate_kernel_block(kern):
     """Hydrate a single serialized RBF/Matern kernel block into contiguous NumPy arrays."""
     k = dict(kern)
@@ -579,6 +599,13 @@ def _hydrate_kernel_block(kern):
     k["_scale"] = np.where(np.abs(sc) > 1e-12, sc, 1.0)
     if k.get("lambdas") is not None:
         k["_lambdas"] = np.asarray(k["lambdas"], dtype=np.float64)
+    if isinstance(k.get("b_lin"), dict):
+        k["b_lin"] = _hydrate_blin(k["b_lin"])
+    if isinstance(k.get("idx"), list):
+        k["idx"] = tuple(k["idx"])
+    # Free duplicate raw JSON lists/strings now represented by NumPy arrays
+    for raw_k in ("sv_b64", "sv_norm2", "dual_coef", "mean", "scale", "lambdas"):
+        k.pop(raw_k, None)
     return k
 
 
@@ -598,16 +625,41 @@ def _hydrate_rice_model(raw_model):
             name: (_hydrate_kernel_block(kb) if isinstance(kb, dict) and kb.get("sv_b64") is not None else kb)
             for name, kb in k_mems.items()
         }
-    # Hydrate E4 named b_lin blocks (if per-member) and top-level b_lin
+    # Hydrate E4 GBDT bags (compact tree tuples + pre-hydrated per-member b_lin)
+    g_mems = m.get("gbdt_members")
+    if isinstance(g_mems, dict):
+        new_gm = {}
+        for name, bag in g_mems.items():
+            if isinstance(bag, dict):
+                nb = dict(bag)
+                if isinstance(nb.get("b_lin"), dict):
+                    nb["b_lin"] = _hydrate_blin(nb["b_lin"])
+                if isinstance(nb.get("idx"), list):
+                    nb["idx"] = tuple(nb["idx"])
+                if isinstance(nb.get("mean"), list):
+                    nb["mean"] = tuple(nb["mean"])
+                if isinstance(nb.get("scale"), list):
+                    nb["scale"] = tuple(nb["scale"])
+                if isinstance(nb.get("seeds"), list):
+                    new_seeds = []
+                    for sd in nb["seeds"]:
+                        nsd = dict(sd)
+                        if isinstance(nsd.get("trees"), list):
+                            nsd["trees"] = _compact_trees(nsd["trees"])
+                        new_seeds.append(nsd)
+                    nb["seeds"] = tuple(new_seeds)
+                new_gm[name] = nb
+            else:
+                new_gm[name] = bag
+        m["gbdt_members"] = new_gm
+    if isinstance(m.get("trees"), list):
+        m["trees"] = _compact_trees(m["trees"])
+    if isinstance(m.get("hgb_trees"), list):
+        m["hgb_trees"] = _compact_trees(m["hgb_trees"])
+    # Hydrate top-level b_lin
     blin = m.get("b_lin")
     if isinstance(blin, dict):
-        bl = dict(blin)
-        bl["_mean"] = np.asarray(bl["mean"], dtype=np.float64)
-        bl["_scale"] = np.where(np.asarray(bl["scale"], dtype=np.float64) > 1e-12,
-                                np.asarray(bl["scale"], dtype=np.float64), 1.0)
-        bl["_coef"] = np.asarray(bl["coef"], dtype=np.float64)
-        bl["_intercept"] = float(bl["intercept"])
-        m["b_lin"] = bl
+        m["b_lin"] = _hydrate_blin(blin)
     # Hydrate E4 ISOR-Phys96 pure-NumPy sequence psychometric models
     p96 = m.get("phys96")
     if isinstance(p96, dict) and isinstance(p96.get("models"), list):
@@ -637,6 +689,7 @@ def _hydrate_rice_model(raw_model):
                 "_b0": b0, "_p": float(p_val),
             })
         p_h["_models"] = hm
+        p_h.pop("models", None)
         m["phys96"] = p_h
     return m
 
@@ -1021,34 +1074,30 @@ def _predict_e4_rice_model(model, triang, raw_sr, features, curve_stats, parsed_
         raw_vals.extend(_e4_slice_regime_summaries(Z_bio, w_sl))
 
     phys17 = _e3_phys17_vec(triang, raw_sr, msd_res, e3_temp)
+    phys17_arr = np.asarray(phys17, dtype=np.float64)
+
+    def _eval_blin(bl):
+        if bl is None:
+            return _rice_blin_predict(model, phys17_arr)
+        if "_coef" in bl:
+            return bl["_intercept"] + float(np.dot(bl["_coef"], (phys17_arr - bl["_mean"]) / bl["_scale"]))
+        sc = np.asarray(bl["scale"], dtype=np.float64)
+        return float(bl["intercept"]) + float(np.dot(
+            np.asarray(bl["coef"], dtype=np.float64),
+            (phys17_arr - np.asarray(bl["mean"], dtype=np.float64)) / np.where(sc > 1e-12, sc, 1.0),
+        ))
 
     # Evaluate each declared member (each has its own b_lin or shared b_lin + C1 ramp!)
     preds = {}
     for mname, bag in (model.get("gbdt_members") or {}).items():
-        bl = bag.get("b_lin")
-        if bl is not None:
-            bh = float(bl["intercept"]) + float(np.dot(
-                np.asarray(bl["coef"], dtype=np.float64),
-                (np.asarray(phys17, dtype=np.float64) - np.asarray(bl["mean"], dtype=np.float64))
-                / np.where(np.asarray(bl["scale"], dtype=np.float64) > 1e-12, np.asarray(bl["scale"], dtype=np.float64), 1.0),
-            ))
-        else:
-            bh = _rice_blin_predict(model, phys17)
+        bh = _eval_blin(bag.get("b_lin"))
         rv_m = raw_vals + [bh, dan_base - bh]
         raw_p = _rice_gbdt_bag_predict(bag, rv_m)
         mr = bag.get("c1_ramp")
         preds[mname] = (dan_base + c1_rice_window(dan_base, mr) * (raw_p - dan_base)) if mr is not None else raw_p
 
     for mname, kb in (model.get("kernel_members") or {}).items():
-        bl = kb.get("b_lin")
-        if bl is not None:
-            bh = float(bl["intercept"]) + float(np.dot(
-                np.asarray(bl["coef"], dtype=np.float64),
-                (np.asarray(phys17, dtype=np.float64) - np.asarray(bl["mean"], dtype=np.float64))
-                / np.where(np.asarray(bl["scale"], dtype=np.float64) > 1e-12, np.asarray(bl["scale"], dtype=np.float64), 1.0),
-            ))
-        else:
-            bh = _rice_blin_predict(model, phys17)
+        bh = _eval_blin(kb.get("b_lin"))
         rv_m = raw_vals + [bh, dan_base - bh]
         rk_vals = [rv_m[j] for j in kb["idx"]]
         raw_p = _rice_kernel_block_predict(kb, rk_vals, pre_b_hat=bh)
@@ -1723,8 +1772,27 @@ _DP_BRACKET_POINTS = {
     (1.00, 1.50): (1.10, 1.25, 1.40),
     (1.50, 2.00): (1.75,),
 }
-_DP_ANCHOR_CACHE: dict[tuple, float] = {}
-_DP_CURVE_CACHE: dict[tuple, tuple] = {}
+_DP_CACHE_LOCK = threading.Lock()
+_DP_ANCHOR_CACHE_MAX = 96
+_DP_CURVE_CACHE_MAX = 48
+_DP_ANCHOR_CACHE: OrderedDict[tuple, float] = OrderedDict()
+_DP_CURVE_CACHE: OrderedDict[tuple, tuple] = OrderedDict()
+
+
+def _dp_cache_get(cache: OrderedDict, key):
+    with _DP_CACHE_LOCK:
+        val = cache.get(key)
+        if val is not None:
+            cache.move_to_end(key)
+        return val
+
+
+def _dp_cache_put(cache: OrderedDict, key, value, max_size: int):
+    with _DP_CACHE_LOCK:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > max_size:
+            cache.popitem(last=False)
 
 
 def _dp_pava(values):
@@ -1762,15 +1830,20 @@ def _raw_post_model_dp(osu_path, rate, parsed, domain):
     return float(res["dp"])
 
 
-def _dp_anchor_value(osu_path, anchor_rate, parsed, domain, known_raw=None):
+def _dp_anchor_value(osu_path, anchor_rate, parsed, domain, known_raw=None, raw_prefetch=None):
     """Monotone post-model DP at a canonical anchor rate (1.00x stays untouched)."""
     r = round(float(anchor_rate), 2)
     key = _dp_cache_base(osu_path) + (r,)
-    hit = _DP_ANCHOR_CACHE.get(key)
+    hit = _dp_cache_get(_DP_ANCHOR_CACHE, key)
     if hit is not None:
         return hit
 
-    val = float(known_raw) if known_raw is not None else _raw_post_model_dp(osu_path, r, parsed, domain)
+    if known_raw is not None:
+        val = float(known_raw)
+    elif raw_prefetch is not None and r in raw_prefetch:
+        val = raw_prefetch[r]
+    else:
+        val = _raw_post_model_dp(osu_path, r, parsed, domain)
     if val is None:
         return None
 
@@ -1779,19 +1852,31 @@ def _dp_anchor_value(osu_path, anchor_rate, parsed, domain, known_raw=None):
     elif r < 1.00:
         idx = _DP_ANCHOR_RATES.index(r)
         hi_r = _DP_ANCHOR_RATES[idx + 1]
-        hi_v = _dp_anchor_value(osu_path, hi_r, parsed, domain)
+        hi_v = _dp_anchor_value(osu_path, hi_r, parsed, domain, raw_prefetch=raw_prefetch)
         out = min(val, hi_v) if hi_v is not None else val
     else:
         idx = _DP_ANCHOR_RATES.index(r)
         lo_r = _DP_ANCHOR_RATES[idx - 1]
-        lo_v = _dp_anchor_value(osu_path, lo_r, parsed, domain)
+        lo_v = _dp_anchor_value(osu_path, lo_r, parsed, domain, raw_prefetch=raw_prefetch)
         out = max(val, lo_v) if lo_v is not None else val
 
-    _DP_ANCHOR_CACHE[key] = out
+    _dp_cache_put(_DP_ANCHOR_CACHE, key, out, _DP_ANCHOR_CACHE_MAX)
     return out
 
 
-def _enforce_monotonic_dp(osu_path, rate, raw_dp, parsed, domain) -> float:
+def _anchor_chain(target_rate: float) -> list[float]:
+    """Anchors needed to compute _dp_anchor_value(target_rate), ordered from 1.00 outward."""
+    r = round(float(target_rate), 2)
+    idx = _DP_ANCHOR_RATES.index(r)
+    idx_one = _DP_ANCHOR_RATES.index(1.00)
+    if idx == idx_one:
+        return [1.00]
+    if idx < idx_one:
+        return [_DP_ANCHOR_RATES[i] for i in range(idx_one, idx - 1, -1)]
+    return [_DP_ANCHOR_RATES[i] for i in range(idx_one, idx + 1)]
+
+
+def _enforce_monotonic_dp(osu_path, rate, raw_dp, parsed, domain) -> float | None:
     """Deterministic, order-independent monotone DP after _RICE_MODEL.
 
     1.00x NM is never passed here (stays bit-identical to benchmark calibration).
@@ -1802,29 +1887,49 @@ def _enforce_monotonic_dp(osu_path, rate, raw_dp, parsed, domain) -> float:
     for a in _DP_ANCHOR_RATES:
         if abs(r - a) < 1e-6:
             v = _dp_anchor_value(osu_path, a, parsed, domain, known_raw=raw_dp)
-            return round(v if v is not None else raw_dp, 2)
+            if v is not None:
+                return round(v, 2)
+            return round(raw_dp, 2) if raw_dp is not None else None
 
     lo = max([a for a in _DP_ANCHOR_RATES if a <= r + 1e-9], default=_DP_ANCHOR_RATES[0])
     hi = min([a for a in _DP_ANCHOR_RATES if a > lo + 1e-9], default=_DP_ANCHOR_RATES[-1])
-    ckey = _dp_cache_base(osu_path) + (lo, hi)
-    curve = _DP_CURVE_CACHE.get(ckey)
+    base_key = _dp_cache_base(osu_path)
+    ckey = base_key + (lo, hi)
+    curve = _dp_cache_get(_DP_CURVE_CACHE, ckey)
     if curve is None:
         rates = [lo] + list(_DP_BRACKET_POINTS.get((lo, hi), ())) + [hi]
-        lo_v = _dp_anchor_value(osu_path, lo, parsed, domain)
-        hi_v = _dp_anchor_value(osu_path, hi, parsed, domain)
+        # Prefetch all uncached anchors in the chain + interior bracket points in parallel
+        needed_anchors = []
+        for a in _anchor_chain(lo) + _anchor_chain(hi):
+            if a not in needed_anchors and _dp_cache_get(_DP_ANCHOR_CACHE, base_key + (a,)) is None:
+                needed_anchors.append(a)
+        interior_pts = list(rates[1:-1])
+        prefetch_rates = list(needed_anchors)
+        for pt in interior_pts:
+            if pt not in prefetch_rates:
+                prefetch_rates.append(pt)
+
+        futs = {
+            pt: _DP_BRACKET_POOL.submit(_raw_post_model_dp, osu_path, pt, parsed, domain)
+            for pt in prefetch_rates
+        }
+        raw_prefetch = {pt: fut.result() for pt, fut in futs.items()}
+
+        lo_v = _dp_anchor_value(osu_path, lo, parsed, domain, raw_prefetch=raw_prefetch)
+        hi_v = _dp_anchor_value(osu_path, hi, parsed, domain, raw_prefetch=raw_prefetch)
         if lo_v is None or hi_v is None:
-            return round(raw_dp, 2)
+            return round(raw_dp, 2) if raw_dp is not None else None
         hi_v = max(hi_v, lo_v)
         vals = [lo_v]
-        for pt in rates[1:-1]:
-            pv = _raw_post_model_dp(osu_path, pt, parsed, domain)
+        for pt in interior_pts:
+            pv = raw_prefetch.get(pt)
             vals.append(pv if pv is not None else 0.5 * (lo_v + hi_v))
         vals.append(hi_v)
         fitted = _dp_pava(vals)
         interior = [min(max(v, lo_v), hi_v) for v in fitted[1:-1]]
         fitted = [lo_v] + (_dp_pava(interior) if interior else []) + [hi_v]
         curve = (tuple(rates), tuple(fitted))
-        _DP_CURVE_CACHE[ckey] = curve
+        _dp_cache_put(_DP_CURVE_CACHE, ckey, curve, _DP_CURVE_CACHE_MAX)
 
     rates, vals = curve
     if r <= rates[0]:
@@ -2016,8 +2121,16 @@ def analyze_beatmap_prototype(osu_path, mod="NM", rate=None, parsed=None, domain
     notes = parsed_eff.get("notes", [])
     _rate_msd = _rate_eff
 
+    # Determine upfront whether DP will be resolved from the monotone anchor bracket
+    _needs_monotone_dp = (not _no_anchor) and (_rate_eff > 0) and (abs(round(float(_rate_eff), 4) - 1.0) > 1e-6)
+    if _needs_monotone_dp:
+        _r_clamped = min(max(float(_rate_eff), _DP_ANCHOR_RATES[0]), _DP_ANCHOR_RATES[-1])
+        _is_dp_anchor = any(abs(_r_clamped - a) < 1e-6 for a in _DP_ANCHOR_RATES)
+    else:
+        _is_dp_anchor = True
+
     # Parallel ingestion: Run Sunny SR, MinaCalc MSD, Feature extraction, and Biomech strain concurrently
-    _need_sr_curves = bool(_RICE_MODEL and _RICE_MODEL.get("schema") == "e4_v1")
+    _need_sr_curves = bool(_RICE_MODEL and _RICE_MODEL.get("schema") == "e4_v1") and _is_dp_anchor
     fut_sunny = _ISOR_POOL.submit(analyze_primary_sr, osu_path, mod=mod, rate=rate, include_curves=_need_sr_curves)
     fut_msd = _ISOR_POOL.submit(calculate_msd, osu_path, rate=_rate_msd)
     fut_feat = _ISOR_POOL.submit(extract_features, parsed_eff)
@@ -2196,23 +2309,38 @@ def analyze_beatmap_prototype(osu_path, mod="NM", rate=None, parsed=None, domain
         (sunny_res.get("strain_graph") or {}).get("times"),
     )
 
-    # Band-limited learned model (legacy hard-gated tree model, E2, E3, or E4 MoE+Phys96).
-    if _RICE_MODEL is not None:
-        _dp_tri_val = float(_lin_dbg["tri"]) if (_lin_dbg and "tri" in _lin_dbg) else float(triang["dp"])
-        triang["dp"] = _predict_e2_rice_model(
-            _RICE_MODEL, triang, raw_sr, features, curve_stats,
-            parsed_eff, bio_res, msd527_res, _dp_tri_val, msd_res=msd_res,
-            sr_curves=sunny_res.get("_sr_curves"),
-        )
-
-    # Monotonicity clamp applied AFTER the rice model so crossing the gate
-    # boundaries (12.0 / 15.0) or tree step changes can never cause a higher
-    # playback rate to report a lower difficulty.  The canonical 1.0x NM result
-    # is left untouched so benchmark calibration is preserved bit-for-bit.
-    if not _no_anchor and _rate_eff > 0 and abs(round(float(_rate_eff), 4) - 1.0) > 1e-6:
-        triang["dp"] = _enforce_monotonic_dp(
-            osu_path, _rate_eff, float(triang["dp"]), parsed, domain
-        )
+    # Band-limited learned model (legacy hard-gated tree model, E2, E3, or E4 MoE+Phys96)
+    # + post-model monotonicity clamp.  For non-anchor custom rates (e.g. 1.15x), the
+    # monotone bracket curve replaces triang["dp"] unconditionally, so we skip running
+    # the un-anchored E4 pass unless the bracket lookup fails.
+    if _needs_monotone_dp and not _is_dp_anchor:
+        _mono_dp = _enforce_monotonic_dp(osu_path, _rate_eff, None, parsed, domain)
+        if _mono_dp is not None:
+            triang["dp"] = _mono_dp
+        elif _RICE_MODEL is not None:
+            _dp_tri_val = float(_lin_dbg["tri"]) if (_lin_dbg and "tri" in _lin_dbg) else float(triang["dp"])
+            _fallback_curves = sunny_res.get("_sr_curves")
+            if _fallback_curves is None and _RICE_MODEL.get("schema") == "e4_v1":
+                _fallback_curves = analyze_primary_sr(osu_path, mod=mod, rate=rate, include_curves=True).get("_sr_curves")
+            triang["dp"] = _predict_e2_rice_model(
+                _RICE_MODEL, triang, raw_sr, features, curve_stats,
+                parsed_eff, bio_res, msd527_res, _dp_tri_val, msd_res=msd_res,
+                sr_curves=_fallback_curves,
+            )
+    else:
+        if _RICE_MODEL is not None:
+            _dp_tri_val = float(_lin_dbg["tri"]) if (_lin_dbg and "tri" in _lin_dbg) else float(triang["dp"])
+            triang["dp"] = _predict_e2_rice_model(
+                _RICE_MODEL, triang, raw_sr, features, curve_stats,
+                parsed_eff, bio_res, msd527_res, _dp_tri_val, msd_res=msd_res,
+                sr_curves=sunny_res.get("_sr_curves"),
+            )
+        if _needs_monotone_dp:
+            _mono_dp = _enforce_monotonic_dp(
+                osu_path, _rate_eff, float(triang["dp"]), parsed, domain
+            )
+            if _mono_dp is not None:
+                triang["dp"] = _mono_dp
 
     triang["ridge_correction"] = ridge_corr
     

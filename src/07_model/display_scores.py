@@ -13,11 +13,13 @@ missing .NET runtime or a truncated conversion degrades to "no extra number"
 rather than to a wrong one.
 """
 
+import concurrent.futures
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +55,9 @@ _MSD_TIMEOUT = 20
 
 # Short-lived cache so a burst of analyses for the same map costs one call.
 _CACHE_TTL = 30.0
+_CACHE_LOCK = threading.Lock()
 _cache: dict = {}
+_DISPLAY_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="DisplayScores")
 
 _MODE_KEYS = ("display_metric", "displayMetric")
 _DEFAULT_MODE = "both"
@@ -98,14 +102,17 @@ def _stat_key(path: str, rate: float) -> tuple:
 
 
 def _cached(key: tuple, producer):
-    hit = _cache.get(key)
-    if hit and (time.monotonic() - hit[0]) < _CACHE_TTL:
-        return hit[1]
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _cache.get(key)
+        if hit and (now - hit[0]) < _CACHE_TTL:
+            return hit[1]
     value = producer()
-    _cache[key] = (time.monotonic(), value)
-    if len(_cache) > 64:
-        oldest = min(_cache, key=lambda k: _cache[k][0])
-        _cache.pop(oldest, None)
+    with _CACHE_LOCK:
+        _cache[key] = (time.monotonic(), value)
+        if len(_cache) > 64:
+            oldest = min(_cache, key=lambda k: _cache[k][0])
+            _cache.pop(oldest, None)
     return value
 
 
@@ -240,6 +247,8 @@ def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None) -> 
         except Exception:
             pass
 
-    out["display_msd"] = msd527(osu_path, rate, cache_path=cache_path)
-    out["display_qsr"] = qsr(osu_path, cache_path=cache_path)
+    fut_msd = _DISPLAY_POOL.submit(msd527, osu_path, rate, cache_path=cache_path)
+    fut_qsr = _DISPLAY_POOL.submit(qsr, osu_path, cache_path=cache_path)
+    out["display_msd"] = fut_msd.result()
+    out["display_qsr"] = fut_qsr.result()
     return out

@@ -3,19 +3,35 @@
 # Wraps the raw SR calculation and returns a stable payload of SR
 # and structural components for the pipeline.
 
+from collections import OrderedDict
+import concurrent.futures
 import os
 import sys
 import tempfile
+import threading
 _SRC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SR_CORE_DIR = os.path.join(_SRC_DIR, "03_engine_reference", "sr_core")
 
 # Deferred import to avoid startup errors if numpy is missing
 _sr_core_alg = None
 
-# In-process cache: (abspath, mtime_ns, mod) -> result dict
-_sr_cache: dict[tuple, dict] = {}
+# Bounded LRU in-process caches (prevents unbounded RAM growth over long sessions)
+_CACHE_LOCK = threading.Lock()
+_SR_CACHE_MAX = 48
+_SR_CURVES_CACHE_MAX = 6
+_RAW_FULL_CACHE_MAX = 6
+_RAW_SR_CACHE_MAX = 96
+_CURVE_CACHE_MAX = 48
+
+# (abspath, mtime_ns, mod, rate) -> result dict
+_sr_cache: OrderedDict[tuple, dict] = OrderedDict()
 # Lightweight side-cache of raw (all_corners, D_graph, components) for E4 slice/stat alignment
-_sr_curves_cache: dict[tuple, tuple] = {}
+_sr_curves_cache: OrderedDict[tuple, tuple] = OrderedDict()
+# Short-lived cache of raw alg.calculate outputs shared between _raw_sr_at_rate and analyze_primary_sr
+_raw_full_cache: OrderedDict[tuple, tuple] = OrderedDict()
+
+# Leaf worker pool for parallel bracket evaluation inside _monotone_curve
+_SR_BRACKET_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="SR-Bracket")
 
 # ── Deterministic monotone SR surrogate for custom (non-native) rates ─────────
 #
@@ -43,8 +59,24 @@ _BRACKET_POINTS = {
     (1.00, 1.50): (1.10, 1.25, 1.40),
     (1.50, 2.00): (1.75,),
 }
-_curve_cache: dict[tuple, tuple] = {}
-_raw_sr_cache: dict[tuple, float] = {}
+_curve_cache: OrderedDict[tuple, tuple] = OrderedDict()
+_raw_sr_cache: OrderedDict[tuple, float] = OrderedDict()
+
+
+def _lru_get(cache: OrderedDict, key):
+    with _CACHE_LOCK:
+        val = cache.get(key)
+        if val is not None:
+            cache.move_to_end(key)
+        return val
+
+
+def _lru_put(cache: OrderedDict, key, value, max_size: int):
+    with _CACHE_LOCK:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > max_size:
+            cache.popitem(last=False)
 
 
 def _sr_cache_key(file_path: str, mod: str, rate: float = 1.0) -> tuple:
@@ -81,23 +113,32 @@ def _is_native_rate(rate) -> bool:
     return any(abs(r - n) < 1e-9 for n in _NATIVE_RATES)
 
 
-def _raw_sr_at_rate(file_path: str, rate: float) -> float:
-    """Raw Sunny SR at an arbitrary rate (timing-scaled temp file, no clamp)."""
-    key = _sr_cache_key(file_path, "NM", round(float(rate), 3))
-    hit = _raw_sr_cache.get(key)
+def _calc_raw_sr_full(file_path: str, target_mod: str, rate: float | None = None):
+    """Run alg.calculate in-memory (no temp .osu file) and share raw curves across bracket calls."""
+    r_key = round(float(rate), 3) if rate is not None else (0.75 if target_mod == "HT" else (1.5 if target_mod == "DT" else 1.0))
+    raw_key = _sr_cache_key(file_path, target_mod, r_key)
+    hit = _lru_get(_raw_full_cache, raw_key)
     if hit is not None:
         return hit
     alg = _import_sr_core()
-    tmp = _scale_osu_timings(file_path, float(rate))
-    try:
-        sr_val, _corners, _graph, _components = alg.calculate(tmp, "NM")
-    finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+    if rate is not None:
+        res = alg.calculate(file_path, "NM", rate=float(rate))
+    else:
+        res = alg.calculate(file_path, target_mod)
+    _lru_put(_raw_full_cache, raw_key, res, _RAW_FULL_CACHE_MAX)
+    return res
+
+
+def _raw_sr_at_rate(file_path: str, rate: float) -> float:
+    """Raw Sunny SR at an arbitrary rate (in-memory timing scaling, no clamp)."""
+    r_val = round(float(rate), 3)
+    key = _sr_cache_key(file_path, "NM", r_val)
+    hit = _lru_get(_raw_sr_cache, key)
+    if hit is not None:
+        return hit
+    sr_val, _corners, _graph, _components = _calc_raw_sr_full(file_path, "NM", rate=r_val)
     value = float(sr_val)
-    _raw_sr_cache[key] = value
+    _lru_put(_raw_sr_cache, key, value, _RAW_SR_CACHE_MAX)
     return value
 
 
@@ -116,19 +157,22 @@ def _monotone_curve(file_path: str, lower: float, upper: float) -> tuple:
     except OSError:
         mtime = 0
     key = (os.path.abspath(file_path), mtime, lower, upper)
-    hit = _curve_cache.get(key)
+    hit = _lru_get(_curve_cache, key)
     if hit is not None:
         return hit
 
     rates = [lower] + list(_BRACKET_POINTS.get((lower, upper), ())) + [upper]
-    vals = []
-    for r in rates:
+
+    def _eval_point(r):
         if _is_native_rate(r):
             anchor_mod = _NATIVE_RATE_MOD[round(r, 2)]
             anchor = analyze_primary_sr(file_path, mod=anchor_mod, rate=None)
-            vals.append(float(anchor.get("sr", 0.0) or 0.0))
-        else:
-            vals.append(_raw_sr_at_rate(file_path, r))
+            return float(anchor.get("sr", 0.0) or 0.0)
+        return _raw_sr_at_rate(file_path, r)
+
+    # Evaluate bracket points in parallel via dedicated leaf pool (NumPy releases GIL)
+    futs = [_SR_BRACKET_POOL.submit(_eval_point, r) for r in rates]
+    vals = [f.result() for f in futs]
 
     fitted = _pava_monotone(vals)
     # Pin the bracket ends to the engine's own anchor values, then re-isotonize
@@ -139,7 +183,7 @@ def _monotone_curve(file_path: str, lower: float, upper: float) -> tuple:
     interior = [min(max(v, lo_val), hi_val) for v in fitted[1:-1]]
     fitted = [lo_val] + (_pava_monotone(interior) if interior else []) + [hi_val]
     curve = (tuple(rates), tuple(fitted))
-    _curve_cache[key] = curve
+    _lru_put(_curve_cache, key, curve, _CURVE_CACHE_MAX)
     return curve
 
 
@@ -323,45 +367,27 @@ def analyze_primary_sr(file_path, mod="NM", rate=None, include_curves=False):
     # otherwise 1.1x and 1.9x would collide on the native anchor key.
     _rate_for_key = float(rate) if not is_standard_rate else effective_rate
     key = _sr_cache_key(file_path, native_mod, _rate_for_key)
-    if key in _sr_cache:
+    cached_res = _lru_get(_sr_cache, key)
+    if cached_res is not None:
         if not include_curves:
-            return dict(_sr_cache[key])
-        if key in _sr_curves_cache:
-            out = dict(_sr_cache[key])
-            out["_sr_curves"] = _sr_curves_cache[key]
+            return dict(cached_res)
+        cached_curves = _lru_get(_sr_curves_cache, key)
+        if cached_curves is not None:
+            out = dict(cached_res)
+            out["_sr_curves"] = cached_curves
             return out
 
     try:
         import numpy as np
-        alg = _import_sr_core()
-        
-        target_path = file_path
-        target_mod = native_mod
-        temp_file = None
-        
+
         if not is_standard_rate:
-            # ── Custom lazer rate: scale the .osu timings to the target rate
-            # and run the engine directly (same approach as ManiaMapAnalyser /
-            # huismetbenen).  This yields the TRUE engine SR at the custom
-            # rate instead of a linear interpolation between native anchors,
-            # which systematically underrates mid rates (the engine's SR-vs-
-            # rate curve is not linear: e.g. 8.73 @ 1.25x vs 10.10 @ 1.5x).
-            # The pipeline's final-result interpolation keeps the DP monotonic
-            # on top of this raw SR.
-            temp_file = _scale_osu_timings(file_path, _r)
-            target_path = temp_file
-            target_mod = "NM"
+            # Custom lazer rate: scale hit times in-memory inside algorithm.calculate
+            # (identical int(round(h / rate)) math as _scale_osu_timings, zero temp disk I/O).
+            SR, all_corners, D_graph, components = _calc_raw_sr_full(file_path, "NM", rate=_r)
             _interp_anchor = None
             _interpolated = False
-
-        try:
-            SR, all_corners, D_graph, components = alg.calculate(target_path, target_mod)
-        finally:
-            if temp_file and os.path.exists(temp_file):
-                try:
-                    os.remove(temp_file)
-                except OSError:
-                    pass
+        else:
+            SR, all_corners, D_graph, components = _calc_raw_sr_full(file_path, native_mod, rate=None)
 
         Pbar = components.get("Pressing Intensity", np.array([0.0]))
         Abar = components.get("Unevenness", np.array([0.0]))
@@ -418,11 +444,12 @@ def analyze_primary_sr(file_path, mod="NM", rate=None, include_curves=False):
             "success": True,
             "error": None,
         }
-        _sr_cache[key] = result
-        _sr_curves_cache[key] = (all_corners, D_graph, components)
+        curves_tuple = (all_corners, D_graph, components)
+        _lru_put(_sr_cache, key, result, _SR_CACHE_MAX)
+        _lru_put(_sr_curves_cache, key, curves_tuple, _SR_CURVES_CACHE_MAX)
         out = dict(result)
         if include_curves:
-            out["_sr_curves"] = _sr_curves_cache[key]
+            out["_sr_curves"] = curves_tuple
         return out
 
     except Exception as exc:

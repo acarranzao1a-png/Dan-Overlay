@@ -311,7 +311,7 @@ let vizLastFrameAt = 0;
 let vizRunning = false;
 
 function vizKick() {
-  if (vizRunning || !vizCtx) return;
+  if (vizRunning || !vizCtx || document.hidden) return;
   vizRunning = true;
   vizLastFrameAt = 0;
   requestAnimationFrame(vizRender);
@@ -320,6 +320,7 @@ function vizKick() {
 // ── Mini-viz (small bars beside duration) ───────────────────────────
 const MINI_VIZ_BARS = 12;
 let miniVizEls = [];
+let miniVizLastH = [];
 
 function initVisualizer() {
   if (!ui.vizCanvas) return;
@@ -368,7 +369,10 @@ function updateMiniViz() {
   for (let i = 0; i < MINI_VIZ_BARS; i++) {
     const val = vizSmooth[Math.min(i * step, vizSmooth.length - 1)] || 0;
     const h = Math.round(2 + val * 10);
-    miniVizEls[i].style.height = h + "px";
+    if (miniVizLastH[i] !== h) {
+      miniVizLastH[i] = h;
+      miniVizEls[i].style.height = h + "px";
+    }
   }
 }
 
@@ -379,7 +383,7 @@ function syncVisualizerCanvasSize() {
 }
 
 function vizRender(now = 0) {
-  if (!vizCtx) { vizRunning = false; return; }
+  if (!vizCtx || document.hidden) { vizRunning = false; return; }
 
   const { w, h } = syncVisualizerCanvasSize();
   if (!w || !h) { vizRunning = false; return; }
@@ -627,7 +631,7 @@ async function _loadSettings() {
     if (typeof saved.engine === "string" && ["isor", "legacy"].includes(saved.engine.toLowerCase())) {
       _settings.engine = saved.engine.toLowerCase();
     }
-    if (typeof saved.displayMetric === "string" && ["msd", "qsr", "both"].includes(saved.displayMetric)) {
+    if (typeof saved.displayMetric === "string" && ["msd", "qsr", "both", "off"].includes(saved.displayMetric)) {
       _settings.displayMetric = saved.displayMetric;
     }
     if (typeof saved.blur === "number") _settings.blur = saved.blur;
@@ -635,6 +639,8 @@ async function _loadSettings() {
     if (typeof saved.logoSize === "number") _settings.logoSize = Math.max(0, Math.min(100, saved.logoSize));
     if (typeof saved.logoOpacity === "number") _settings.logoOpacity = Math.max(0, Math.min(100, saved.logoOpacity));
     if (typeof saved.danScale === "number") _settings.danScale = Math.max(0, Math.min(100, saved.danScale));
+    if (typeof saved.broadcastBorderBright === "number") _settings.broadcastBorderBright = Math.max(0, Math.min(100, saved.broadcastBorderBright));
+    if (typeof saved.broadcastBorderThick === "number") _settings.broadcastBorderThick = Math.max(0, Math.min(20, saved.broadcastBorderThick));
     if (typeof saved.greenScreen === "boolean") _settings.greenScreen = saved.greenScreen;
       if (typeof saved.ui6_no_vignette === "boolean") _settings.ui6_no_vignette = saved.ui6_no_vignette;
     if (typeof saved.ui6_simple_mode === "boolean") _settings.ui6_simple_mode = saved.ui6_simple_mode;
@@ -651,7 +657,7 @@ async function _loadSettings() {
         }
       }
     }
-    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5"].includes(saved.skin)) {
+    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].includes(saved.skin)) {
       _settings.skin = saved.skin;
     }
   } catch (_) { }
@@ -3704,6 +3710,23 @@ function applyFromPythonBridge(payload) {
       return;
     }
 
+    if (payload.type === "settings_updated") {
+      _loadSettings().then(() => {
+        _applySettings();
+        if (_settings.layout && _settings.layout !== _layoutMode &&
+            (_CURRENT_SKIN === "1" || _CURRENT_SKIN === "3" || _CURRENT_SKIN === "9")) {
+          _layoutMode = _settings.layout;
+          _applyLayoutMode(false);
+        }
+        if (_cfgIsOpen()) _renderCfgPanel();
+        const latest = _lastAnalysisPayload || _lastPayload;
+        if (latest) {
+          try { _renderAnalysisPayload(latest); } catch (_) { }
+        }
+      });
+      return;
+    }
+
     if (payload.type === "visualizer") {
       vizActive = !!payload.active;
       if (payload.bands && Array.isArray(payload.bands)) {
@@ -3830,10 +3853,11 @@ function applyFromPythonBridge(payload) {
         ui.modBadge.dataset.mod = modLbl;
         ui.modBadge.classList.remove("recalculating");
       }
-      // Load beatmap background. Primary path: base64 data URI (avoids
-      // file:// mixed-content issues). Fallback: tosu HTTP endpoint when the
-      // file was too large to inline (has_bg=true but bg_data empty).
-      if (payload.bg_data && mapKey && ui.bg.dataset.mapKey !== mapKey) {
+      // Load beatmap background (skip in ?transparent= modes where #danBg is display:none).
+      const bgHidden = document.documentElement.classList.contains("compat-transparent");
+      if (bgHidden) {
+        ui.bg.dataset.mapKey = "";
+      } else if (payload.bg_data && mapKey && ui.bg.dataset.mapKey !== mapKey) {
         ui.bg.dataset.mapKey = mapKey;
         crossfadeBackground(payload.bg_data);
       } else if (!payload.bg_data && payload.has_bg && mapKey && ui.bg.dataset.mapKey !== mapKey) {
@@ -4276,6 +4300,10 @@ function _updateOsuStatus() {
 }
 
 async function _checkOsuRunning() {
+  if (_tosuConnected && introStage === "connected") {
+    _stopOsuCheck();
+    return;
+  }
   try {
     if (window.pywebview && window.pywebview.api && window.pywebview.api.check_osu_running) {
       const res = await window.pywebview.api.check_osu_running();
@@ -5377,7 +5405,51 @@ function _closeSettings() {
   _cfgPrevWidth = null;
 }
 
+function _ensureVisualCfgControls() {
+  const overlay = document.getElementById("cfgOverlay");
+  if (!overlay || document.getElementById("cfgBlurSlider")) return;
+  const titles = overlay.querySelectorAll(".cfg-section-title");
+  let visualSec = null;
+  for (const t of titles) {
+    if (t.textContent && t.textContent.trim().toLowerCase() === "visual") {
+      visualSec = t.parentElement;
+      break;
+    }
+  }
+  if (!visualSec) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML =
+    '<div class="cfg-row"><label class="cfg-label" for="cfgBlurSlider">Blur Strength</label>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBlurSlider" min="0" max="100" step="0.5">' +
+      '<input type="number" class="cfg-num" id="cfgBlurNum" min="0" max="100" step="0.5"></div></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgBrightSlider">Background Brightness</label>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBrightSlider" min="0" max="100" step="0.5">' +
+      '<input type="number" class="cfg-num" id="cfgBrightNum" min="0" max="100" step="0.5"></div></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgLogoSizeSlider">Logo Size</label>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgLogoSizeSlider" min="0" max="100" step="1">' +
+      '<input type="number" class="cfg-num" id="cfgLogoSizeNum" min="0" max="100" step="1"></div></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgLogoOpacitySlider">Logo Opacity</label>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgLogoOpacitySlider" min="0" max="100" step="1">' +
+      '<input type="number" class="cfg-num" id="cfgLogoOpacityNum" min="0" max="100" step="1"></div></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgDanScaleSlider">Dan Display Scale</label>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgDanScaleSlider" min="0" max="100" step="1">' +
+      '<input type="number" class="cfg-num" id="cfgDanScaleNum" min="0" max="100" step="1"></div></div>' +
+    (_CURRENT_SKIN === "5"
+      ? '<div class="cfg-row"><label class="cfg-label" for="cfgBorderBrightSlider">Border Brightness</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBorderBrightSlider" min="0" max="100" step="1">' +
+          '<input type="number" class="cfg-num" id="cfgBorderBrightNum" min="0" max="100" step="1"></div></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgBorderThickSlider">Border Thickness (px)</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBorderThickSlider" min="0" max="20" step="1">' +
+          '<input type="number" class="cfg-num" id="cfgBorderThickNum" min="0" max="20" step="1"></div></div>'
+      : '') +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgGreenScreenChk">Green Screen Mode</label>' +
+      '<label class="cfg-toggle"><input type="checkbox" id="cfgGreenScreenChk">' +
+      '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>';
+  while (wrap.firstChild) visualSec.appendChild(wrap.firstChild);
+}
+
 function _renderCfgPanel() {
+  _ensureVisualCfgControls();
   const blurSlider = document.getElementById("cfgBlurSlider");
   const blurNum = document.getElementById("cfgBlurNum");
   const darkSlider = document.getElementById("cfgBrightSlider");
@@ -5617,6 +5689,7 @@ function _cfgSliderClamp(v) {
 }
 
 function _initCfgListeners() {
+  _ensureVisualCfgControls();
   // Right-click anywhere → open settings
   document.addEventListener("contextmenu", (e) => {
     e.preventDefault();

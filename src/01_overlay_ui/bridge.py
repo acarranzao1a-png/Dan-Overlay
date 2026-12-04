@@ -26,10 +26,17 @@ class OverlayBridge:
     """
 
     def __init__(self, window, event_bus):
+        # `window` is the pywebview window, or None when running without one
+        # (browser/OBS/tosu mode).  Extra sinks receive the same payload dicts.
         self._window = window
         self._bus = event_bus
         self._alive = True
         self._lock = threading.Lock()
+        self._sinks: list = []
+        # Guards the last-known-state fields below as one unit, so a page that
+        # connects mid-change never gets map B with map A's analysis.
+        self._state_lock = threading.Lock()
+        self._last_status_payload: dict | None = None   # analyzing / error
 
         # Last-known state for page reloads (skin switch resync)
         self._last_tosu_connected = None      # bool | None
@@ -53,8 +60,31 @@ class OverlayBridge:
 
     # ── JS transport ────────────────────────────────────────────────
 
-    def _send(self, payload, *, _retry=False):
+    def add_sink(self, sink):
+        """Register a callable(payload_dict) that gets every payload too.
+
+        Used by the local web server so browser sources (OBS, tosu, a normal
+        browser tab) receive exactly what the window receives.
+        """
+        self._sinks.append(sink)
+
+    def _send_to_sinks(self, payload):
+        for sink in list(self._sinks):
+            try:
+                sink(payload)
+            except Exception:
+                logger.debug("bridge sink failed", exc_info=True)
+
+    def _send(self, payload, *, _retry=False, window_only=False):
         if not self._alive:
+            return
+        # Browser sinks do not depend on the window's readiness.  Window
+        # housekeeping (bridge-init, the resync after a skin switch) stays
+        # with the window: each browser client gets its own on connect.
+        if (self._sinks and not window_only
+                and not (isinstance(payload, dict) and payload.get("type") == "bridge-init")):
+            self._send_to_sinks(payload)
+        if self._window is None:
             return
         # If the JS side isn't ready yet, buffer and return.
         if not self._ready:
@@ -71,6 +101,9 @@ class OverlayBridge:
         except Exception:
             payload_type = payload.get("type", "unknown") if isinstance(payload, dict) else type(payload).__name__
             logger.exception("bridge _send failed for payload type %s", payload_type)
+
+    def _send_window(self, payload):
+        self._send(payload, window_only=True)
 
     def _flush_queue(self):
         """Flush buffered payloads to JS now that the page is ready."""
@@ -94,28 +127,54 @@ class OverlayBridge:
     # ── Event handlers ──────────────────────────────────────────────
 
     def _on_tosu_status(self, data):
-        self._last_tosu_connected = data["connected"]
+        with self._state_lock:
+            self._last_tosu_connected = data["connected"]
         if data["connected"]:
             self._send({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
         else:
             self._send({"type": "state", "state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
 
+    def snapshot(self) -> list:
+        """Last known state as a list of payloads, oldest first.
+
+        A browser client that connects late gets these, and only these, so the
+        other clients are not made to replay their transitions.
+        """
+        with self._state_lock:
+            connected = self._last_tosu_connected
+            map_payload = self._last_map_payload
+            analysis = self._last_analysis_payload
+            status = self._last_status_payload
+        out = []
+        if connected is True:
+            out.append({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
+        elif connected is False:
+            out.append({"type": "state", "state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
+        if map_payload:
+            out.append(map_payload)
+            # The analysis shown is always the current map's, or its state.
+            if analysis is not None:
+                out.append(analysis)
+            elif status is not None:
+                out.append(status)
+        return out
+
     def resync(self):
         """Re-send last known tosu + map + analysis state to a freshly-loaded page."""
         if self._last_tosu_connected is True:
-            self._send({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
+            self._send_window({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
         elif self._last_tosu_connected is False:
-            self._send({"type": "state", "state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
+            self._send_window({"type": "state", "state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
 
         if self._last_map_payload:
-            self._send(self._last_map_payload)
+            self._send_window(self._last_map_payload)
 
         if self._last_analysis_payload is not None:
             # Small delay so the map transition animation that map_info triggers
             # has time to start before the analysis result arrives and fills it in.
             import time
             time.sleep(0.15)
-            self._send(self._last_analysis_payload)
+            self._send_window(self._last_analysis_payload)
 
     def save_chart(self, base64_image: str, map_name: str) -> dict:
         """Called by JS to save the generated HTML chart to the Desktop."""
@@ -144,22 +203,41 @@ class OverlayBridge:
             logger.error(f"Error saving chart from JS: {e}", exc_info=True)
             return {"status": "error", "message": str(e)}
 
-    def _on_map_changed(self, map_info):
-        bg_data = ""
-        if map_info.bg_path:
-            try:
-                with open(map_info.bg_path, "rb") as f:
+    @staticmethod
+    def _encode_bg_data(bg_path: str) -> str:
+        """Read and downscale beatmap background to max 960x540 JPEG (~35 KB) so
+        Python, WebView2, and tosu-ingame-overlay don't decode 4K bitmaps (33+ MB)."""
+        try:
+            file_size = os.path.getsize(bg_path)
+            if file_size > 15_000_000:
+                return ""
+            # Downscale via Pillow (already bundled in build.bat) whenever > 80 KB
+            if file_size > 80_000:
+                try:
+                    import io
+                    from PIL import Image
+                    with Image.open(bg_path) as im:
+                        if im.width > 960 or im.height > 540 or file_size > 180_000:
+                            im = im.convert("RGB")
+                            im.thumbnail((960, 540), Image.Resampling.BILINEAR)
+                            buf = io.BytesIO()
+                            im.save(buf, format="JPEG", quality=82, optimize=False)
+                            return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+                except Exception:
+                    pass
+            if file_size <= 5_000_000:
+                with open(bg_path, "rb") as f:
                     raw = f.read()
-                # Skip very large files (>5 MB) to avoid flooding evaluate_js.
-                # Files between 2-5 MB are sent as base64; larger ones fall back
-                # to the tosu HTTP endpoint on the JS side (has_bg flag).
-                if len(raw) <= 5_000_000:
-                    ext = os.path.splitext(map_info.bg_path)[1].lower().lstrip(".")
-                    mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-                            "gif": "image/gif", "webp": "image/webp"}.get(ext, "image/jpeg")
-                    bg_data = f"data:{mime};base64," + base64.b64encode(raw).decode()
-            except Exception:
-                logger.debug("bridge: could not read bg file %s", map_info.bg_path)
+                ext = os.path.splitext(bg_path)[1].lower().lstrip(".")
+                mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                        "gif": "image/gif", "webp": "image/webp"}.get(ext, "image/jpeg")
+                return f"data:{mime};base64," + base64.b64encode(raw).decode()
+        except Exception:
+            logger.debug("bridge: could not read bg file %s", bg_path)
+        return ""
+
+    def _on_map_changed(self, map_info):
+        bg_data = self._encode_bg_data(map_info.bg_path) if map_info.bg_path else ""
 
         payload = {
             "type": "map_info",
@@ -179,7 +257,11 @@ class OverlayBridge:
             "has_bg": bool(map_info.bg_path),
             "game": getattr(map_info, "game", "osu"),
         }
-        self._last_map_payload = payload
+        with self._state_lock:
+            self._last_map_payload = payload
+            # The previous map's result no longer describes what is selected.
+            self._last_analysis_payload = None
+            self._last_status_payload = None
         self._send(payload)
 
     def _on_music_time(self, data):
@@ -194,15 +276,28 @@ class OverlayBridge:
         })
 
     def _on_analysis_started(self, data):
-        self._send({"type": "state", "state": STATE_ANALYZING, "message": "Computing..."})
+        payload = {"type": "state", "state": STATE_ANALYZING, "message": "Computing..."}
+        with self._state_lock:
+            self._last_status_payload = payload
+        self._send(payload)
 
     def _on_analysis_complete(self, result):
         # result is an AnalysisResult dataclass — use its to_dict()
         payload = result.to_dict()
-        self._last_analysis_payload = payload
+        with self._state_lock:
+            self._last_analysis_payload = payload
+            self._last_status_payload = None
         self._send(payload)
 
     def _on_analysis_error(self, data):
+        payload = {
+            "type": "state",
+            "state": STATE_ERROR,
+            "message": data.get("error", "Unknown error"),
+        }
+        with self._state_lock:
+            self._last_analysis_payload = None
+            self._last_status_payload = payload
         self._send({
             "type": "state",
             "state": STATE_ERROR,

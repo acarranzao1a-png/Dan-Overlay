@@ -20,7 +20,72 @@ logger = logging.getLogger(__name__)
 
 TOSU_WS_URL = "ws://127.0.0.1:24050/ws"
 TOSU_JSON_URL = "http://127.0.0.1:24050/json"
+TOSU_FILE_URL = "http://127.0.0.1:24050/files/beatmap/file"
 POLL_INTERVAL = 0.5   # seconds — only used for HTTP fallback
+_FETCHED_KEEP = 200   # .osu files kept in the download cache
+
+
+def _native_path(path: str) -> str:
+    """A Windows-style path reported to a Linux process: try it with '/'."""
+    if path and os.sep == "/" and "\\" in path:
+        alt = path.replace("\\", "/")
+        if os.path.exists(alt):
+            return alt
+    return path
+
+
+def _local_osu_path(full_path: str, md5: str) -> str:
+    """Path of the selected .osu that this process can actually open.
+
+    Normally tosu's path is readable and is returned untouched.  When it is not
+    (a Wine path that does not map, a sandboxed game folder), the same file is
+    fetched from tosu's /files/beatmap/file and kept under the system temp
+    folder, named by its md5.  The bytes are checked against the md5 tosu
+    reported, so the engine analyses exactly the selected chart or nothing.
+    """
+    if full_path and os.path.isfile(full_path):
+        return full_path
+    alt = _native_path(full_path)
+    if alt != full_path and os.path.isfile(alt):
+        return alt
+    if not md5:
+        return full_path
+    import hashlib
+    import tempfile
+    import urllib.request
+    cache = os.path.join(tempfile.gettempdir(), "DanOverlay", "beatmaps")
+    target = os.path.join(cache, "%s.osu" % md5)
+    if os.path.isfile(target):
+        return target
+    try:
+        # Loopback only: ignore any HTTP(S)_PROXY / Windows VPN proxy settings.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(TOSU_FILE_URL, timeout=3) as resp:
+            data = resp.read()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("tosu_source: could not fetch .osu from tosu: %s", exc)
+        return full_path
+    if hashlib.md5(data).hexdigest() != md5:
+        logger.debug("tosu_source: fetched .osu does not match md5 %s", md5)
+        return full_path
+    try:
+        os.makedirs(cache, exist_ok=True)
+        tmp = target + ".part"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, target)
+        files = sorted((os.path.join(cache, f) for f in os.listdir(cache) if f.endswith(".osu")),
+                       key=os.path.getmtime)
+        for old in files[:-_FETCHED_KEEP]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+    except OSError as exc:
+        logger.debug("tosu_source: could not cache fetched .osu: %s", exc)
+        return full_path
+    logger.info("tosu_source: %s not readable here, using tosu's copy", full_path)
+    return target
 
 _MUSIC_TIME_MIN_INTERVAL = 0.15  # min seconds between MUSIC_TIME emissions (WS)
 _v2_lazer_rate = {"speed": None, "label": None}
@@ -202,7 +267,7 @@ def _extract_and_emit(data, event_bus, state):
     ):
         map_info = MapInfo(
             md5=md5,
-            path=full_path,
+            path=_local_osu_path(full_path, md5),
             artist=artist,
             title=title,
             version=version,
@@ -212,7 +277,7 @@ def _extract_and_emit(data, event_bus, state):
             mod_speed=mod_speed,
             mod_label=mod_label,
             mods=active_mods,
-            bg_path=bg_path,
+            bg_path=_native_path(bg_path),
             music_time_ms=current_ms,
             music_playing=playing,
             total_time_ms=total_ms,
@@ -261,9 +326,22 @@ def _extract_and_emit(data, event_bus, state):
 
 
 def _run_v2_ws(stop_event):
+    _last_v2 = [None, 0.0]
+
     def on_message(ws, msg):
         try:
-            import json
+            # Avoid 15-25 full JSON parses/sec when nothing changed or no lazer
+            # speed-change mods are present.
+            if msg == _last_v2[0]:
+                return
+            now = time.monotonic()
+            has_speed = '"speed_change"' in msg
+            if not has_speed and _v2_lazer_rate["speed"] is None and (now - _last_v2[1]) < 0.5:
+                return
+            if not has_speed and (now - _last_v2[1]) < 0.25:
+                return
+            _last_v2[0] = msg
+            _last_v2[1] = now
             data = json.loads(msg)
             mods_array = (
                 data.get("menu", {}).get("mods", {}).get("array")
@@ -319,9 +397,13 @@ def _run_ws(event_bus, stop_event):
             event_bus.emit(OVERLAY_STATE, {"state": STATE_IDLE, "message": "Connected to tosu"})
             logger.info("tosu connected (WebSocket)")
 
+    _last_v1 = [None]
+
     def on_message(ws, msg):
         try:
-            import json
+            if msg == _last_v1[0]:
+                return
+            _last_v1[0] = msg
             data = json.loads(msg)
             if not data.get("menu", {}).get("bm"):
                 return
@@ -388,7 +470,7 @@ def _run_http(event_bus, stop_event, poll_interval):
 
     while not stop_event.is_set():
         try:
-            resp = requests.get(TOSU_JSON_URL, timeout=1.5)
+            resp = requests.get(TOSU_JSON_URL, timeout=1.5, proxies={"http": None, "https": None})
             data = resp.json()
 
             if not state["connected"]:

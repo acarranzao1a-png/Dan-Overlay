@@ -1,7 +1,8 @@
 import math
 import os
 import sys
-from collections import defaultdict
+import threading
+from collections import OrderedDict, defaultdict
 
 import numpy as np
 
@@ -12,6 +13,10 @@ if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 
 import osu_file_parser as osu_parser
+
+_RAW_PARSE_CACHE: OrderedDict = OrderedDict()
+_RAW_PARSE_CACHE_MAX = 16
+_RAW_PARSE_LOCK = threading.Lock()
 
 # --- Constants ---
 
@@ -81,34 +86,55 @@ def rescale_high(sr):
 
 # --- Preprocessing ---
 
-def preprocess_file(file_path, mod):
+def _get_raw_parsed(file_path):
+    try:
+        mtime = os.stat(file_path).st_mtime_ns
+    except OSError:
+        mtime = 0
+    key = (os.path.abspath(file_path), mtime)
+    with _RAW_PARSE_LOCK:
+        hit = _RAW_PARSE_CACHE.get(key)
+        if hit is not None:
+            _RAW_PARSE_CACHE.move_to_end(key)
+            return hit
     p_obj = osu_parser.parser(file_path)
     p_obj.process()
     p = p_obj.get_parsed_data()
+    entry = (p[0], tuple(p[1]), tuple(p[2]), p[5])
+    with _RAW_PARSE_LOCK:
+        _RAW_PARSE_CACHE[key] = entry
+        _RAW_PARSE_CACHE.move_to_end(key)
+        while len(_RAW_PARSE_CACHE) > _RAW_PARSE_CACHE_MAX:
+            _RAW_PARSE_CACHE.popitem(last=False)
+    return entry
 
-    note_seq = []
-    for i in range(len(p[1])):
-        k = p[1][i]
-        h = p[2][i]
-        if mod == "DT":
-            h = int(math.floor(h * 2 / 3))
-        elif mod == "HT":
-            h = int(math.floor(h * 4 / 3))
-        note_seq.append((k, h))
 
-    x = 0.3 * ((64.5 - math.ceil(p[5] * 3)) / 500) ** 0.5
+def preprocess_file(file_path, mod, rate=None):
+    K, cols, starts, od = _get_raw_parsed(file_path)
+
+    if rate is not None:
+        r = float(rate)
+        note_seq = [(k, int(round(h / r))) for k, h in zip(cols, starts)]
+    elif mod == "DT":
+        _floor = math.floor
+        note_seq = [(k, int(_floor(h * 2 / 3))) for k, h in zip(cols, starts)]
+    elif mod == "HT":
+        _floor = math.floor
+        note_seq = [(k, int(_floor(h * 4 / 3))) for k, h in zip(cols, starts)]
+    else:
+        note_seq = list(zip(cols, starts))
+
+    x = 0.3 * ((64.5 - math.ceil(od * 3)) / 500) ** 0.5
     x = min(x, 0.6 * (x - 0.09) + 0.09)
     note_seq.sort(key=lambda tup: (tup[1], tup[0]))
 
-    note_dict = defaultdict(list)
+    note_seq_by_column = [[] for _ in range(K)]
     for tup in note_seq:
-        note_dict[tup[0]].append(tup)
+        k = tup[0]
+        if 0 <= k < K:
+            note_seq_by_column[k].append(tup)
 
-    K = p[0]
-    T = max(n[1] for n in note_seq) + 1
-
-    # Build per-column lists indexed 0…K-1 (empty list for unused columns)
-    note_seq_by_column = [note_dict.get(k, []) for k in range(K)]
+    T = note_seq[-1][1] + 1
 
     return x, K, T, note_seq, note_seq_by_column
 
@@ -116,73 +142,125 @@ def preprocess_file(file_path, mod):
 # --- Corner Computation ---
 
 def get_corners(T, note_seq):
-    corners_base = set()
-    for _, h in note_seq:
-        corners_base.update([h, h + 501, h - 499, h + 1])
-    corners_base.update([0, T])
-    corners_base = sorted(s for s in corners_base if 0 <= s <= T)
+    h = np.fromiter((n[1] for n in note_seq), dtype=np.int64, count=len(note_seq))
+    hu = np.unique(h)
 
-    corners_A = set()
-    for _, h in note_seq:
-        corners_A.update([h, h + 1000, h - 1000])
-    corners_A.update([0, T])
-    corners_A = sorted(s for s in corners_A if 0 <= s <= T)
+    raw_base = np.concatenate((hu, hu + 1, hu - 499, hu + 501, np.array([0, T], dtype=np.int64)))
+    raw_base = raw_base[(raw_base >= 0) & (raw_base <= T)]
+    corners_base = np.unique(raw_base).astype(float)
 
-    all_corners = sorted(set(corners_base) | set(corners_A))
-    return (
-        np.array(all_corners, dtype=float),
-        np.array(corners_base, dtype=float),
-        np.array(corners_A, dtype=float),
-    )
+    raw_A = np.concatenate((hu, hu - 1000, hu + 1000, np.array([0, T], dtype=np.int64)))
+    raw_A = raw_A[(raw_A >= 0) & (raw_A <= T)]
+    corners_A = np.unique(raw_A).astype(float)
+
+    all_corners = np.union1d(corners_base, corners_A)
+    return all_corners, corners_base, corners_A
 
 
 # --- Key Usage ---
 
-def get_key_usage(K, T, note_seq, base_corners):
-    key_usage = {k: np.zeros(len(base_corners), dtype=bool) for k in range(K)}
+def get_key_usage(K, T, note_seq, base_corners, note_seq_by_column=None):
     bc = np.asarray(base_corners, dtype=float)
+    n_bc = len(bc)
+    key_usage = {}
     for k in range(K):
-        col_notes = [h for col, h in note_seq if col == k]
-        if not col_notes:
-            continue
-        arr_k = key_usage[k]
-        h_arr = np.array(col_notes, dtype=float)
+        if note_seq_by_column is not None:
+            col_list = note_seq_by_column[k]
+            if not col_list:
+                key_usage[k] = np.zeros(n_bc, dtype=bool)
+                continue
+            h_arr = np.fromiter((n[1] for n in col_list), dtype=float, count=len(col_list))
+        else:
+            col_notes = [h for col, h in note_seq if col == k]
+            if not col_notes:
+                key_usage[k] = np.zeros(n_bc, dtype=bool)
+                continue
+            h_arr = np.asarray(col_notes, dtype=float)
         starts = np.maximum(h_arr - 150.0, 0.0)
         ends = np.minimum(h_arr + 150.0, T - 1.0)
         lis = np.searchsorted(bc, starts, side="left")
         ris = np.searchsorted(bc, ends, side="left")
-        for li, ri in zip(lis, ris):
-            arr_k[li:ri] = True
+        valid = ris > lis
+        if not np.any(valid):
+            key_usage[k] = np.zeros(n_bc, dtype=bool)
+            continue
+        diff = np.zeros(n_bc + 1, dtype=np.int32)
+        np.add.at(diff, lis[valid], 1)
+        np.add.at(diff, ris[valid], -1)
+        key_usage[k] = np.cumsum(diff[:-1]) > 0
     return key_usage
 
 
-def get_key_usage_400(K, T, note_seq, base_corners):
-    key_usage_400 = {k: np.zeros(len(base_corners), dtype=float) for k in range(K)}
-    inv_400_sq = 3.75 / 160000.0
+def get_key_usage_400(K, T, note_seq, base_corners, note_seq_by_column=None):
     bc = np.asarray(base_corners, dtype=float)
-
+    n_bc = len(bc)
+    key_usage_400 = {}
+    # Chunk-shifted quadratic difference array: exact 3.75 * (1 - ((bc - s)/400)^2)
+    # on (s - 400, s + 400) in O(N + M) time.  `side="right"` excludes bc == s - 400
+    # (whose exact contribution is 0.0), and `active > 0` guarantees exact zeros so
+    # `compute_anchor`'s `counts > 0` predicate matches bit-for-bit.
+    CHUNK = 512
+    inv_400 = 1.0 / 400.0
     for k in range(K):
-        col_notes = np.array([max(h, 0.0) for col, h in note_seq if col == k], dtype=float)
-        if len(col_notes) == 0:
-            continue
-        arr_k = key_usage_400[k]
+        if note_seq_by_column is not None:
+            col_list = note_seq_by_column[k]
+            if not col_list:
+                key_usage_400[k] = np.zeros(n_bc, dtype=float)
+                continue
+            col_notes = np.maximum(np.fromiter((n[1] for n in col_list), dtype=float, count=len(col_list)), 0.0)
+        else:
+            col_notes = np.array([max(h, 0.0) for col, h in note_seq if col == k], dtype=float)
+            if len(col_notes) == 0:
+                key_usage_400[k] = np.zeros(n_bc, dtype=float)
+                continue
 
-        lis = np.searchsorted(bc, col_notes - 400.0, side="left")
+        arr_k = np.zeros(n_bc, dtype=float)
+        lis = np.searchsorted(bc, col_notes - 400.0, side="right")
         ris = np.searchsorted(bc, col_notes + 400.0, side="left")
-        mids = np.searchsorted(bc, col_notes, side="left")
+        valid = ris > lis
+        if not np.any(valid):
+            key_usage_400[k] = arr_k
+            continue
+        lis_v = lis[valid]
+        ris_v = ris[valid]
+        s_v = col_notes[valid]
 
-        np.add.at(arr_k, mids, 3.75)
-        for i in range(len(col_notes)):
-            start = col_notes[i]
-            li = lis[i]
-            mid = mids[i]
-            ri = ris[i]
-            if mid > li:
-                diff = bc[li:mid] - start
-                arr_k[li:mid] += 3.75 - inv_400_sq * (diff * diff)
-            if ri > mid + 1:
-                diff = bc[mid + 1:ri] - start
-                arr_k[mid + 1:ri] += 3.75 - inv_400_sq * (diff * diff)
+        # Process in small bc-index blocks so shifted coordinates stay small (no float64 cancellation)
+        for c0 in range(0, n_bc, CHUNK):
+            c1 = min(n_bc, c0 + CHUNK)
+            lo_n = int(np.searchsorted(ris_v, c0 + 1, side="left"))
+            hi_n = int(np.searchsorted(lis_v, c1, side="left"))
+            if hi_n <= lo_n:
+                continue
+            li_b = np.maximum(lis_v[lo_n:hi_n], c0) - c0
+            ri_b = np.minimum(ris_v[lo_n:hi_n], c1) - c0
+            m_b = ri_b > li_b
+            if not np.any(m_b):
+                continue
+            li_b = li_b[m_b]
+            ri_b = ri_b[m_b]
+            t_ref = 0.5 * (bc[c0] + bc[c1 - 1])
+            s_u = (s_v[lo_n:hi_n][m_b] - t_ref) * inv_400
+            u_bc = (bc[c0:c1] - t_ref) * inv_400
+
+            blen = c1 - c0
+            d0 = np.zeros(blen + 1, dtype=float)
+            d1 = np.zeros(blen + 1, dtype=float)
+            cnt = np.zeros(blen + 1, dtype=np.int32)
+            c_const = 3.75 * (1.0 - s_u * s_u)
+            c_lin = 7.5 * s_u
+            np.add.at(d0, li_b, c_const)
+            np.add.at(d0, ri_b, -c_const)
+            np.add.at(d1, li_b, c_lin)
+            np.add.at(d1, ri_b, -c_lin)
+            np.add.at(cnt, li_b, 1)
+            np.add.at(cnt, ri_b, -1)
+            active = np.cumsum(cnt[:-1])
+            a0 = np.cumsum(d0[:-1])
+            a1 = np.cumsum(d1[:-1])
+            val = a0 + u_bc * (a1 - 3.75 * active * u_bc)
+            arr_k[c0:c1] = np.where(active > 0, val, 0.0)
+        key_usage_400[k] = arr_k
     return key_usage_400
 
 
@@ -221,17 +299,28 @@ def compute_Jbar(K, T, x, note_seq_by_column, base_corners):
         notes = note_seq_by_column[k]
         if len(notes) < 2:
             continue
-        starts = np.array([n[1] for n in notes[:-1]], dtype=float)
-        ends = np.array([n[1] for n in notes[1:]], dtype=float)
+        h_arr = np.fromiter((n[1] for n in notes), dtype=float, count=len(notes))
+        starts = h_arr[:-1]
+        ends = h_arr[1:]
         deltas = 0.001 * (ends - starts)
-        vals = deltas ** -1 * (deltas + 0.11 * x ** 0.25) ** -1 * jack_nerfer(deltas)
+        # Guard division by zero when two identical-timestamp notes share a column (skipped via ri == li)
+        safe_d = np.where(deltas > 0.0, deltas, 1.0)
+        vals = safe_d ** -1 * (safe_d + 0.11 * x ** 0.25) ** -1 * jack_nerfer(safe_d)
         lis = np.searchsorted(bc, starts, side="left")
         ris = np.searchsorted(bc, ends, side="left")
-
-        for li, ri, delta, val in zip(lis, ris, deltas, vals):
-            if ri > li:
-                J_ks[k][li:ri] = val
-                delta_ks[k][li:ri] = delta
+        lengths = np.maximum(ris - lis, 0)
+        tot = int(lengths.sum())
+        if tot > 0:
+            i0 = int(lis[0])
+            i1 = int(ris[-1])
+            if i1 - i0 == tot:
+                J_ks[k][i0:i1] = np.repeat(vals, lengths)
+                delta_ks[k][i0:i1] = np.repeat(deltas, lengths)
+            else:
+                for li, ri, delta, val in zip(lis, ris, deltas, vals):
+                    if ri > li:
+                        J_ks[k][li:ri] = val
+                        delta_ks[k][li:ri] = delta
 
     Jbar_ks = {
         k: smooth_on_corners(base_corners, J_ks[k], window=500, scale=0.001, mode="sum")
@@ -248,7 +337,7 @@ def compute_Jbar(K, T, x, note_seq_by_column, base_corners):
     return delta_ks, Jbar
 
 
-def compute_Xbar(K, T, x, note_seq_by_column, active_columns, base_corners):
+def compute_Xbar(K, T, x, note_seq_by_column, active_columns, base_corners, key_usage=None):
     cross_matrix = [
         [-1],
         [0.075, 0.075],
@@ -280,28 +369,51 @@ def compute_Xbar(K, T, x, note_seq_by_column, active_columns, base_corners):
         if len(notes_in_pair) < 2:
             continue
 
-        starts = np.array([n[1] for n in notes_in_pair[:-1]], dtype=float)
-        ends = np.array([n[1] for n in notes_in_pair[1:]], dtype=float)
+        h_arr = np.fromiter((n[1] for n in notes_in_pair), dtype=float, count=len(notes_in_pair))
+        starts = h_arr[:-1]
+        ends = h_arr[1:]
         deltas = 0.001 * (ends - starts)
         vals = 0.16 * np.maximum(x, deltas) ** -2
         fc_vals = np.maximum(0.0, 0.4 * np.maximum(deltas, max(0.06, 0.75 * x)) ** -2 - 80.0)
         lis = np.searchsorted(bc, starts, side="left")
         ris = np.searchsorted(bc, ends, side="left")
 
-        for i in range(len(starts)):
-            li = lis[i]
-            ri = ris[i]
-            if ri <= li:
-                continue
-
-            val = vals[i]
-            left_inactive = (k - 1) not in active_columns[li] and (k - 1) not in active_columns[ri]
-            right_inactive = k not in active_columns[li] and k not in active_columns[ri]
-            if left_inactive or right_inactive:
-                val *= 1 - cross_coeff[k]
-
-            X_ks[k][li:ri] = val
-            fast_cross[k][li:ri] = fc_vals[i]
+        if key_usage is not None:
+            if k == 0 or k == K:
+                vals = vals * (1.0 - cross_coeff[k])
+            else:
+                ku_l = key_usage[k - 1]
+                ku_r = key_usage[k]
+                inact = ((~ku_l[lis]) & (~ku_l[ris])) | ((~ku_r[lis]) & (~ku_r[ris]))
+                vals = np.where(inact, vals * (1.0 - cross_coeff[k]), vals)
+            lengths = np.maximum(ris - lis, 0)
+            tot = int(lengths.sum())
+            if tot > 0:
+                i0 = int(lis[0])
+                i1 = int(ris[-1])
+                if i1 - i0 == tot:
+                    X_ks[k][i0:i1] = np.repeat(vals, lengths)
+                    fast_cross[k][i0:i1] = np.repeat(fc_vals, lengths)
+                else:
+                    for i in range(len(starts)):
+                        li = lis[i]
+                        ri = ris[i]
+                        if ri > li:
+                            X_ks[k][li:ri] = vals[i]
+                            fast_cross[k][li:ri] = fc_vals[i]
+        else:
+            for i in range(len(starts)):
+                li = lis[i]
+                ri = ris[i]
+                if ri <= li:
+                    continue
+                val = vals[i]
+                left_inactive = (k - 1) not in active_columns[li] and (k - 1) not in active_columns[ri]
+                right_inactive = k not in active_columns[li] and k not in active_columns[ri]
+                if left_inactive or right_inactive:
+                    val *= 1 - cross_coeff[k]
+                X_ks[k][li:ri] = val
+                fast_cross[k][li:ri] = fc_vals[i]
 
     # Vectorised X_base: replaces O(corners * K) Python loop with numpy ops
     X_ks_arr = np.stack([X_ks[k] for k in range(K + 1)], axis=0)   # (K+1, corners)
@@ -329,41 +441,89 @@ def compute_Pbar(K, T, x, note_seq, anchor, base_corners):
     P_step = np.zeros(len(base_corners))
     bc = np.asarray(base_corners, dtype=float)
     if len(note_seq) > 1:
-        h_ls = np.array([note_seq[i][1] for i in range(len(note_seq) - 1)], dtype=float)
-        h_rs = np.array([note_seq[i + 1][1] for i in range(len(note_seq) - 1)], dtype=float)
+        h_all = np.fromiter((n[1] for n in note_seq), dtype=float, count=len(note_seq))
+        h_ls = h_all[:-1]
+        h_rs = h_all[1:]
         delta_times = h_rs - h_ls
         lis = np.searchsorted(bc, h_ls, side="left")
         ris = np.searchsorted(bc, h_rs, side="left")
         base_inc = (0.08 * x ** -1 * (1 - 24 * x ** -1 * (x / 6) ** 2)) ** 0.25
         spike_val = 1000 * (0.02 * (4 / x - 24)) ** 0.25
 
-        for i in range(len(note_seq) - 1):
-            dt = delta_times[i]
-            li = lis[i]
-            if dt < 1e-9:
-                ri_spike = np.searchsorted(bc, h_ls[i], side="right")
-                if ri_spike > li:
-                    P_step[li:ri_spike] += spike_val
-                continue
-
-            ri = ris[i]
-            if ri <= li:
-                continue
-
-            delta = 0.001 * dt
-            b_val = stream_booster(delta)
-            if delta < 2 * x / 3:
-                inc = delta ** -1 * (0.08 * x ** -1 * (1 - 24 * x ** -1 * (delta - x / 2) ** 2)) ** 0.25 * max(b_val, 1)
+        zero_mask = delta_times < 1e-9
+        if np.any(zero_mask):
+            z_lis = lis[zero_mask]
+            z_ris = np.searchsorted(bc, h_ls[zero_mask], side="right")
+            one_step = (z_ris - z_lis) == 1
+            if np.all(one_step):
+                np.add.at(P_step, z_lis, spike_val)
             else:
-                inc = delta ** -1 * base_inc * max(b_val, 1)
+                for li, ri_sp in zip(z_lis, z_ris):
+                    if ri_sp > li:
+                        P_step[li:ri_sp] += spike_val
 
-            seg_anchor = anchor[li:ri]
-            P_step[li:ri] += np.minimum(inc * seg_anchor, np.maximum(inc, inc * 2 - 10))
+        pos_mask = (~zero_mask) & (ris > lis)
+        if np.any(pos_mask):
+            p_lis = lis[pos_mask]
+            p_ris = ris[pos_mask]
+            deltas = 0.001 * delta_times[pos_mask]
+            b_vals = np.maximum(stream_booster(deltas), 1.0)
+            short_mask = deltas < (2 * x / 3)
+            inc = np.empty_like(deltas)
+            if np.any(short_mask):
+                ds = deltas[short_mask]
+                inc[short_mask] = (ds ** -1) * ((0.08 * x ** -1 * (1 - 24 * x ** -1 * (ds - x / 2) ** 2)) ** 0.25) * b_vals[short_mask]
+            long_mask = ~short_mask
+            if np.any(long_mask):
+                inc[long_mask] = (deltas[long_mask] ** -1) * base_inc * b_vals[long_mask]
+
+            lengths = p_ris - p_lis
+            tot = int(lengths.sum())
+            i0 = int(p_lis[0])
+            i1 = int(p_ris[-1])
+            if i1 - i0 == tot:
+                inc_exp = np.repeat(inc, lengths)
+                seg_anchor = anchor[i0:i1]
+                P_step[i0:i1] += np.minimum(inc_exp * seg_anchor, np.maximum(inc_exp, inc_exp * 2 - 10))
+            else:
+                for li, ri, iv in zip(p_lis, p_ris, inc):
+                    seg_anchor = anchor[li:ri]
+                    P_step[li:ri] += np.minimum(iv * seg_anchor, max(iv, iv * 2 - 10))
 
     return smooth_on_corners(base_corners, P_step, window=500, scale=0.001, mode="sum")
 
 
-def compute_Abar(K, T, x, note_seq_by_column, active_columns, delta_ks, A_corners, base_corners):
+def compute_Abar(K, T, x, note_seq_by_column, active_columns, delta_ks, A_corners, base_corners, key_usage=None):
+    A_step = np.ones(len(A_corners))
+    bc_idx = np.clip(np.searchsorted(base_corners, A_corners), 0, len(base_corners) - 1)
+
+    if key_usage is not None:
+        ku_A = [key_usage[k][bc_idx] for k in range(K)]
+        dk_A = [delta_ks[k][bc_idx] for k in range(K)]
+        for k0 in range(K - 1):
+            active_k0 = ku_A[k0]
+            if not np.any(active_k0):
+                continue
+            between_clear = np.ones(len(A_corners), dtype=bool)
+            for k1 in range(k0 + 1, K):
+                pair_mask = active_k0 & ku_A[k1] & between_clear
+                if np.any(pair_mask):
+                    dk0 = dk_A[k0][pair_mask]
+                    dk1 = dk_A[k1][pair_mask]
+                    mx = np.maximum(dk0, dk1)
+                    d_val = np.abs(dk0 - dk1) + 0.4 * np.maximum(0.0, mx - 0.11)
+                    m1 = d_val < 0.02
+                    m2 = (~m1) & (d_val < 0.07)
+                    if np.any(m1) or np.any(m2):
+                        fac = np.ones_like(d_val)
+                        if np.any(m1):
+                            fac[m1] = np.minimum(0.75 + 0.5 * mx[m1], 1.0)
+                        if np.any(m2):
+                            fac[m2] = np.minimum(0.65 + 5.0 * d_val[m2] + 0.5 * mx[m2], 1.0)
+                        A_step[pair_mask] *= fac
+                between_clear = between_clear & (~ku_A[k1])
+        return smooth_on_corners(A_corners, A_step, window=250, mode="avg")
+
     dks = {k: np.zeros(len(base_corners)) for k in range(K - 1)}
     for i in range(len(base_corners)):
         cols = active_columns[i]
@@ -372,9 +532,6 @@ def compute_Abar(K, T, x, note_seq_by_column, active_columns, delta_ks, A_corner
             dks[k0][i] = abs(delta_ks[k0][i] - delta_ks[k1][i]) + 0.4 * max(
                 0, max(delta_ks[k0][i], delta_ks[k1][i]) - 0.11
             )
-
-    A_step = np.ones(len(A_corners))
-    bc_idx = np.clip(np.searchsorted(base_corners, A_corners), 0, len(base_corners) - 1)
 
     for i in range(len(A_corners)):
         idx = bc_idx[i]
@@ -451,25 +608,24 @@ def smooth_D_for_graph(all_corners, D_all, note_seq):
 
 # --- Main Entry Points ---
 
-def calculate(file_path, mod):
-    x, K, T, note_seq, note_seq_by_column = preprocess_file(file_path, mod)
+def calculate(file_path, mod, rate=None):
+    x, K, T, note_seq, note_seq_by_column = preprocess_file(file_path, mod, rate=rate)
     all_corners, base_corners, A_corners = get_corners(T, note_seq)
 
-    key_usage = get_key_usage(K, T, note_seq, base_corners)
-    active_columns = [[k for k in range(K) if key_usage[k][i]] for i in range(len(base_corners))]
-    key_usage_400 = get_key_usage_400(K, T, note_seq, base_corners)
+    key_usage = get_key_usage(K, T, note_seq, base_corners, note_seq_by_column=note_seq_by_column)
+    key_usage_400 = get_key_usage_400(K, T, note_seq, base_corners, note_seq_by_column=note_seq_by_column)
     anchor = compute_anchor(K, key_usage_400, base_corners)
 
     delta_ks, Jbar = compute_Jbar(K, T, x, note_seq_by_column, base_corners)
     Jbar = interp_values(all_corners, base_corners, Jbar)
 
-    Xbar = compute_Xbar(K, T, x, note_seq_by_column, active_columns, base_corners)
+    Xbar = compute_Xbar(K, T, x, note_seq_by_column, None, base_corners, key_usage=key_usage)
     Xbar = interp_values(all_corners, base_corners, Xbar)
 
     Pbar = compute_Pbar(K, T, x, note_seq, anchor, base_corners)
     Pbar = interp_values(all_corners, base_corners, Pbar)
 
-    Abar = compute_Abar(K, T, x, note_seq_by_column, active_columns, delta_ks, A_corners, base_corners)
+    Abar = compute_Abar(K, T, x, note_seq_by_column, None, delta_ks, A_corners, base_corners, key_usage=key_usage)
     Abar = interp_values(all_corners, A_corners, Abar)
 
     C_step, Ks_step = compute_C_and_Ks(K, T, note_seq, key_usage, base_corners)
