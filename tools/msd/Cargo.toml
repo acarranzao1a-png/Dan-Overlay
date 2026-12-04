@@ -1,0 +1,15 @@
+[package]
+name = "msd"
+version = "0.1.0"
+edition = "2021"
+description = "MinaCalc MSD as a stdin/stdout JSON filter (the engine's msd binary)"
+
+[dependencies]
+# Pinned: the rice model is calibrated on this exact MinaCalc build.
+# minacalc-rs 0.2.0, 0.2.1 and 0.2.2 ship byte-identical C++ sources.
+minacalc-rs = "=0.2.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,73 @@
+# Portable Linux build of DanOverlay (no window: OBS / tosu / browser).
+#
+# Runs only when started by hand (Actions tab -> "Build Linux" -> Run workflow).
+# The build runs inside an Ubuntu 22.04 container (glibc 2.35), on whatever
+# runner GitHub currently provides, so the executable also runs on newer
+# distributions: Ubuntu / Pop!_OS 22.04+, Debian 12+, Mint 21+, Fedora / Nobara,
+# Arch / CachyOS / EndeavourOS, openSUSE Tumbleweed.
+name: Build Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      qsr:
+        description: "QSR: portable (needs .NET 8 runtime to show), self-contained (+70 MB) or none"
+        type: choice
+        options: [portable, self-contained, none]
+        default: portable
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: System packages (C++ / libclang for MinaCalc, Python 3.13)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git \
+            build-essential clang libclang-dev binutils libicu70 \
+            software-properties-common gpg-agent
+          add-apt-repository -y ppa:deadsnakes/ppa
+          apt-get update
+          apt-get install -y --no-install-recommends python3.13 python3.13-venv python3.13-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Rust, current stable (the Cargo.lock files are format v4)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - if: inputs.qsr == 'self-contained'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build
+        run: |
+          case "${{ inputs.qsr }}" in
+            self-contained) FLAGS=--qsr-self-contained ;;
+            none) FLAGS=--no-qsr ;;
+            *) FLAGS= ;;
+          esac
+          PYTHON=python3.13 bash build_linux.sh $FLAGS
+
+      - name: The engine's MinaCalc prints what tools/bin/msd.exe prints
+        run: |
+          printf '[{"notes":1,"time":0.0},{"notes":2,"time":0.1},{"notes":4,"time":0.2},{"notes":8,"time":0.3},{"notes":3,"time":0.4},{"notes":12,"time":0.5}]' \
+            | tools/bin/linux-x64/msd | tee /tmp/msd.json
+          grep -q '"overall":6.2639995' /tmp/msd.json
+
+      - name: Newest glibc symbol required (must be <= 2.35)
+        run: |
+          for f in tools/bin/linux-x64/msd tools/bin/linux-x64/msd527; do
+            echo "$f: $(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DanOverlay-linux-x64
+          path: |
+            dist/DanOverlay-*-linux-x64.tar.gz

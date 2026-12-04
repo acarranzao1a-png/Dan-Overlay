@@ -1,0 +1,368 @@
+# headless_host.py — DanOverlay without a window (OBS, tosu, any browser).
+#
+# Same pipeline as the window: tosu_source / etterna_source -> event bus ->
+# AnalysisCoordinator -> OverlayBridge.  The bridge has no window here; it
+# hands every payload to the local web server, which serves the same skins.
+# pywebview is never imported, so this runs on any OS with Python + numpy.
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+_HERE = Path(__file__).resolve().parent
+_SRC = _HERE.parent
+for _sub in ("", "02_runtime_bridge", "07_model", "01_overlay_ui",
+             os.path.join("03_engine_reference", "sr_core")):
+    _p = str(_SRC / _sub) if _sub else str(_SRC)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import platform_compat  # noqa: E402
+
+
+def _resolve(rel: str) -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))) / rel
+    return _SRC.parent / rel
+
+
+def _read_settings() -> dict:
+    try:
+        path = platform_compat.settings_path()
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
+    return {}
+
+
+def current_skin() -> str:
+    return str(_read_settings().get("skin", "1") or "1")
+
+
+def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
+              request_stop=None, on_skin_change=None) -> dict:
+    """The calls a page may make, as plain functions (shared by window + server)."""
+    from events import NOTIFICATION
+
+    def load_settings() -> str:
+        try:
+            path = platform_compat.settings_path()
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("load_settings failed: %s", exc)
+        return ""
+
+    def save_settings(data: str) -> None:
+        parsed = json.loads(data)  # validate before writing
+        path = platform_compat.settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data, encoding="utf-8")
+        # The MSD / QSR display preference is re-read at most every 5 s;
+        # make the next analysis see the new choice right away.
+        try:
+            import display_scores
+            display_scores._settings_cache["at"] = 0.0
+        except Exception:  # noqa: BLE001
+            pass
+        coordinator = get_coordinator()
+        if "engine" in parsed and coordinator is not None:
+            coordinator.set_engine(parsed["engine"])
+        # Push live visual/skin changes to every open browser/OBS/tosu overlay
+        # and to the desktop window if open.
+        try:
+            bridge._send({"type": "settings_updated", "settings": parsed})
+        except Exception:  # noqa: BLE001
+            pass
+        if on_skin_change is not None and "skin" in parsed:
+            try:
+                on_skin_change(str(parsed["skin"]))
+            except Exception:  # noqa: BLE001
+                logger.debug("on_skin_change failed", exc_info=True)
+
+    def get_skin_dimensions():
+        try:
+            return json.loads(_resolve("config/skin_dimensions.json").read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return {"skins": {}}
+
+    def check_osu_running():
+        return platform_compat.game_running()
+
+    _last_save = [0.0]
+
+    def save_chart(base64_image: str, map_name: str) -> dict:
+        now = time.time()
+        if now - _last_save[0] < 1.0:
+            return {"status": "ok", "message": "Ignored duplicate"}
+        _last_save[0] = now
+        return bridge.save_chart(base64_image, map_name)
+
+    def on_generate_chart():
+        from chart_export import generate_chart_from_state
+        result = generate_chart_from_state(chart_state, state_lock=state_lock)
+        status = result.get("status")
+        message = result.get("message", "")
+        payload = result.get("payload")
+        if status != "ok" or payload is None:
+            if status == "busy":
+                event_bus.emit(NOTIFICATION, {"message": message or "Already generating"})
+            elif status == "error":
+                event_bus.emit(NOTIFICATION, {"message": ("Error: " + message) if message
+                                              else "Could not generate image"})
+            return {"status": status, "message": message}
+        # Over HTTP the payload size is not a problem, so it goes back with
+        # the answer to the page that asked (and only to that page).
+        return {"status": "ok", "message": "Generando...", "payload": payload}
+
+    def log_js_error(msg: str):
+        logger.error("JS error: %s", msg)
+        event_bus.emit(NOTIFICATION, {"message": "JS rendering error. Check console."})
+
+    def quit_app():
+        if request_stop is not None:
+            t = threading.Timer(0.3, request_stop)
+            t.daemon = True
+            t.start()
+            return {"status": "stopping"}
+        return {"status": "unsupported"}
+
+    def status():
+        return {"platform": platform_compat.platform_tag(),
+                "game": platform_compat.game_running()}
+
+    # ── setup page (one-click setup for OBS / tosu / startup) ──────────────
+    def get_setup():
+        prefs = platform_compat.load_prefs()
+        return {
+            "platform": platform_compat.platform_tag(),
+            "windows": platform_compat.IS_WINDOWS,
+            "frozen": bool(getattr(sys, "frozen", False)),
+            "start": prefs["start"],
+            "open_panel": bool(prefs["open_panel"]),
+            "autostart": platform_compat.autostart_enabled(),
+            "menu_entry": (not platform_compat.IS_WINDOWS
+                           and platform_compat.menu_entry_path().is_file()),
+            "tosu": platform_compat.tosu_overlay_status(),
+        }
+
+    def set_pref(key: str, value):
+        if key == "start" and value in ("window", "background", "window_only"):
+            platform_compat.save_prefs(start=value)
+        elif key == "open_panel":
+            platform_compat.save_prefs(open_panel=bool(value))
+        else:
+            raise ValueError("unknown preference %r" % key)
+        return get_setup()
+
+    def set_autostart(enabled):
+        platform_compat.set_autostart(bool(enabled))
+        return get_setup()
+
+    def install_tosu():
+        result = platform_compat.install_tosu_overlay()
+        result["setup"] = get_setup()
+        return result
+
+    def add_menu_entry():
+        if platform_compat.IS_WINDOWS:
+            return {"status": "unsupported"}
+        return {"status": "ok", "path": platform_compat.add_menu_entry()}
+
+    def get_stage_size(skin_id: str = ""):
+        sizes = platform_compat.load_prefs().get("stage_sizes") or {}
+        if not skin_id:
+            return sizes
+        return sizes.get(str(skin_id))
+
+    def set_stage_size(skin_id: str, spec=None):
+        prefs = platform_compat.load_prefs()
+        sizes = dict(prefs.get("stage_sizes") or {})
+        key = str(skin_id or "")
+        if not key:
+            # Clear all custom sizes
+            sizes = {}
+            platform_compat.save_prefs(stage_sizes=sizes)
+            try:
+                bridge._send({"type": "stage_updated", "skin": "*", "spec": None})
+            except Exception:  # noqa: BLE001
+                pass
+            return sizes
+        if spec is None:
+            sizes.pop(key, None)
+            clean = None
+        else:
+            mode = str(spec.get("mode", "free")).lower()
+            if mode not in ("free", "locked", "fill"):
+                mode = "free"
+            clean = {"mode": mode}
+            raw_w = spec.get("w")
+            raw_h = spec.get("h")
+            try:
+                fw = int(round(float(raw_w))) if raw_w else 0
+                fh = int(round(float(raw_h))) if raw_h else 0
+            except (TypeError, ValueError):
+                fw, fh = 0, 0
+            if fw > 0 and fh > 0:
+                clean["w"] = max(160, min(7680, fw))
+                clean["h"] = max(40, min(4320, fh))
+            raw_ls = spec.get("lock_scale")
+            if raw_ls is not None:
+                try:
+                    clean["lock_scale"] = round(max(0.15, min(1.0, float(raw_ls))), 4)
+                except (TypeError, ValueError):
+                    pass
+            raw_tm = spec.get("tosu_mode")
+            if isinstance(raw_tm, str) and raw_tm.lower() in ("free", "locked", "fill"):
+                clean["tosu_mode"] = raw_tm.lower()
+            sizes[key] = clean
+        platform_compat.save_prefs(stage_sizes=sizes)
+        try:
+            bridge._send({"type": "stage_updated", "skin": key, "spec": clean})
+        except Exception:  # noqa: BLE001
+            pass
+        return clean
+
+    return {
+        "get_setup": get_setup,
+        "set_pref": set_pref,
+        "set_autostart": set_autostart,
+        "install_tosu": install_tosu,
+        "add_menu_entry": add_menu_entry,
+        "get_stage_size": get_stage_size,
+        "set_stage_size": set_stage_size,
+        "load_settings": load_settings,
+        "save_settings": save_settings,
+        "get_skin_dimensions": get_skin_dimensions,
+        "check_osu_running": check_osu_running,
+        "save_chart": save_chart,
+        "on_generate_chart": on_generate_chart,
+        "log_js_error": log_js_error,
+        "quit": quit_app,
+        "status": status,
+    }
+
+
+def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool = False):
+    """Attach a web server to an existing bridge.  Returns the server or None.
+
+    open_panel: show the setup page in the default browser once it is up.
+    """
+    from web_server import ClientHub, OverlayWebServer
+    hub = ClientHub()
+    server = OverlayWebServer(hub, api, bridge.snapshot, host=host, port=port,
+                              current_skin=current_skin)
+    if not server.start():
+        return None
+    bridge.add_sink(hub.broadcast)
+    if open_panel:
+        try:
+            import webbrowser
+            webbrowser.open(server.url + "__compat/panel.html")
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        if not platform_compat.load_prefs().get("welcomed"):
+            platform_compat.save_prefs(welcomed=True)
+    except OSError:
+        pass
+    return server
+
+
+def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) -> int:
+    """Run DanOverlay with no window until Ctrl+C or the panel's Stop button."""
+    report = platform_compat.apply()
+    logger.info("platform: %s", report)
+
+    from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED
+    from bridge import OverlayBridge
+    from analysis_coordinator import AnalysisCoordinator
+    from tosu_source import run as tosu_run
+
+    event_bus = EventBus()
+    stop_event = threading.Event()
+    state_lock = threading.Lock()
+    chart_state = {"map_info": None, "analysis_result": None}
+    runtime: dict = {}
+
+    def _remember_map(map_info):
+        with state_lock:
+            chart_state["map_info"] = map_info
+            chart_state["analysis_result"] = None
+
+    def _remember_analysis(result):
+        with state_lock:
+            chart_state["analysis_result"] = result
+
+    event_bus.subscribe(MAP_CHANGED, _remember_map)
+    event_bus.subscribe(ANALYSIS_COMPLETE, _remember_analysis)
+
+    bridge = OverlayBridge(None, event_bus)
+    bridge.mark_ready()
+    api = build_api(bridge, event_bus, chart_state, state_lock,
+                    lambda: runtime.get("coordinator"), request_stop=stop_event.set)
+    server = start_web_server(bridge, api, host, port, open_panel=open_browser)
+    if server is None:
+        print("DanOverlay: port %s is already in use. Is DanOverlay already running?\n"
+              "Use --port to pick another one." % port, file=sys.stderr)
+        return 2
+
+    try:
+        from audio_service import AudioService
+        audio = AudioService(event_bus, stop_event, has_consumers=lambda: server.hub.count() > 0)
+        audio.start()
+        runtime["audio"] = audio
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("AudioService unavailable: %s", exc)
+
+    runtime["coordinator"] = AnalysisCoordinator(event_bus)
+    threading.Thread(target=tosu_run, args=(event_bus, stop_event), daemon=True,
+                     name="tosu-source").start()
+    try:
+        try:
+            from etterna import run as etterna_run
+        except ImportError:
+            from etterna.etterna_source import run as etterna_run
+        threading.Thread(target=etterna_run, args=(event_bus, stop_event), daemon=True,
+                         name="etterna-source").start()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Etterna source unavailable: %s", exc)
+
+    platform_compat.install_stop_handlers(stop_event.set)
+
+    url = server.url
+    print("\n  DanOverlay is running (no window)")
+    print("  Overlay (OBS browser source / browser): %s" % url)
+    print("  Setup (OBS links, install in tosu):     %s__compat/panel.html" % url)
+    print("  Press Ctrl+C to stop.\n", flush=True)
+
+    try:
+        while not stop_event.wait(0.5):
+            pass
+    except KeyboardInterrupt:
+        stop_event.set()
+    finally:
+        platform_compat.force_exit_after(2.0, 0)
+        if runtime.get("coordinator"):
+            try:
+                runtime["coordinator"].shutdown()
+            except Exception:  # noqa: BLE001
+                pass
+        if runtime.get("audio"):
+            try:
+                runtime["audio"].shutdown()
+            except Exception:  # noqa: BLE001
+                pass
+        bridge.shutdown()
+        server.stop()
+        event_bus.shutdown()
+    return 0

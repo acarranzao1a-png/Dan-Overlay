@@ -1,0 +1,105 @@
+/* transparent.css — loaded only with ?transparent=... in a browser source.
+ *
+ *   ?transparent=1     no page / map background: the skin's own panels stay
+ *   ?transparent=text  also drops the skins' panels and glows: text only
+ *
+ * Built from a measurement of the twelve skins (every element larger than 12 %
+ * of the viewport that still painted a background), not from guesses. */
+
+/* ── level 1: page and map background ─────────────────────────────────────── */
+
+html.compat-transparent,
+html.compat-transparent body {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* map background, its scrims and the animated canvases some skins draw */
+html.compat-transparent #danBg,
+html.compat-transparent .dan-bg,
+html.compat-transparent .dan-scrim,
+html.compat-transparent .p1-scrim,
+html.compat-transparent .p3-scrim,
+html.compat-transparent .hud-scrim,
+html.compat-transparent #bg-canvas {
+  display: none !important;
+}
+
+/* the outer containers paint a solid colour behind everything */
+html.compat-transparent main#overlay,
+html.compat-transparent #danPanel {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* skin 6: the full-size "dark anchor" vignette, the same rule its own
+   "no vignette" option applies */
+html.compat-transparent .p3-container {
+  background: none !important;
+}
+
+/* chroma-key green must never win over transparency */
+html.compat-transparent body.green-screen,
+html.compat-transparent body.stage-chroma,
+html.compat-transparent body.chroma-mode,
+html.compat-transparent body.green-screen main#overlay,
+html.compat-transparent main#overlay.green-screen,
+html.compat-transparent #danPanel.green-screen {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* ── level 2: text only ───────────────────────────────────────────────────── */
+
+html.compat-transparent-text .p2-bar,          /* 5  Broadcast Bar */
+html.compat-transparent-text .p2-left,
+html.compat-transparent-text .p2-right,
+html.compat-transparent-text .p2-drawer-scrim,
+html.compat-transparent-text .sunny-lazer-hud, /* 7  Sunny Rebirth */
+html.compat-transparent-text .dan-hud,         /* 8  Hero-Dan Lazer */
+html.compat-transparent-text .stat-pill,
+html.compat-transparent-text .p3-island,       /* 10 Orbital Island */
+html.compat-transparent-text .p3-orb-inner,
+html.compat-transparent-text .p3-bento-map-row,
+html.compat-transparent-text .p3-bento-card,
+html.compat-transparent-text .p4-blade-wrap,   /* 11 Chrono-Tachometer */
+html.compat-transparent-text .p4-hud,
+html.compat-transparent-text .p4-gauge-dial,
+html.compat-transparent-text .p4-rpm-box,
+html.compat-transparent-text .p5-hud,          /* 12 Swiss Ticker */
+html.compat-transparent-text .p5-cell-sym,
+html.compat-transparent-text .p5-cell-dan,
+html.compat-transparent-text .p5-cell-dp,
+html.compat-transparent-text .p5-ticker-strip,
+html.compat-transparent-text .p5-tcell,
+html.compat-transparent-text body.stage-chroma .p3-island,
+html.compat-transparent-text body.chroma-mode .p3-island,
+html.compat-transparent-text body.stage-chroma .p3-orb-inner,
+html.compat-transparent-text body.chroma-mode .p3-orb-inner,
+html.compat-transparent-text body.stage-chroma .p4-blade-wrap,
+html.compat-transparent-text body.chroma-mode .p4-blade-wrap,
+html.compat-transparent-text body.stage-chroma .p4-gauge-dial,
+html.compat-transparent-text body.chroma-mode .p4-gauge-dial,
+html.compat-transparent-text body.stage-chroma .p5-hud,
+html.compat-transparent-text body.chroma-mode .p5-hud {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* decorative glows, top accent line and side pillars */
+html.compat-transparent-text #top-aura,
+html.compat-transparent-text .top-glow-aura,
+html.compat-transparent-text .sunny-lazer-hud::before,
+html.compat-transparent-text .pillar-left,
+html.compat-transparent-text .pillar-right,
+html.compat-transparent-text .side-glow-left,
+html.compat-transparent-text .side-glow-right {
+  display: none !important;
+}

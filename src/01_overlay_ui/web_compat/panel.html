@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DanOverlay</title>
+<link rel="icon" href="/logo.ico" type="image/x-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<script>
+try {
+  if (localStorage.getItem("dan_panel_palette") === "dan") {
+    document.documentElement.classList.add("by-dan");
+  }
+} catch (_) {}
+</script>
+<style>
+@font-face { font-family: "Archivo fb"; src: local("Arial"); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; size-adjust: 100%; }
+@font-face { font-family: "Archivo wide fb"; src: local("Arial Black"), local("Arial-Black"), local("Segoe UI Black"); ascent-override: 87.8%; descent-override: 21%; line-gap-override: 0%; size-adjust: 97%; }
+
+:root {
+  --a: #ff6a3d;
+  --b: #1f8fe6;
+  --base: #050a18;
+  --g: linear-gradient(90deg, #19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78);
+  --on: #150c08;
+  --ink: #f6efe8;
+  --ok: #3cd483;
+  --warn: #f5b95b;
+  --err: #ff6b6b;
+
+  --f: Archivo, "Archivo fb", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fd: Archivo, "Archivo wide fb", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --t1: .12s;
+  --t2: .28s;
+  --out: cubic-bezier(.16, 1, .3, 1);
+  --snap: cubic-bezier(.2, .9, .25, 1);
+
+  --dim: color-mix(in oklab, var(--ink) 78%, var(--base));
+  --low: color-mix(in oklab, var(--ink) 56%, var(--base));
+  --line: color-mix(in oklab, var(--ink) 14%, var(--base));
+  --up: color-mix(in oklab, var(--ink) 5%, var(--base));
+  --up2: color-mix(in oklab, var(--ink) 9%, var(--base));
+  --down: color-mix(in oklab, #000 22%, var(--base));
+  --wash: color-mix(in oklab, var(--a) 15%, var(--base));
+}
+
+:root.by-dan {
+  --a: #fea54b;
+  --b: #9a63b4;
+  --base: #160f17;
+  --g: linear-gradient(90deg, #fea54b, #c77b5e 45%, #8a5aa6);
+  --dim: color-mix(in oklab, var(--ink) 78%, var(--base));
+  --low: color-mix(in oklab, var(--ink) 56%, var(--base));
+  --line: color-mix(in oklab, var(--ink) 14%, var(--base));
+  --up: color-mix(in oklab, var(--ink) 5%, var(--base));
+  --up2: color-mix(in oklab, var(--ink) 9%, var(--base));
+  --down: color-mix(in oklab, #000 22%, var(--base));
+  --wash: color-mix(in oklab, var(--a) 15%, var(--base));
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--base); color-scheme: dark; transition: background-color .35s; }
+body {
+  margin: 0; min-height: 100vh; color: var(--ink);
+  font: 400 0.9375rem/1.5 var(--f);
+  -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(64% 48% at 78% 0%, color-mix(in oklab, var(--b) 22%, transparent), transparent 68%),
+    radial-gradient(46% 36% at 14% 8%, color-mix(in oklab, var(--a) 12%, transparent), transparent 66%),
+    var(--base);
+}
+h1, h2, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+::selection { background: var(--a); color: var(--on); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+[hidden] { display: none !important; }
+code {
+  font: 600 0.82rem/1.35 var(--mono);
+  padding: 2px 6px; border-radius: 4px;
+  background: var(--up2); color: var(--ink);
+}
+
+/* Top accent strip */
+.topbar-accent { position: fixed; inset: 0 0 auto; height: 3px; z-index: 60; background: var(--g); }
+
+/* Header */
+.top {
+  position: sticky; top: 3px; z-index: 50;
+  display: flex; align-items: center; gap: 16px; height: 64px;
+  padding-inline: max(18px, (100% - 880px) / 2);
+  background: color-mix(in oklab, var(--base) 78%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in oklab, var(--ink) 9%, transparent);
+}
+.top::after {
+  content: ""; position: absolute; inset: auto 0 -1px; height: 1px;
+  background: var(--g); opacity: .5;
+  -webkit-mask: linear-gradient(90deg, #0000, #000 18% 82%, #0000);
+  mask: linear-gradient(90deg, #0000, #000 18% 82%, #0000);
+}
+.mark {
+  display: inline-flex; align-items: center; gap: 10px; margin-right: auto;
+  font-family: var(--fd); font-size: 1.05rem; font-weight: 850; font-stretch: 118%;
+  letter-spacing: -.03em; color: var(--ink);
+}
+.mark svg { width: 26px; height: 26px; fill: #fff; transition: transform var(--t2) var(--snap); }
+.mark:hover svg { transform: rotate(180deg); }
+
+.pal {
+  display: flex; flex: none; padding: 3px; border-radius: 6px;
+  background: var(--up2); transform: skewX(-14deg);
+}
+.pal button {
+  min-width: 46px; height: 30px; padding: 0 9px; border-radius: 4px;
+  font-size: .8rem; font-weight: 750; color: var(--dim);
+  transition: color var(--t1), background var(--t2);
+}
+.pal button > span { display: block; transform: skewX(14deg); }
+.pal button[aria-pressed="true"] { background: var(--a); color: var(--on); }
+.pal button[aria-pressed="false"]:hover { color: var(--ink); }
+
+/* Container */
+main { max-width: 880px; margin: 0 auto; padding: 26px 18px 56px; }
+
+.head-title {
+  font-family: var(--fd); font-stretch: 125%; font-weight: 900;
+  font-size: clamp(1.85rem, 3.6vw, 2.5rem); line-height: .96; letter-spacing: -.04em;
+  background: linear-gradient(180deg, #fff 25%, color-mix(in oklab, var(--ink) 80%, var(--b)) 115%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.lead { color: var(--dim); margin-top: 8px; margin-bottom: 14px; font-size: .95rem; }
+
+.status {
+  display: flex; gap: 8px 16px; flex-wrap: wrap;
+  color: var(--dim); margin: 0 0 22px; font-size: .84rem; font-weight: 600;
+}
+.status b { color: var(--ink); font-weight: 750; }
+.dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 6px; background: var(--low); vertical-align: 1px;
+}
+.dot.on { background: var(--ok); box-shadow: 0 0 8px color-mix(in oklab, var(--ok) 65%, transparent); }
+.dot.warn { background: var(--warn); }
+
+.tk {
+  display: block; width: 64px; height: 8px; transform: skewX(-20deg); margin-bottom: 8px;
+  background: linear-gradient(90deg, var(--a) 100%, transparent 0);
+  -webkit-mask: linear-gradient(90deg, #000 calc(100% - 4px), #0000 0) 0 0 / 20% 100%;
+  mask: linear-gradient(90deg, #000 calc(100% - 4px), #0000 0) 0 0 / 20% 100%;
+}
+
+section {
+  background: linear-gradient(155deg, color-mix(in oklab, var(--up) 84%, var(--base)), color-mix(in oklab, var(--down) 90%, var(--base)));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px 22px;
+  margin-bottom: 14px;
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--ink) 7%, transparent), 0 18px 44px -24px #000c;
+}
+section h2 {
+  font-family: var(--fd); font-stretch: 120%; font-weight: 850;
+  font-size: 1.15rem; letter-spacing: -.025em; margin-bottom: 12px;
+}
+
+.url { display: flex; gap: 10px; align-items: center; }
+.url input {
+  flex: 1; min-width: 0; height: 42px; padding: 0 12px; border: 0; border-radius: 7px;
+  background: color-mix(in oklab, var(--down) 92%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 600 0.85rem/1 var(--mono); color: var(--ink);
+}
+
+/* Slanted keycap buttons (.btn) */
+.btn {
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 42px; padding: 0 22px;
+  font-family: var(--fd); font-size: .9rem; font-weight: 800; font-stretch: 114%;
+  letter-spacing: -.015em; line-height: 1; white-space: nowrap;
+  color: var(--on); transition: transform var(--t1) var(--out);
+}
+.btn::before, .btn::after {
+  content: ""; position: absolute; inset: 0; border-radius: 5px; transform: skewX(-14deg);
+}
+.btn::before {
+  z-index: -2; background: var(--a);
+  box-shadow: 0 4px 0 color-mix(in oklab, var(--a) 52%, #000);
+  transition: box-shadow var(--t1) var(--out), background-color var(--t2);
+}
+.btn::after {
+  z-index: -1; background: var(--ink);
+  clip-path: inset(0 100% 0 0 round 5px);
+  transition: clip-path var(--t2) var(--out);
+}
+.btn:hover::after { clip-path: inset(0 0 0 0 round 5px); }
+.btn:active { transform: translateY(3px); }
+.btn:active::before { box-shadow: 0 1px 0 color-mix(in oklab, var(--a) 52%, #000); }
+.btn:disabled { opacity: .5; pointer-events: none; }
+
+.btn-g { color: var(--ink); min-height: 38px; padding: 0 18px; font-size: .85rem; }
+.btn-g::before {
+  background: var(--up2);
+  box-shadow: inset 0 0 0 1.5px var(--a), 0 4px 0 color-mix(in oklab, #000 45%, var(--up2));
+}
+.btn-g:hover { color: var(--on); }
+
+.btn-stop { color: #ffd4d4; min-height: 38px; padding: 0 18px; font-size: .85rem; }
+.btn-stop::before {
+  background: color-mix(in oklab, var(--err) 20%, var(--up2));
+  box-shadow: inset 0 0 0 1.5px var(--err), 0 4px 0 #0007;
+}
+.btn-stop::after { background: var(--err); }
+.btn-stop:hover { color: #190606; }
+
+.hint { color: var(--dim); font-size: .84rem; }
+.msg { font-size: .85rem; font-weight: 650; margin-top: 8px; min-height: 1.2em; }
+.msg.ok { color: var(--ok); }
+.msg.err { color: var(--err); }
+
+/* Radio / startup options */
+.radios { display: grid; gap: 8px; margin: 8px 0 14px; }
+.radio-card {
+  display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
+  padding: 10px 12px; border-radius: 8px;
+  background: color-mix(in oklab, var(--ink) 4%, var(--base));
+  border: 1px solid var(--line);
+  transition: border-color var(--t1), background var(--t1);
+}
+.radio-card:hover { border-color: color-mix(in oklab, var(--a) 55%, var(--line)); }
+.radio-card.active {
+  background: var(--wash);
+  border-color: var(--a);
+}
+.radio-card input { margin-top: 3px; accent-color: var(--a); flex: none; }
+.radio-card b { display: block; font-size: .9rem; color: var(--ink); }
+.radio-card span { display: block; font-size: .81rem; color: var(--dim); }
+
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+.check input { margin-top: 4px; accent-color: var(--a); }
+.check span b { font-size: .9rem; font-weight: 600; }
+
+.foot {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; flex-wrap: wrap; margin-top: 18px;
+  padding-top: 14px; border-top: 1px solid var(--line);
+}
+</style>
+</head>
+<body>
+<div class="topbar-accent" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="mark">
+    <svg viewBox="50 50 156 156" aria-hidden="true">
+      <path d="M54 88Q54 54 88 54H180L144 90H100Q90 90 90 100V144L54 180ZM202 168Q202 202 168 202H76L112 166H156Q166 166 166 156V112L202 76ZM123 105.8Q128 100.8 133 105.8L150.2 123Q155.2 128 150.2 133L133 150.2Q128 155.2 123 150.2L105.8 133Q100.8 128 105.8 123Z"/>
+    </svg>
+    <span>DanOverlay</span>
+  </div>
+  <div class="pal" role="group" aria-label="Theme">
+    <button id="palMain" type="button" aria-pressed="true"><span>Main</span></button>
+    <button id="palDan" type="button" aria-pressed="false"><span>Dan</span></button>
+  </div>
+</header>
+
+<main>
+  <h1 class="head-title">DanOverlay</h1>
+  <p class="lead">Everything you need to show DanOverlay in OBS or in tosu. Leave DanOverlay running and the overlay updates by itself.</p>
+  <div class="status" id="status">Checking…</div>
+
+  <!-- 1. OBS -->
+  <section>
+    <i class="tk" aria-hidden="true"></i>
+    <h2>OBS (or any browser)</h2>
+    <div class="url">
+      <input id="url" type="text" readonly aria-label="OBS Browser Source URL">
+      <button id="copy" type="button" class="btn"><span>Copy</span></button>
+    </div>
+    <p class="hint" style="margin-top:10px">In OBS: <b>Sources → + → Browser</b>, paste the URL above. It automatically follows your active skin with a transparent background (<b>800 × 450</b> fits every skin).</p>
+  </section>
+
+  <!-- 2. tosu -->
+  <section>
+    <i class="tk" aria-hidden="true"></i>
+    <h2>tosu</h2>
+    <p class="hint" id="tosuInfo" style="margin-bottom:12px">Looking for tosu…</p>
+    <button id="installTosu" type="button" class="btn"><span>Install in tosu</span></button>
+    <div class="msg" id="tosuMsg"></div>
+    <p class="hint" style="margin-top:10px">After installing, DanOverlay appears in tosu's dashboard with its own settings (Skin, Layout, Background, Scaling). tosu's in-game overlay is Windows-only and is turned on in <code>tosu.env</code> with <code>ENABLE_INGAME_OVERLAY=true</code>.</p>
+  </section>
+
+  <!-- 3. Startup -->
+  <section>
+    <i class="tk" aria-hidden="true"></i>
+    <h2>Starting DanOverlay</h2>
+    <div id="startChoice">
+      <p class="hint">When I open DanOverlay:</p>
+      <div class="radios">
+        <label class="radio-card" data-card="window">
+          <input type="radio" name="start" value="window">
+          <div>
+            <b>Show the window + OBS / tosu server</b>
+            <span>Classic desktop window plus localhost on port 24051 for OBS and tosu overlays.</span>
+          </div>
+        </label>
+        <label class="radio-card" data-card="background">
+          <input type="radio" name="start" value="background">
+          <div>
+            <b>No window, only OBS / tosu server</b>
+            <span>Runs in the background with no WebView2 window (~140 MB less RAM).</span>
+          </div>
+        </label>
+        <label class="radio-card" data-card="window_only">
+          <input type="radio" name="start" value="window_only">
+          <div>
+            <b>Window only (classic, no OBS / tosu localhost server)</b>
+            <span>Opens only the desktop window without starting port 24051. Reopen this page anytime with <code>--open</code>.</span>
+          </div>
+        </label>
+      </div>
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="autostart">
+      <span><b>Start DanOverlay automatically when I log in</b><br><span class="hint">Then OBS and tosu always find it running.</span></span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="openPanel">
+      <span><b>Open this page when DanOverlay starts without a window</b><br><span class="hint">Never at login.</span></span>
+    </label>
+    <div id="menuRow" hidden style="margin-top:12px">
+      <button id="menuEntry" type="button" class="btn btn-g"><span>Add DanOverlay to the applications menu</span></button>
+      <div class="msg" id="menuMsg"></div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span class="hint">This page: <code id="self"></code></span>
+    <button id="stop" type="button" class="btn btn-stop"><span>Stop DanOverlay</span></button>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var origin = location.origin;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function call(name, args) {
+    return fetch("/api/call/" + name, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(args || []),
+      cache: "no-store",
+    }).then(function (r) {
+      return r.json().then(function (b) {
+        if (!r.ok) throw new Error(b.error || r.status);
+        return b.result;
+      });
+    });
+  }
+
+  // Palette switcher (Main / Dan)
+  function applyPalette(mode) {
+    var isDan = mode === "dan";
+    document.documentElement.classList.toggle("by-dan", isDan);
+    $("palMain").setAttribute("aria-pressed", isDan ? "false" : "true");
+    $("palDan").setAttribute("aria-pressed", isDan ? "true" : "false");
+    try { localStorage.setItem("dan_panel_palette", isDan ? "dan" : "main"); } catch (_) {}
+  }
+  applyPalette(document.documentElement.classList.contains("by-dan") ? "dan" : "main");
+  $("palMain").onclick = function () { applyPalette("main"); };
+  $("palDan").onclick = function () { applyPalette("dan"); };
+
+  // OBS URL (clean single URL + Copy)
+  $("url").value = origin + "/?transparent=1";
+  $("copy").onclick = function () {
+    var text = $("url").value;
+    var sp = $("copy").querySelector("span");
+    var done = function () { sp.textContent = "Copied"; setTimeout(function () { sp.textContent = "Copy"; }, 1400); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { $("url").select(); document.execCommand("copy"); done(); });
+    else { $("url").select(); document.execCommand("copy"); done(); }
+  };
+
+  // tosu
+  function showTosu(t) {
+    var sp = $("installTosu").querySelector("span");
+    if (!t || !t.found) {
+      $("tosuInfo").textContent = (t && t.detail ? t.detail.charAt(0).toUpperCase() + t.detail.slice(1) : "tosu was not found") + ".";
+      sp.textContent = "Install in tosu";
+      return;
+    }
+    var inst = t.installed_version, bund = t.bundled_version;
+    $("tosuInfo").innerHTML = "tosu overlays folder: <code></code>";
+    $("tosuInfo").querySelector("code").textContent = t.static;
+    if (!inst) sp.textContent = "Install in tosu";
+    else if (inst !== bund) sp.textContent = "Update in tosu (" + inst + " → " + bund + ")";
+    else sp.textContent = "Installed in tosu ✓ (reinstall)";
+  }
+
+  $("installTosu").onclick = function () {
+    $("tosuMsg").className = "msg";
+    $("tosuMsg").textContent = "Installing…";
+    call("install_tosu").then(function (r) {
+      if (r.status === "ok") {
+        $("tosuMsg").className = "msg ok";
+        $("tosuMsg").textContent = "Done. Open tosu's dashboard (http://127.0.0.1:24050) and pick DanOverlay.";
+      } else {
+        $("tosuMsg").className = "msg err";
+        $("tosuMsg").textContent = r.message || "Could not install.";
+      }
+      if (r.setup) applySetup(r.setup);
+    }).catch(function (e) {
+      $("tosuMsg").className = "msg err";
+      $("tosuMsg").textContent = String(e.message || e);
+    });
+  };
+
+  // Startup
+  function applySetup(s) {
+    $("startChoice").hidden = !s.windows;
+    document.querySelectorAll("input[name=start]").forEach(function (r) {
+      var checked = r.value === s.start;
+      r.checked = checked;
+      var card = r.closest(".radio-card");
+      if (card) card.classList.toggle("active", checked);
+    });
+    $("autostart").checked = !!s.autostart;
+    $("openPanel").checked = !!s.open_panel;
+    $("menuRow").hidden = s.windows;
+    if (!s.windows && s.menu_entry) $("menuMsg").textContent = "Already in the applications menu.";
+    showTosu(s.tosu);
+  }
+
+  document.querySelectorAll("input[name=start]").forEach(function (r) {
+    r.addEventListener("change", function () {
+      if (r.checked) call("set_pref", ["start", r.value]).then(applySetup);
+    });
+  });
+  $("autostart").addEventListener("change", function () { call("set_autostart", [$("autostart").checked]).then(applySetup); });
+  $("openPanel").addEventListener("change", function () { call("set_pref", ["open_panel", $("openPanel").checked]).then(applySetup); });
+  $("menuEntry").onclick = function () {
+    call("add_menu_entry").then(function (r) {
+      $("menuMsg").className = "msg ok";
+      $("menuMsg").textContent = r.status === "ok" ? "Added: look for DanOverlay in your applications menu." : "Not available here.";
+    }).catch(function (e) {
+      $("menuMsg").className = "msg err";
+      $("menuMsg").textContent = String(e.message || e);
+    });
+  };
+  call("get_setup").then(applySetup);
+
+  // Status
+  function refresh() {
+    Promise.all([fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }), call("status")]).then(function (res) {
+      var st = res[0], info = res[1] || {}, game = info.game || {};
+      var on = game.osu || game.etterna;
+      $("status").innerHTML =
+        "<span><i class='dot on'></i>DanOverlay running</span>" +
+        "<span><i class='dot " + (on ? "on" : "warn") + "'></i>" + (game.osu ? "osu! running" : game.etterna ? "Etterna running" : "game not detected") + "</span>" +
+        "<span>Overlays open: <b>" + Math.max(0, st.clients || 0) + "</b></span>";
+    }).catch(function () {
+      $("status").innerHTML = "<span><i class='dot'></i>DanOverlay is not running</span>";
+    });
+  }
+  refresh();
+  setInterval(refresh, 5000);
+  $("self").textContent = origin + "/__compat/panel.html";
+
+  $("stop").onclick = function () {
+    var sp = $("stop").querySelector("span");
+    call("quit").then(function (r) {
+      sp.textContent = r && r.status === "stopping" ? "Stopped" : "Close the DanOverlay window to stop";
+      $("stop").disabled = true;
+    });
+  };
+})();
+</script>
+</body>
+</html>

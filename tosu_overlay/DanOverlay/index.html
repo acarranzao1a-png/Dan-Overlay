@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DanOverlay</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; display: none; }
+  #wait { position: fixed; left: 12px; top: 12px; display: none; max-width: 460px; padding: 10px 14px;
+          border-radius: 8px; background: rgba(12, 14, 18, 0.88); color: #e8eaee;
+          font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #wait b { color: #fff; }
+  #wait code { font: 12px ui-monospace, Consolas, monospace; color: #9ec1ff; }
+</style>
+</head>
+<body>
+<iframe id="frame" title="DanOverlay" allowtransparency="true"></iframe>
+<div id="wait">
+  <b>DanOverlay is not running.</b><br>
+  Start the DanOverlay app (Windows: DanOverlay.exe; Linux: the
+  <code>DanOverlay-…-linux-x64</code> file). This overlay connects by itself as
+  soon as it is open.<br>
+  Looking for it at <code id="where"></code>
+</div>
+<script>
+/* DanOverlay loader for tosu.
+ * The overlay itself is served by the DanOverlay app (default port 24051);
+ * this page only shows it, with the skin and background chosen in tosu's
+ * settings for this overlay, and waits for the app when it is not running. */
+(function () {
+  "use strict";
+  var defaults = { skin: "Same as DanOverlay", layout: "Default (Collapsed / Full)",
+                   background: "Transparent", scaling: "Free",
+                   host: "127.0.0.1", port: 24051 };
+  var cfg = Object.assign({}, defaults);
+  var frame = document.getElementById("frame");
+  var wait = document.getElementById("wait");
+  var current = "";
+  var probeTimer = null;
+  var loadedOnce = false;
+  var ws = null;
+  // Option labels of the "skin" setting, read from this overlay's settings.json
+  // so a skin picked in DanOverlay can be stored as the exact tosu option.
+  var skinOptions = ["Same as DanOverlay", "1 - Modern", "2 - Classic", "3 - Graph",
+    "4 - Vertical Monolith", "5 - Broadcast Bar", "6 - Dark Vignette", "7 - Sunny Rebirth",
+    "8 - Hero-Dan Lazer", "9 - Josh type shit", "10 - Dynamic Orbital Island",
+    "11 - Chrono-Tachometer Blade", "12 - Swiss Brutalist Ticker"];
+  fetch("settings.json", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (list) {
+      (list || []).forEach(function (s) {
+        if (s && s.uniqueID === "skin" && Array.isArray(s.options)) skinOptions = s.options;
+      });
+    })
+    .catch(function () { });
+
+  function base() {
+    var host = String(cfg.host || defaults.host).trim() || defaults.host;
+    var port = parseInt(cfg.port, 10) || defaults.port;
+    return "http://" + host + ":" + port;
+  }
+
+  function target() {
+    var m = /^\s*(\d+)/.exec(String(cfg.skin || ""));
+    var page = "/";
+    if (m) page = m[1] === "1" ? "/index.html" : "/ui-" + m[1] + "/index.html";
+    // "/" makes the page follow the skin chosen in the DanOverlay app.
+    var bg = String(cfg.background || "").toLowerCase();
+    var q = ["tosu=1"];
+    if (bg.indexOf("text") !== -1) q.push("transparent=text");
+    else if (bg.indexOf("transparent") !== -1) q.push("transparent=1");
+    var sc = String(cfg.scaling || "").toLowerCase();
+    if (sc.indexOf("locked") !== -1) q.push("scale=locked");
+    else if (sc.indexOf("fill") !== -1) q.push("scale=fill");
+    var ly = String(cfg.layout || "").toLowerCase();
+    if (ly.indexOf("expanded") !== -1) q.push("layout=expanded");
+    else if (ly.indexOf("simplified") !== -1) q.push("layout=simplified");
+    else if (ly.indexOf("compact") !== -1) q.push("layout=compact");
+    return base() + page + (q.length ? "?" + q.join("&") : "");
+  }
+
+  function withoutScale(url) {
+    return url.replace(/([?&])scale=[a-z]+(&|$)/, "$1").replace(/[?&]$/, "");
+  }
+
+  function scaleOf(url) {
+    var m = /[?&]scale=([a-z]+)/.exec(url);
+    return m ? m[1] : "free";
+  }
+
+  function show(url) {
+    wait.style.display = "none";
+    frame.style.display = "block";
+    if (url === current) return;
+    frame.setAttribute("data-current", url);
+    if (loadedOnce && current && withoutScale(url) === withoutScale(current)) {
+      // Only the scaling changed: switch it in place, no reload.
+      current = url;
+      try { frame.contentWindow.postMessage({ danoverlay: "set-scale", mode: scaleOf(url) }, "*"); } catch (_) { }
+      return;
+    }
+    current = url;
+    // A change after the first load: skip the skin's intro screens.
+    frame.src = loadedOnce ? url + (url.indexOf("?") === -1 ? "?" : "&") + "skipintro=1" : url;
+    loadedOnce = true;
+  }
+
+  // ── choices made inside the overlay (Interact) → tosu settings ────────────
+  // Do not mutate cfg/current optimistically: tosu v4.x ignores saveSettings,
+  // and mutating cfg.scaling locally makes reconnect getSettings bounce back to Free.
+  function saveTosuSetting(id, value) {
+    if (ws && ws.readyState === 1) {
+      ws.send("saveSettings:" + encodeURI(folder) + ":" +
+              JSON.stringify([{ uniqueID: id, value: value }]));
+    }
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (ev.source !== frame.contentWindow || !ev.data || !ev.data.danoverlay) return;
+    var m = ev.data;
+    if (m.danoverlay === "skin") {
+      // "Same as DanOverlay" already follows the app; a fixed skin is updated.
+      if (!/^\s*\d+/.test(String(cfg.skin || ""))) return;
+      var label = null;
+      skinOptions.forEach(function (o) {
+        var n = /^\s*(\d+)/.exec(o);
+        if (n && n[1] === String(m.skin)) label = o;
+      });
+      if (label) saveTosuSetting("skin", label);
+    } else if (m.danoverlay === "scaling") {
+      var v = m.mode === "locked" ? "Locked" : (m.mode === "fill" ? "Fill" : "Free");
+      if (String(cfg.scaling || "") !== v) saveTosuSetting("scaling", v);
+    }
+  });
+
+  // Reachability without CORS: an opaque no-cors request still fails fast
+  // when nothing is listening.
+  function probe() {
+    clearTimeout(probeTimer);
+    var url = target();
+    fetch(base() + "/api/status", { mode: "no-cors", cache: "no-store" })
+      .then(function () { show(url); probeTimer = setTimeout(probe, 5000); })
+      .catch(function () {
+        current = "";
+        frame.style.display = "none";
+        frame.removeAttribute("src");
+        document.getElementById("where").textContent = base();
+        wait.style.display = "block";
+        probeTimer = setTimeout(probe, 3000);
+      });
+  }
+
+  function apply(values) {
+    // getSettings sends {id: value}; a change relayed from another copy
+    // (updateSettings) arrives as [{uniqueID, value}, ...].
+    if (Array.isArray(values)) {
+      var obj = {};
+      values.forEach(function (v) { if (v && v.uniqueID) obj[v.uniqueID] = v.value; });
+      values = obj;
+    }
+    if (values && typeof values === "object") {
+      Object.keys(defaults).forEach(function (k) {
+        if (values[k] !== undefined && values[k] !== null && values[k] !== "") cfg[k] = values[k];
+      });
+    }
+    probe();
+  }
+
+  // tosu settings for this overlay, live (changes apply without reloading).
+  // "/DanOverlay/", "/DanOverlay/index.html" and "/DanOverlay" all name the
+  // folder "DanOverlay" (tosu redirects the last one, but do not rely on it).
+  var pathName = location.pathname;
+  if (!/\/$/.test(pathName) && !/\.[a-z0-9]+$/i.test(pathName)) pathName += "/";
+  var folder = decodeURI(pathName.replace(/\/[^/]*$/, "").replace(/^\//, ""));
+  function connectSettings() {
+    try {
+      ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host +
+                         "/websocket/commands?l=" + encodeURI(folder));
+    } catch (_) { apply(null); return; }
+    var got = false;
+    ws.onopen = function () { ws.send("getSettings:" + encodeURI(folder)); };
+    ws.onmessage = function (ev) {
+      try {
+        var data = JSON.parse(ev.data);
+        if (data && (data.command === "getSettings" || data.command === "updateSettings")) {
+          var msg = data.message;
+          if (typeof msg === "string") { try { msg = JSON.parse(msg); } catch (_) { } }
+          got = true;
+          apply(msg && !msg.error ? msg : null);
+        }
+      } catch (_) { }
+    };
+    ws.onclose = function () { if (!got) apply(null); setTimeout(connectSettings, 5000); };
+  }
+
+  if (location.protocol === "file:") apply(null); else connectSettings();
+  setTimeout(function () { if (!current && wait.style.display !== "block") apply(null); }, 1500);
+})();
+</script>
+</body>
+</html>

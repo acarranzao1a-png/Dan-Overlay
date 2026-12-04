@@ -43,7 +43,7 @@ class AnalysisCoordinator:
 
     _DEBOUNCE_S = 0.04
 
-    def __init__(self, event_bus, cache_size=200):
+    def __init__(self, event_bus, cache_size=64):
         self._bus = event_bus
         self._cache = {}
         self._cache_order = []
@@ -196,6 +196,7 @@ class AnalysisCoordinator:
         self._debounce_timer = threading.Timer(
             self._DEBOUNCE_S, self._dispatch_to_worker
         )
+        self._debounce_timer.daemon = True
         self._debounce_timer.start()
 
     def _dispatch_to_worker(self):
@@ -317,3 +318,15 @@ class AnalysisCoordinator:
         with self._lock:
             self._cache.clear()
             self._cache_order.clear()
+
+    def shutdown(self):
+        """Cancel pending timers cleanly so exit does not block."""
+        timer = self._debounce_timer
+        self._debounce_timer = None
+        if timer is not None:
+            try:
+                timer.cancel()
+            except Exception:
+                pass
+        self._pending_map = None
+        self._pending_event.set()

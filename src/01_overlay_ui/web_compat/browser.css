@@ -1,0 +1,20 @@
+/* browser.css — always loaded in browser sources (OBS, tosu, a tab).
+ * The desktop window is not affected.
+ *
+ * Drop shadows and glows drawn *outside* a skin's panel look like a dark or
+ * coloured halo when the overlay sits on top of the game, so they are removed
+ * here.  Glows drawn inside a panel (part of its design) are kept. */
+
+/* skin 10 — Dynamic Orbital Island: black drop shadow + coloured outer glow */
+html.compat-browser .p3-island {
+  box-shadow: none !important;
+}
+
+/* skin 11 — Chrono-Tachometer Blade: black drop shadows under the dial and
+   the blade; the dial keeps its inner glow */
+html.compat-browser .p4-gauge-dial {
+  box-shadow: inset 0 0 28px rgba(var(--c1), 0.25) !important;
+}
+html.compat-browser .p4-blade-wrap {
+  box-shadow: none !important;
+}

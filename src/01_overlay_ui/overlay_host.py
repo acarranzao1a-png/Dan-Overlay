@@ -133,7 +133,7 @@ def get_skin_canonical_window_size(skin_id: str, layout: str = "") -> tuple[int,
 # ── Window modes ────────────────────────────────────────────────────────
 
 # Opened on first launch; user picks resize behavior in the UI.
-_APP_VERSION = "3.3.1"
+_APP_VERSION = "4.0"
 _APP_TITLE = f"DanOverlay {_APP_VERSION} — by 8DOUL (discord: agent_ale)"
 _DEFAULT_MODE = {
     "label":    f"DanOverlay {_APP_VERSION}",
@@ -332,8 +332,12 @@ def _is_webview2_installed() -> bool:
     return False
 
 
-def launch():
-    """Launch the Dan Overlay with the event-driven architecture."""
+def launch(server_host="127.0.0.1", server_port=24051, open_panel=False):
+    """Launch the Dan Overlay with the event-driven architecture.
+
+    server_host/server_port: the local web server that also serves the skins to
+    OBS / tosu / a browser while the window is open (None disables it).
+    """
     # ── Pre-flight validation ──────────────────────────────────
     missing = _validate_startup()
     if missing:
@@ -377,7 +381,9 @@ def launch():
     )
 
     overlay_url = _build_overlay_url()
-    _run_overlay_session(_DEFAULT_MODE, overlay_url)
+    _run_overlay_session(_DEFAULT_MODE, overlay_url,
+                         server_host=server_host, server_port=server_port,
+                         open_panel=open_panel)
 
 
 def _build_overlay_url() -> str:
@@ -426,7 +432,8 @@ def _build_overlay_url() -> str:
     return "file:///" + str(html_file).replace("\\", "/")
 
 
-def _run_overlay_session(cfg, overlay_url):
+def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
+                         open_panel=False):
     """Run a single overlay session until the window is closed."""
     from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED, NOTIFICATION
     from bridge import OverlayBridge
@@ -443,7 +450,7 @@ def _run_overlay_session(cfg, overlay_url):
     state_lock = threading.Lock()
 
     # Simple dictionary for cleanup references to avoid scattered global state
-    runtime = {"bridge": None, "audio": None}
+    runtime = {"bridge": None, "audio": None, "current_skin": "1"}
     chart_state = {"map_info": None, "analysis_result": None}
 
     def _remember_map(map_info):
@@ -458,22 +465,61 @@ def _run_overlay_session(cfg, overlay_url):
     event_bus.subscribe(MAP_CHANGED, _remember_map)
     event_bus.subscribe(ANALYSIS_COMPLETE, _remember_analysis)
 
+    import platform_compat
+    _stopping = threading.Event()
+    _cleanup_done = threading.Event()
+
+    def _run_cleanup(destroy_window: bool = False):
+        if _stopping.is_set():
+            return
+        _stopping.set()
+        platform_compat.force_exit_after(2.0, 0)
+        if runtime.get("bridge"):
+            try:
+                runtime["bridge"].shutdown()
+            except Exception:
+                pass
+        if runtime.get("coordinator"):
+            try:
+                runtime["coordinator"].shutdown()
+            except Exception:
+                pass
+        if runtime.get("web_server"):
+            try:
+                runtime["web_server"].stop()
+            except Exception:
+                pass
+        if runtime.get("audio"):
+            try:
+                runtime["audio"].shutdown()
+            except Exception:
+                pass
+        stop_event.set()
+        event_bus.shutdown()
+        if destroy_window:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+        _cleanup_done.set()
+
+    def _request_stop():
+        if _stopping.is_set():
+            return
+        threading.Thread(target=_run_cleanup, kwargs={"destroy_window": True},
+                         daemon=True, name="overlay-stop").start()
+
     def on_window_closed():
         # Shut down the bridge synchronously first so no new JS calls are
         # dispatched to a window that is already being destroyed.  All other
-        # cleanup (audio, tosu thread, event bus) is cheap and can run in the
-        # background — we must return from this callback quickly or the Win32
-        # message loop stalls and Windows shows the 'not responding' dialog.
+        # cleanup runs on a daemon thread so the Win32 message loop never stalls.
         if runtime.get("bridge"):
-            runtime["bridge"].shutdown()
-
-        def _cleanup():
-            if runtime.get("audio"):
-                runtime["audio"].shutdown()
-            stop_event.set()
-            event_bus.shutdown()
-
-        threading.Thread(target=_cleanup, daemon=True, name="overlay-cleanup").start()
+            try:
+                runtime["bridge"].shutdown()
+            except Exception:
+                pass
+        threading.Thread(target=_run_cleanup, kwargs={"destroy_window": False},
+                         daemon=True, name="overlay-cleanup").start()
 
     # Read settings from settings.json to start the window with exact skin/custom dimensions.
     # This prevents size flashes or timing bugs on first load before JS is ready.
@@ -484,6 +530,7 @@ def _run_overlay_session(cfg, overlay_url):
         if _settings_path.exists():
             _saved = json.loads(_settings_path.read_text(encoding="utf-8"))
             _skin = str(_saved.get("skin", "1"))
+            runtime["current_skin"] = _skin
             # Always initialize the window with the canonical dimensions of the active skin (collapsed by default)
             _start_w, _start_h = get_skin_canonical_window_size(_skin)
     except Exception as exc:
@@ -604,8 +651,15 @@ def _run_overlay_session(cfg, overlay_url):
             try:
                 parsed = json.loads(data)  # validate before writing
                 _get_settings_path().write_text(data, encoding="utf-8")
+                try:
+                    import display_scores
+                    display_scores._settings_cache["at"] = 0.0
+                except Exception:
+                    pass
                 if "engine" in parsed and "coordinator" in runtime:
                     runtime["coordinator"].set_engine(parsed["engine"])
+                # Push live visual/skin updates to any connected OBS/tosu/browser pages.
+                bridge._send_to_sinks({"type": "settings_updated", "settings": parsed})
             except Exception as exc:
                 logger.warning("save_settings failed: %s", exc)
 
@@ -679,6 +733,7 @@ def _run_overlay_session(cfg, overlay_url):
             callback before the page is destroyed.  The actual load_url() runs in
             a daemon thread a moment later.
             """
+            runtime["current_skin"] = str(skin_id)
             def _navigate():
                 time.sleep(0.05)
                 # Apply canonical collapsed window dimensions for the new skin immediately
@@ -887,28 +942,11 @@ def _run_overlay_session(cfg, overlay_url):
 
         def check_osu_running() -> dict:
             """Check whether osu! or Etterna processes are currently running."""
-            osu_running = False
-            etterna_running = False
-            if sys.platform == "win32":
-                try:
-                    import subprocess
-                    CREATE_NO_WINDOW = 0x08000000
-                    result = subprocess.run(
-                        ["tasklist", "/NH"],
-                        capture_output=True, text=True, timeout=3,
-                        creationflags=CREATE_NO_WINDOW
-                    )
-                    out = result.stdout.lower()
-                    osu_running = ("osu!.exe" in out or "osu.exe" in out)
-                    etterna_running = ("etterna.exe" in out or "stepmania.exe" in out)
-                except Exception:
-                    pass
-
-            return {
-                "osu": osu_running,
-                "etterna": etterna_running,
-                "running": (osu_running or etterna_running),
-            }
+            try:
+                import platform_compat
+                return platform_compat.game_running()
+            except Exception:
+                return {"osu": False, "etterna": False, "running": False}
 
         _window.expose(check_osu_running)
 
@@ -982,6 +1020,26 @@ def _run_overlay_session(cfg, overlay_url):
         coordinator = AnalysisCoordinator(event_bus)
         runtime["coordinator"] = coordinator
 
+        # Same skins, same payloads, for OBS / tosu / a browser tab while the
+        # window is open.  Failure (port taken) never affects the window.
+        if server_host:
+            try:
+                from headless_host import build_api, start_web_server
+                def _sync_window_skin(skin_id: str):
+                    if str(skin_id) != str(runtime.get("current_skin", "1")):
+                        switch_skin(str(skin_id))
+                web_api = build_api(bridge, event_bus, chart_state, state_lock,
+                                    lambda: runtime.get("coordinator"),
+                                    request_stop=_request_stop,
+                                    on_skin_change=_sync_window_skin)
+                runtime["web_server"] = start_web_server(bridge, web_api,
+                                                         server_host, server_port,
+                                                         open_panel=open_panel)
+                if runtime["web_server"] is not None:
+                    print(f"  Control panel: {runtime['web_server'].url}__compat/panel.html", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("web server unavailable: %s", exc)
+
         # Starts standard live source listener (tosu_source).
         threading.Thread(
             target=tosu_run,
@@ -1002,11 +1060,23 @@ def _run_overlay_session(cfg, overlay_url):
             name="etterna-source",
         ).start()
 
+        # Re-register console stop handlers after WinForms/WebView2 initializes so
+        # our Win32 SetConsoleCtrlHandler stays on top of .NET's handler chain.
+        platform_compat.install_stop_handlers(_request_stop)
         logger.info("overlay session started with dual osu! and Etterna monitoring")
 
     _icon = str(_WEB_DIR / "graph.ico")
+    platform_compat.install_stop_handlers(_request_stop)
     # debug must stay False in a shipped build: pywebview maps it straight onto
     # WebView2's AreDevToolsEnabled / AreBrowserAcceleratorKeysEnabled, and with it
     # on the Edge DevTools window docks itself over the overlay.
-    webview.start(on_start, window, debug=False, icon=_icon)
+    try:
+        webview.start(on_start, window, debug=False, icon=_icon)
+    except KeyboardInterrupt:
+        _request_stop()
+    finally:
+        if not _stopping.is_set():
+            _run_cleanup(destroy_window=False)
+        else:
+            _cleanup_done.wait(timeout=1.0)
 

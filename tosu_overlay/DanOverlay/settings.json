@@ -1,0 +1,75 @@
+[
+  {
+    "uniqueID": "skin",
+    "type": "options",
+    "title": "Skin",
+    "description": "Which DanOverlay skin to show. 'Same as DanOverlay' follows the skin chosen in the app or setup panel immediately.",
+    "options": [
+      "Same as DanOverlay",
+      "1 - Modern",
+      "2 - Classic",
+      "3 - Graph",
+      "4 - Vertical Monolith",
+      "5 - Broadcast Bar",
+      "6 - Dark Vignette",
+      "7 - Sunny Rebirth",
+      "8 - Hero-Dan Lazer",
+      "9 - Josh type shit",
+      "10 - Dynamic Orbital Island",
+      "11 - Chrono-Tachometer Blade",
+      "12 - Swiss Brutalist Ticker"
+    ],
+    "value": "Same as DanOverlay"
+  },
+  {
+    "uniqueID": "layout",
+    "type": "options",
+    "title": "Layout",
+    "description": "Collapsed or Expanded for drawer skins (4-6, 8, 10-12), or Full / Simplified / Compact for skins 1, 3 and 9 (without needing to press L).",
+    "options": [
+      "Default (Collapsed / Full)",
+      "Expanded",
+      "Simplified (Skins 1, 3, 9)",
+      "Compact (Skins 1, 3, 9)"
+    ],
+    "value": "Default (Collapsed / Full)"
+  },
+  {
+    "uniqueID": "background",
+    "type": "options",
+    "title": "Background",
+    "description": "Map background, transparent (only the overlay is drawn) or text only (the skin's panels are removed too).",
+    "options": [
+      "Transparent",
+      "Text only",
+      "Map background"
+    ],
+    "value": "Transparent"
+  },
+  {
+    "uniqueID": "scaling",
+    "type": "options",
+    "title": "Scaling",
+    "description": "Free: exact skin size (or drag corner in Interact). Locked: fits overlay box proportionally with crisp zoom. Fill: stretches freely to overlay box.",
+    "options": [
+      "Free",
+      "Locked",
+      "Fill"
+    ],
+    "value": "Free"
+  },
+  {
+    "uniqueID": "host",
+    "type": "text",
+    "title": "DanOverlay address",
+    "description": "Where the DanOverlay app is running. Leave 127.0.0.1 unless it runs on another PC.",
+    "value": "127.0.0.1"
+  },
+  {
+    "uniqueID": "port",
+    "type": "number",
+    "title": "DanOverlay port",
+    "description": "Port of the DanOverlay app (default 24051, change it only if you started DanOverlay with --port).",
+    "value": 24051
+  }
+]

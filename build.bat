@@ -14,7 +14,7 @@ rem    build.bat --no-audio- compile without ffmpeg (not recommended)
 rem ============================================================
 
 set "APP_BASE=DanOverlay"
-set "APP_VERSION=3.3.1"
+set "APP_VERSION=4.0"
 set "BUILD_NAME=%APP_BASE% %APP_VERSION%"
 set "ENTRY=%CD%\src\01_overlay_ui\main.py"
 
@@ -94,6 +94,10 @@ if not exist "src\01_overlay_ui\web\ui-11\index.html" (
 )
 if not exist "src\01_overlay_ui\web\ui-12\index.html" (
     echo [ERROR] Missing web\ui-12\index.html
+    exit /b 1
+)
+if not exist "src\01_overlay_ui\web_compat\shim.js" (
+    echo [ERROR] Missing src\01_overlay_ui\web_compat\shim.js
     exit /b 1
 )
 if not exist "src\01_overlay_ui\web\graph.ico" (
@@ -262,6 +266,10 @@ if exist "%BUILD_NAME%.spec"      del /q "%BUILD_NAME%.spec"
 rem -- Data Files to Bundle --
 set "DATA="
 set "DATA=%DATA% --add-data "%CD%\src\01_overlay_ui\web;web""
+rem Browser/OBS/tosu mode: script injected into the skins + transparency CSS
+set "DATA=%DATA% --add-data "%CD%\src\01_overlay_ui\web_compat;web_compat""
+rem tosu loader overlay, installed into tosu from the setup page
+set "DATA=%DATA% --add-data "%CD%\tosu_overlay\DanOverlay;tosu_overlay\DanOverlay""
 set "DATA=%DATA% --add-data "%CD%\config;config""
 set "DATA=%DATA% --add-data "%CD%\src\02_runtime_bridge\etterna\bridges;bridges""
 set "DATA=%DATA% --add-data "%CD%\src\02_runtime_bridge\etterna\bridges;src\02_runtime_bridge\etterna\bridges""
@@ -295,8 +303,13 @@ set "HIDDEN=%HIDDEN% --hidden-import tosu_source"
 set "HIDDEN=%HIDDEN% --hidden-import analysis_coordinator"
 set "HIDDEN=%HIDDEN% --hidden-import bridge"
 set "HIDDEN=%HIDDEN% --hidden-import audio_service"
+set "HIDDEN=%HIDDEN% --hidden-import audio_visualizer"
 set "HIDDEN=%HIDDEN% --hidden-import chart_export"
 set "HIDDEN=%HIDDEN% --hidden-import overlay_host"
+rem Local web server (OBS / tosu / browser) and no-window mode
+set "HIDDEN=%HIDDEN% --hidden-import web_server"
+set "HIDDEN=%HIDDEN% --hidden-import headless_host"
+set "HIDDEN=%HIDDEN% --hidden-import platform_compat"
 set "HIDDEN=%HIDDEN% --hidden-import webview"
 set "HIDDEN=%HIDDEN% --hidden-import requests"
 set "HIDDEN=%HIDDEN% --hidden-import websocket"
@@ -394,6 +407,12 @@ if "%BUILD_MODE%"=="--onefile" (
         echo [ERROR] Build finished but output folder is missing in dist.
         exit /b 1
     )
+)
+
+rem -- tosu loader overlay, shipped next to the executable --
+if exist "tosu_overlay\DanOverlay\index.html" (
+    if not exist "dist\tosu_overlay\DanOverlay" mkdir "dist\tosu_overlay\DanOverlay"
+    copy /y "tosu_overlay\DanOverlay\*.*" "dist\tosu_overlay\DanOverlay\" >nul
 )
 
 rem -- Prepare Distribution (onedir files) --

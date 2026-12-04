@@ -15,6 +15,7 @@ __pycache__/
 # Build artifacts
 /build/
 /dist/
+DanOverlay_error.txt
 
 # Backups & residue
 /backups/
@@ -56,3 +57,11 @@ tools/msd527/target/
 tools/qsr/bin/
 tools/qsr/obj/
 !tools/bin/qsr/
+
+# Linux build (build_linux.sh)
+/.venv-linux/
+tools/msd/target/
+# Linux binaries are built by build_linux.sh (or the GitHub workflow) on the
+# machine that packages them: a binary built on a newer glibc would not run on
+# older distributions, and the self-contained QSR is ~70 MB.
+tools/bin/linux-x64/

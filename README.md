@@ -19,6 +19,7 @@
   - **Legacy Engine:** **Reform**, **Celestial**, **Signicial** (18 stages), **Shoegazer** (12 stages), and **LN Course** (16 stages).
 - **Strict Rate Monotonicity** — Mathematically guaranteed $\frac{\partial DP}{\partial r} \ge 0$: playback speedups (HT $\to$ NM $\to$ DT $\to$ custom Lazer / Etterna rates $0.5\text{x} \to 2.0\text{x}$) never lower your estimated Dan rating.
 - **Dynamic Audio Visualizer & Chart Export** — Real-time FFT audio spectrum synced to playback, plus one-click PNG density graph generation.
+- **OBS, tosu and Linux** — The same skins and the same engine can also run without a window: as an OBS Browser source, inside tosu (`tosu_overlay/DanOverlay`), or in any browser, with an optional transparent background, on Windows and Linux. See [docs/compatibility.md](docs/compatibility.md).
 
 ---
 

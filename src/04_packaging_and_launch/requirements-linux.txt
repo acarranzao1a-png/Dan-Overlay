@@ -1,0 +1,8 @@
+# Linux runtime + build requirements for DanOverlay (no window: OBS / tosu / browser).
+# Pinned to the exact versions the Windows build was verified against: the
+# engine output was compared field by field on 1382 charts (tools/compat).
+numpy==2.4.2
+requests==2.32.5
+pillow==12.1.1
+websocket-client==1.9.0
+pyinstaller==6.19.0
