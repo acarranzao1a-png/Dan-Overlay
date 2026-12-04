@@ -32,6 +32,9 @@
   <a href="docs/changelog-3.3.1.md">Changelog</a>
 </p>
 
+<!-- DanOverlay 4.0 — beta / prototype branch (testing phase, not an official release yet) -->
+<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype)</b> — currently in testing phase, not an official release yet.</sub></p>
+
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
 <table>

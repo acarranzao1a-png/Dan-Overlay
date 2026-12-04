@@ -26,7 +26,8 @@
   </tr>
 </table>
 
-<p align="center"><sub>Build <code>3.3.1</code> (<code>isor_2911</code>), E4 C¹ MoE + <code>ISOR-Phys96</code>, nested Song-Group out-of-fold on <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a>.</sub></p>
+<!-- DanOverlay 4.0 — beta / prototype branch (testing phase, not an official release yet) -->
+<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype — testing phase, not an official release yet)</b> · Engine <code>3.3.1</code> (<code>isor_2911</code>), E4 C¹ MoE + <code>ISOR-Phys96</code>, nested Song-Group out-of-fold on <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a>.</sub></p>
 
 ISOR is an advanced, physiologically grounded difficulty estimation engine designed as an **alternate engine** for DanOverlay. Users can freely switch between the legacy engine and ISOR via the overlay settings panel. Both engines coexist seamlessly without breaking compatibility.
 
