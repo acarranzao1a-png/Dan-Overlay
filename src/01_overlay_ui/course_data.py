@@ -1,0 +1,226 @@
+# course_data.py — the chart's timeline for the Course skin (ui-14): note
+# density over time and, for Dan ~ REFORM ~ marathons, where each stage
+# starts and ends.  Read straight from the .osu; nothing here touches the
+# estimation engine.
+#
+# A stage boundary is a break period followed by a new uninherited timing
+# point at or before the next note: every Reform marathon starts each song
+# with its own timing, while a break inside a song (Thaumiel's FINAL ETA and
+# ZETA) has none.  A chart counts as a marathon when its difficulty name says
+# "marathon" and the rule finds at least two stages (the 16 known marathons
+# all give exactly four).
+#
+# Times are song time (the .osu's own milliseconds); the page scales by the
+# rate for DT/HT.  Judgement counts per stage are given both ways: osu!stable
+# judges a long note once, osu!lazer judges its head and its tail.
+
+import logging
+import math
+import threading
+
+from events import MAP_CHANGED, COURSE_DATA
+
+logger = logging.getLogger(__name__)
+
+STEP_MS = 100          # density sample spacing
+WINDOW_MS = 1000       # notes counted in a 1 s window centred on each sample
+SMOOTH_SIGMA = 1.5     # gaussian smoothing of the samples, in samples
+_CACHE_MAX = 8
+
+
+def parse_osu(path: str) -> dict | None:
+    """Notes, breaks and uninherited timing points of a .osu, or None."""
+    section = ""
+    version = ""
+    notes: list[tuple[int, int]] = []
+    breaks: list[tuple[int, int]] = []
+    reds: list[float] = []
+    grid: list[tuple[float, float, int]] = []      # (time, beat length, meter) of each red line
+    effects: list[tuple[float, bool]] = []          # (time, kiai on) of every timing point
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("//"):
+                    continue
+                if line[0] == "[" and line[-1] == "]":
+                    section = line[1:-1]
+                    continue
+                if section == "Metadata":
+                    if line.startswith("Version:"):
+                        version = line.split(":", 1)[1].strip()
+                elif section == "Events":
+                    p = line.split(",")
+                    if p[0] in ("2", "Break") and len(p) >= 3:
+                        breaks.append((int(float(p[1])), int(float(p[2]))))
+                elif section == "TimingPoints":
+                    p = line.split(",")
+                    if len(p) < 2:
+                        continue
+                    t = float(p[0])
+                    if (len(p) < 7 or p[6].strip() == "1") and float(p[1]) > 0:
+                        reds.append(t)
+                        meter = int(p[2]) if len(p) > 2 and p[2].strip().isdigit() and int(p[2]) > 0 else 4
+                        grid.append((t, float(p[1]), meter))
+                    if len(p) > 7 and p[7].strip().lstrip("-").isdigit():
+                        effects.append((t, bool(int(p[7]) & 1)))
+                elif section == "HitObjects":
+                    p = line.split(",")
+                    if len(p) < 4:
+                        continue
+                    t, kind = int(float(p[2])), int(p[3])
+                    end = t
+                    if kind & 128 and len(p) > 5:
+                        end = int(float(p[5].split(":")[0]))
+                    notes.append((t, max(t, end)))
+    except (OSError, ValueError) as exc:
+        logger.debug("course_data: cannot read %s: %s", path, exc)
+        return None
+    if not notes:
+        return None
+    notes.sort()
+    breaks.sort()
+    reds.sort()
+    grid.sort()
+    effects.sort(key=lambda e: e[0])
+    return {"version": version, "notes": notes, "breaks": breaks, "reds": reds,
+            "grid": grid, "effects": effects}
+
+
+def _kiai(effects, last_ms) -> list[list[int]]:
+    """Kiai sections (the mapper's own marks for the loud parts) as [start, end]."""
+    out, start = [], None
+    for t, on in effects:
+        if on and start is None:
+            start = t
+        elif not on and start is not None:
+            if t > start:
+                out.append([int(start), int(t)])
+            start = None
+    if start is not None:
+        out.append([int(start), int(last_ms)])
+    return out
+
+
+def _stages(notes, breaks, reds) -> list[dict]:
+    starts = [n[0] for n in notes]
+    cuts = []
+    for bs, be in breaks:
+        nxt = next((t for t in starts if t >= be), None)
+        if nxt is None:
+            continue
+        if any(bs <= r <= nxt + 5 for r in reds):
+            cuts.append((bs, nxt))
+    out, i = [], 0
+    bounds = cuts + [(None, None)]
+    for bs, nxt in bounds:
+        seg = []
+        while i < len(notes) and (bs is None or notes[i][0] < bs):
+            seg.append(notes[i])
+            i += 1
+        if seg:
+            lns = sum(1 for s, e in seg if e > s)
+            out.append({"start": seg[0][0], "end": max(e for _s, e in seg),
+                        "n": len(seg), "n_lazer": len(seg) + lns})
+        if nxt is not None:
+            while i < len(notes) and notes[i][0] < nxt:
+                i += 1
+    return out
+
+
+def _density(starts: list[int], last_ms: int) -> list[int]:
+    """Notes per second around every STEP_MS, smoothed; values x10, rounded."""
+    count = last_ms // STEP_MS + 12
+    raw = [0] * count
+    half = WINDOW_MS // 2
+    a = b = 0
+    for k in range(count):
+        t = k * STEP_MS
+        while b < len(starts) and starts[b] < t + half:
+            b += 1
+        while a < b and starts[a] < t - half:
+            a += 1
+        raw[k] = b - a
+    r = max(1, int(SMOOTH_SIGMA * 3))
+    w = [math.exp(-(i * i) / (2 * SMOOTH_SIGMA * SMOOTH_SIGMA)) for i in range(-r, r + 1)]
+    ws = sum(w)
+    out = []
+    for k in range(count):
+        s = 0.0
+        for i in range(-r, r + 1):
+            j = k + i
+            if 0 <= j < count:
+                s += raw[j] * w[i + r]
+        out.append(int(round(s / ws / (WINDOW_MS / 1000) * 10)))
+    return out
+
+
+def build_course(info: dict) -> dict:
+    notes, breaks, reds = info["notes"], info["breaks"], info["reds"]
+    stages = _stages(notes, breaks, reds)
+    marathon = "marathon" in info["version"].lower() and len(stages) >= 2
+    if not marathon:
+        lns = sum(1 for s, e in notes if e > s)
+        stages = [{"start": notes[0][0], "end": max(e for _s, e in notes),
+                   "n": len(notes), "n_lazer": len(notes) + lns}]
+    last_ms = max(e for _s, e in notes)
+    return {
+        "available": True,
+        "marathon": marathon,
+        "step_ms": STEP_MS,
+        "nps": _density([s for s, _e in notes], last_ms),
+        "first_ms": notes[0][0],
+        "last_ms": last_ms,
+        "stages": stages,
+        "breaks": [list(b) for b in breaks],
+        # beat grid for the pulses: [time ms, beat length ms, beats per bar]
+        "timing": [[round(t, 1), round(bl, 4), m] for t, bl, m in info.get("grid", [])],
+        "kiai": _kiai(info.get("effects", []), last_ms),
+    }
+
+
+class CourseData:
+    """Sends COURSE_DATA for every selected map (osu!mania .osu files)."""
+
+    def __init__(self, event_bus):
+        self._bus = event_bus
+        self._lock = threading.Lock()
+        self._gen = 0
+        self._cache: dict[str, dict] = {}
+        event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
+
+    def _on_map_changed(self, map_info):
+        md5 = getattr(map_info, "md5", "") or ""
+        path = getattr(map_info, "path", "") or ""
+        game = getattr(map_info, "game", "osu") or "osu"
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+        # Always from a thread: the page gets the map first, then this
+        threading.Thread(target=self._work, args=(gen, md5, path, game),
+                         daemon=True, name="course-data").start()
+
+    def _work(self, gen, md5, path, game):
+        data = None
+        if game == "osu" and path.lower().endswith(".osu"):
+            with self._lock:
+                data = self._cache.get(md5)
+            if data is None:
+                info = parse_osu(path)
+                if info is not None:
+                    try:
+                        data = build_course(info)
+                    except Exception:  # noqa: BLE001
+                        logger.debug("course_data: build failed", exc_info=True)
+                        data = None
+                if data is not None and md5:
+                    with self._lock:
+                        self._cache[md5] = data
+                        while len(self._cache) > _CACHE_MAX:
+                            self._cache.pop(next(iter(self._cache)))
+        with self._lock:
+            if gen != self._gen:
+                return          # another map was selected meanwhile
+        payload = {"md5": md5}
+        payload.update(data if data is not None else {"available": False})
+        self._bus.emit(COURSE_DATA, payload)

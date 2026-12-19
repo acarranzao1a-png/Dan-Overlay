@@ -1,0 +1,15 @@
+[package]
+name = "isor_v4_core"
+version = "4.4.0"
+edition = "2021"
+description = "Zero-dependency native Rust motor-control kinematics and psychometric root solver for ISOR v4"
+
+[lib]
+name = "isor_v4_core"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

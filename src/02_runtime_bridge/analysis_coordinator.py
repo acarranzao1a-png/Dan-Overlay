@@ -124,7 +124,7 @@ class AnalysisCoordinator:
             import classifier
             import rank_engine
             import isor_engine
-            import strain
+            isor_engine.warmup()
         except Exception:
             pass
         finally:

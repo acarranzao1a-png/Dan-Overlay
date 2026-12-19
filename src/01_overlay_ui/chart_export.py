@@ -10,6 +10,26 @@ from pathlib import Path
 
 _GEN_LOCK = threading.Lock()
 
+# The Pulse skin's dan emblems (Reform letters, DDMythical-style numerals),
+# also used by the chart image.
+_BASE_DIR = Path(sys._MEIPASS) if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") \
+    else Path(__file__).resolve().parent
+_PULSE_DIR = _BASE_DIR / "web" / "ui-13"
+_GREEK = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa")
+
+
+def _dan_emblem_data_url(dan_short: str) -> str:
+    """Emblem of a Reform dan (1st..10th, Alpha..Kappa) as a data URL, or ""."""
+    name = (dan_short or "").strip().lower()
+    m = re.match(r"(\d+)", name)
+    if m and 1 <= int(m.group(1)) <= 10:
+        f = _PULSE_DIR / "emblems" / f"d{int(m.group(1))}.png"
+    elif name in _GREEK:
+        f = _PULSE_DIR / "emblems" / f"{name}.png"
+    else:
+        return ""
+    return _image_to_data_url(str(f))
+
 
 def _image_to_data_url(image_path: str) -> str:
     """Encode an image file on disk to a base64 data URL."""
@@ -17,7 +37,8 @@ def _image_to_data_url(image_path: str) -> str:
         return ""
     try:
         ext = os.path.splitext(image_path)[1].lower().replace(".", "")
-        mime = "image/jpeg" if ext in ("jpg", "jpeg") else f"image/{ext}"
+        mime = ("image/jpeg" if ext in ("jpg", "jpeg")
+                else "image/svg+xml" if ext == "svg" else f"image/{ext}")
         with open(image_path, "rb") as f:
             b64 = base64.b64encode(f.read()).decode("ascii")
         return f"data:{mime};base64,{b64}"
@@ -82,6 +103,32 @@ def _resolve_banner_path(map_info, parsed, osu_path) -> str | None:
                 if "banner" in stem or "bn" in stem:
                     return str(f)
 
+    return None
+
+_IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _resolve_pack_banner_path(osu_path) -> str | None:
+    """Banner of an Etterna/StepMania pack: an image inside the pack folder
+    (the chart's grandparent), or one beside it named after the pack."""
+    try:
+        p_obj = osu_path if isinstance(osu_path, Path) else Path(osu_path)
+        pack_dir = p_obj.parent.parent
+        if pack_dir == p_obj.parent or not pack_dir.is_dir():
+            return None
+        imgs = sorted((f for f in pack_dir.iterdir()
+                       if f.is_file() and f.suffix.lower() in _IMG_EXT
+                       and f.stat().st_size <= 8 * 1024 * 1024),
+                      key=lambda f: f.name.lower())
+        if imgs:
+            named = [f for f in imgs if "bn" in f.stem.lower() or "banner" in f.stem.lower()]
+            return str((named or imgs)[0])
+        for ext in _IMG_EXT:
+            cand = pack_dir.parent / (pack_dir.name + ext)
+            if cand.is_file():
+                return str(cand)
+    except OSError:
+        pass
     return None
 
 # ── Density Calculation ──────────────────────────────────────────────────────
@@ -245,6 +292,8 @@ def generate_chart_from_state(runtime_state, state_lock=None):
 
         # ── Resolve analysis metadata for the chart ──────────────────
         dan_short = ""
+        dan_label = ""
+        dp = 0.0
         dan_sublevel = ""
         family = ""
         overall_msd = 0.0
@@ -252,6 +301,11 @@ def generate_chart_from_state(runtime_state, state_lock=None):
 
         if analysis_result is not None:
             dan_short = getattr(analysis_result, "dan_short", "") or ""
+            dan_label = getattr(analysis_result, "dan_label", "") or ""
+            try:
+                dp = float(getattr(analysis_result, "dp", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                dp = 0.0
             dan_sublevel = getattr(analysis_result, "sublevel", "") or ""
             family = getattr(analysis_result, "family", "") or ""
             overall_msd = float(getattr(analysis_result, "overall_msd", 0.0) or 0.0)
@@ -320,6 +374,8 @@ def generate_chart_from_state(runtime_state, state_lock=None):
 
         banner_resolved = _resolve_banner_path(map_info, parsed, osu_path) if is_etterna else None
         banner_data_url = _image_to_data_url(banner_resolved) if banner_resolved else ""
+        pack_banner_resolved = _resolve_pack_banner_path(osu_path) if is_etterna else None
+        pack_banner_data_url = _image_to_data_url(pack_banner_resolved) if pack_banner_resolved else ""
 
         # Resolve pack name
         pack = getattr(map_info, "pack", "") or parsed.get("metadata", {}).get("pack", "")
@@ -354,12 +410,16 @@ def generate_chart_from_state(runtime_state, state_lock=None):
             "density_meta": density_meta,
             "dominant_nps": round(dominant_nps, 1),
             "dan_short": dan_short,
+            "dan_label": dan_label,
+            "dp": dp,
             "dan_sublevel": dan_sublevel,
+            "dan_emblem": _dan_emblem_data_url(dan_short or dan_label),
             "family": family,
             "overall_msd": overall_msd,
             "skillsets": skillsets,
             "bg_image": bg_data_url,
             "banner_image": banner_data_url,
+            "pack_banner": pack_banner_data_url if pack else "",
             "pack": pack,
             "mod_speed": mod_speed,
             "rate_label": rate_label,

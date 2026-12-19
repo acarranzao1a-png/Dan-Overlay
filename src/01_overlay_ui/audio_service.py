@@ -5,7 +5,23 @@ import logging
 import threading
 import time
 
-from events import MAP_CHANGED, MUSIC_TIME, AUDIO_BANDS
+from events import MAP_CHANGED, MUSIC_TIME, AUDIO_BANDS, AUDIO_ENVELOPE, SPECTRUM_WANTED
+
+# Spectrum frames (Pulse skin) are computed this far ahead of the music and
+# carry the wall-clock time they belong to; the page draws each one at that
+# moment, so neither the send interval nor the transport delays them.
+SPECTRUM_LEAD_MS = 150
+# Two spectra per tick, 1/60 s apart: 60 per second, like a player that
+# reads its analyser every screen frame, with the messages still at 30 Hz.
+SPECTRUM_PER_TICK = 2
+SPECTRUM_STEP_MS = 1000.0 / 60.0
+# A page asks for the spectrum every few seconds; with no page asking,
+# nothing is computed or sent.
+SPECTRUM_TTL_S = 8.0
+# Song clock: tosu reports the position a few times a second; small
+# differences are absorbed gradually, big ones (seek, restart) at once.
+CLOCK_SNAP_MS = 120.0
+CLOCK_SLEW = 0.25
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +49,23 @@ class AudioService:
             "last_time_change_mono": 0.0,
         }
         self._lock = threading.Lock()
+        self._spectrum_until = 0.0
+        self._envelope_md5 = None      # song whose envelope was already sent
 
         event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
         event_bus.subscribe(MUSIC_TIME, self._on_music_time)
+        event_bus.subscribe(SPECTRUM_WANTED, self._on_spectrum_wanted)
+
+    def _on_spectrum_wanted(self, _data=None):
+        self._spectrum_until = time.monotonic() + SPECTRUM_TTL_S
+
+    @staticmethod
+    def _song_ms(state: dict, wall: float) -> float:
+        """Song position at a wall-clock time, from the smoothed clock."""
+        ms = state.get("clk_ms")
+        if ms is None:
+            return float(state.get("music_time_ms", 0))
+        return ms + (wall - state["clk_wall"]) * 1000.0 * state.get("clk_speed", 1.0)
 
     def _on_map_changed(self, map_info):
         with self._lock:
@@ -48,9 +78,25 @@ class AudioService:
 
     def _on_music_time(self, data):
         new_ms = data.get("ms", 0)
+        wall = data.get("wall", time.time())
+        speed = float(data.get("speed", 1.0) or 1.0)
         with self._lock:
-            if new_ms != self._state.get("music_time_ms", 0):
+            st = self._state
+            moved = new_ms != st.get("music_time_ms", 0)
+            if moved:
                 self._state["last_time_change_mono"] = time.monotonic()
+            # Smoothed song clock: one anchor that runs at the song's speed.
+            # Each report nudges it a quarter of the way; a seek, a restart,
+            # a pause or a new speed moves it at once.
+            if moved and st.get("clk_ms") is not None and st.get("clk_speed") == speed:
+                pred = self._song_ms(st, wall)
+                err = new_ms - pred
+                if abs(err) < CLOCK_SNAP_MS:
+                    st["clk_ms"], st["clk_wall"] = pred + err * CLOCK_SLEW, wall
+                else:
+                    st["clk_ms"], st["clk_wall"] = float(new_ms), wall
+            else:
+                st["clk_ms"], st["clk_wall"], st["clk_speed"] = float(new_ms), wall, speed
             self._state["music_time_ms"] = new_ms
             self._state["music_time_wall"] = data.get("wall", time.time())
             self._state["music_playing"] = data.get("playing", False)
@@ -110,8 +156,8 @@ class AudioService:
                     continue
 
                 md5 = state_snap.get("music_md5", "")
-                playing = bool(state_snap.get("music_playing", False))
-                advancing = playing or ((time.monotonic() - state_snap.get("last_time_change_mono", 0.0)) < 0.8)
+                # The song time has to move: a paused play has nothing to hear
+                advancing = (time.monotonic() - state_snap.get("last_time_change_mono", 0.0)) < 0.8
 
                 # Trigger background audio load on map change
                 if md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5:
@@ -119,13 +165,46 @@ class AudioService:
 
                 with viz._lock:
                     has_audio = viz._samples is not None
+                    loaded_md5 = viz._loaded_md5
+
+                # The song's whole low-end curve, once per song and only for a
+                # page that draws the pulses (Course skin: which parts are calm)
+                if (has_audio and loaded_md5 and loaded_md5 != self._envelope_md5
+                        and time.monotonic() < self._spectrum_until):
+                    self._envelope_md5 = loaded_md5
+                    low = viz.low_envelope()
+                    if low:
+                        bus.emit(AUDIO_ENVELOPE, {"md5": loaded_md5, "step_ms": 100, "low": low})
 
                 if has_audio and advancing:
-                    current_ms = viz._interpolate_time(state_snap) + LOOKAHEAD_MS
+                    wall = time.time()
+                    song_now = self._song_ms(state_snap, wall)
+                    current_ms = song_now + LOOKAHEAD_MS
                     bands = viz._compute_bands(current_ms)
                     has_signal = any(b > 0.001 for b in bands)
                     if has_signal:
-                        bus.emit(AUDIO_BANDS, {"bands": bands, "active": True})
+                        payload = {"bands": bands, "active": True}
+                        # 128-band spectrum for the Pulse skin, only while a page
+                        # asks for it: the frame for SPECTRUM_LEAD_MS from now,
+                        # stamped with the wall-clock time it belongs to
+                        if time.monotonic() < self._spectrum_until:
+                            speed = state_snap.get("clk_speed", 1.0) or 1.0
+                            spectra = []
+                            try:
+                                for k in range(SPECTRUM_PER_TICK):
+                                    s = viz._compute_spectrum(
+                                        song_now + (SPECTRUM_LEAD_MS + k * SPECTRUM_STEP_MS) * speed)
+                                    if not s:
+                                        break
+                                    spectra.append(s)
+                            except Exception:
+                                spectra = []
+                            if spectra:
+                                payload["spectra"] = spectra
+                                payload["at"] = int(wall * 1000) + SPECTRUM_LEAD_MS
+                                payload["step"] = round(SPECTRUM_STEP_MS, 3)
+                                payload["now"] = int(wall * 1000)
+                        bus.emit(AUDIO_BANDS, payload)
                         sent_idle = False
                         sent_silent = False
                     elif not sent_silent:

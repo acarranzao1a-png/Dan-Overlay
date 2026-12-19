@@ -426,6 +426,10 @@ def _build_overlay_url() -> str:
         html_file = _WEB_DIR / "ui-11" / "index.html"
     elif skin == "12":
         html_file = _WEB_DIR / "ui-12" / "index.html"
+    elif skin == "13":
+        html_file = _WEB_DIR / "ui-13" / "index.html"
+    elif skin == "14":
+        html_file = _WEB_DIR / "ui-14" / "index.html"
     else:
         html_file = _WEB_DIR / "index.html"
 
@@ -473,6 +477,8 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         if _stopping.is_set():
             return
         _stopping.set()
+        import error_report
+        error_report.closing()
         platform_compat.force_exit_after(2.0, 0)
         if runtime.get("bridge"):
             try:
@@ -631,9 +637,14 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         _window.expose(save_chart)
 
         def log_js_error(msg: str):
-            print(f"\\n{'='*50}\\n[CRITICAL JS ERROR in renderExportChart]\\n{msg}\\n{'='*50}\\n")
-            event_bus.emit(NOTIFICATION, {"message": "JS rendering error. Check console."})
-            
+            import error_report
+            error_report.record_js(msg, "the window")
+
+        def report_action(name: str) -> str:
+            import error_report
+            return error_report.action(str(name))
+
+        _window.expose(report_action)
         _window.expose(log_js_error)
 
         def load_settings() -> str:
@@ -763,6 +774,10 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
                     html_file = _WEB_DIR / "ui-11" / "index.html"
                 elif skin_id == "12":
                     html_file = _WEB_DIR / "ui-12" / "index.html"
+                elif skin_id == "13":
+                    html_file = _WEB_DIR / "ui-13" / "index.html"
+                elif skin_id == "14":
+                    html_file = _WEB_DIR / "ui-14" / "index.html"
                 else:
                     html_file = _WEB_DIR / "index.html"
                 new_url = "file:///" + str(html_file).replace("\\", "/")
@@ -920,6 +935,13 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         _window.expose(set_window_size)
         _window.expose(get_skin_dimensions)
 
+        # Heartbeat of a skin that draws the 128-band spectrum (Pulse)
+        def want_spectrum() -> bool:
+            from events import SPECTRUM_WANTED
+            event_bus.emit(SPECTRUM_WANTED, {})
+            return True
+        _window.expose(want_spectrum)
+
         # Return the current window height so JS can save the real size before
         # expanding for the settings panel.
         def get_window_height() -> int:
@@ -1016,9 +1038,23 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
                 "message": "Audio visualizer not available in this version",
             })
 
+        # 2b. Chart timeline for the Course skin (density, marathon stages)
+        try:
+            from course_data import CourseData
+            runtime["course_data"] = CourseData(event_bus)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("CourseData unavailable: %s", exc)
+
         # Analysis coordinator manages map change pipeline runs and discards stale results.
         coordinator = AnalysisCoordinator(event_bus)
         runtime["coordinator"] = coordinator
+
+        # Errors go to a file on the desktop; the window says it, with buttons
+        try:
+            from headless_host import start_error_reports
+            start_error_reports("window", chart_state, state_lock, bridge._send_window)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("error reports unavailable: %s", exc)
 
         # Same skins, same payloads, for OBS / tosu / a browser tab while the
         # window is open.  Failure (port taken) never affects the window.

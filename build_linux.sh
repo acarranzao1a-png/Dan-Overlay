@@ -59,7 +59,7 @@ fi
 "$VENV/bin/python" -m pip install -q --upgrade pip
 "$VENV/bin/python" -m pip install -q -r src/04_packaging_and_launch/requirements-linux.txt
 
-echo "== MinaCalc binaries -> $BIN_DIR"
+echo "== Native binaries (MinaCalc + ISOR Rewrite core) -> $BIN_DIR"
 mkdir -p "$BIN_DIR"
 if command -v cargo >/dev/null || [[ -x "$HOME/.cargo/bin/cargo" ]]; then
   CARGO="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
@@ -67,13 +67,22 @@ if command -v cargo >/dev/null || [[ -x "$HOME/.cargo/bin/cargo" ]]; then
   cp tools/msd/target/release/msd "$BIN_DIR/msd"
   "$CARGO" build --release --quiet --manifest-path tools/msd527/Cargo.toml
   cp tools/msd527/target/release/msd527 "$BIN_DIR/msd527"
+  if [[ -f src/08_isor_engine/isor_core/rust_core/Cargo.toml ]]; then
+    "$CARGO" build --release --quiet --manifest-path src/08_isor_engine/isor_core/rust_core/Cargo.toml
+    cp src/08_isor_engine/isor_core/rust_core/target/release/libisor_v4_core.so "$BIN_DIR/libisor_v4_core.so"
+  fi
 elif [[ -x "$BIN_DIR/msd" ]]; then
   echo "   cargo not found: using the prebuilt binaries already in $BIN_DIR"
 else
-  echo "cargo (Rust) is required to build the engine's MinaCalc binary (https://rustup.rs)"
+  echo "cargo (Rust) is required to build the native binaries (https://rustup.rs)"
   exit 1
 fi
 chmod +x "$BIN_DIR"/msd "$BIN_DIR"/msd527 2>/dev/null || true
+
+ISOR_NATIVE_ARGS=()
+if [[ -f "$BIN_DIR/libisor_v4_core.so" ]]; then
+  ISOR_NATIVE_ARGS+=(--add-binary "$ROOT/$BIN_DIR/libisor_v4_core.so:isor_core")
+fi
 
 QSR_ARGS=()
 if [[ "$WITH_QSR" == 1 ]]; then
@@ -114,6 +123,7 @@ SEP=":"
   --add-data "$ROOT/src/02_runtime_bridge/etterna/bridges${SEP}src/02_runtime_bridge/etterna/bridges" \
   --add-binary "$ROOT/$BIN_DIR/msd${SEP}." \
   --add-binary "$ROOT/$BIN_DIR/msd527${SEP}." \
+  "${ISOR_NATIVE_ARGS[@]}" \
   "${QSR_ARGS[@]}" \
   --paths "$ROOT/src" --paths "$ROOT/src/01_overlay_ui" --paths "$ROOT/src/02_runtime_bridge" \
   --paths "$ROOT/src/02_runtime_bridge/etterna" --paths "$ROOT/src/03_engine_reference" \
@@ -122,14 +132,17 @@ SEP=":"
   --hidden-import events --hidden-import contracts --hidden-import tosu_source \
   --hidden-import analysis_coordinator --hidden-import bridge --hidden-import audio_service \
   --hidden-import chart_export --hidden-import web_server --hidden-import headless_host \
-  --hidden-import audio_visualizer \
-  --hidden-import platform_compat --hidden-import parser --hidden-import validator \
+  --hidden-import audio_visualizer --hidden-import course_data \
+  --hidden-import platform_compat --hidden-import error_report --hidden-import parser --hidden-import validator \
   --hidden-import feature_extractor --hidden-import primary_sr_bridge --hidden-import classifier \
   --hidden-import rhythm_profile --hidden-import rank_engine --hidden-import minacalc_estimator \
   --hidden-import minacalc_bridge --hidden-import celestial_estimator \
   --hidden-import signicial_estimator --hidden-import shoegazer_estimator \
   --hidden-import ln_course_estimator --hidden-import display_scores --hidden-import resource_path \
-  --hidden-import isor_engine --hidden-import strain \
+  --hidden-import isor_engine --hidden-import isor_core --hidden-import isor_core.engine \
+  --hidden-import isor_core.chart_parser --hidden-import isor_core.motor_physics \
+  --hidden-import isor_core.residual_encoder --hidden-import isor_core.power_duration \
+  --hidden-import isor_core.native_bridge \
   --hidden-import etterna --hidden-import etterna.sm_parser \
   --hidden-import etterna.etterna_source --hidden-import etterna.etterna_installer \
   --collect-binaries numpy \

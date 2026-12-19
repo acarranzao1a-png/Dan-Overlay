@@ -4,7 +4,7 @@
 # payloads the window receives, over Server-Sent Events, and the page calls the
 # same functions it calls through pywebview, over plain HTTP.  A small script
 # (web_compat/shim.js), injected into every HTML page served from here, makes
-# the page believe it is inside pywebview, so overlay.js and the twelve skins
+# the page believe it is inside pywebview, so overlay.js and the skins
 # run unchanged.
 #
 # Only the standard library is used: no new dependency, same code on Windows
@@ -46,7 +46,19 @@ WEB_DIR = _base_dir() / "web"
 COMPAT_DIR = _base_dir() / "web_compat"
 
 # skin id -> page path (relative to WEB_DIR), mirroring overlay_host.
-SKIN_PAGES = {"1": "index.html", **{str(n): "ui-%d/index.html" % n for n in range(2, 13)}}
+# Found on disk, so a new skin folder needs no change here.
+def _find_skin_pages() -> dict:
+    pages = {"1": "index.html"}
+    found = []
+    for page in WEB_DIR.glob("ui-*/index.html"):
+        number = page.parent.name[3:]
+        if number.isdigit():
+            found.append(int(number))
+    pages.update({str(n): "ui-%d/index.html" % n for n in sorted(found)})
+    return pages
+
+
+SKIN_PAGES = _find_skin_pages()
 _SKIN_PAGE_SET = frozenset(SKIN_PAGES.values())
 
 
@@ -138,11 +150,12 @@ class OverlayWebServer:
     """HTTP + SSE server.  `api` maps call names to Python callables."""
 
     def __init__(self, hub: ClientHub, api: dict, snapshot, host: str = "127.0.0.1",
-                 port: int = DEFAULT_PORT, current_skin=None):
+                 port: int = DEFAULT_PORT, current_skin=None, obs_options=None):
         self.hub = hub
         self.api = api
         self.snapshot = snapshot          # () -> list[payload]
         self.current_skin = current_skin or (lambda: "1")
+        self.obs_options = obs_options or (lambda: {})   # the OBS menu (panel / dock)
         self.host = host
         self.port = port
         self._httpd: ThreadingHTTPServer | None = None
@@ -155,7 +168,7 @@ class OverlayWebServer:
         try:
             self._httpd = _QuietHTTPServer((self.host, self.port), handler)
         except OSError as exc:
-            logger.error("web server: cannot listen on %s:%s (%s)", self.host, self.port, exc)
+            logger.warning("web server: cannot listen on %s:%s (%s)", self.host, self.port, exc)
             return False
         self._httpd.daemon_threads = True
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True,
@@ -265,6 +278,8 @@ def _make_handler(server: OverlayWebServer):
             path = unquote(url.path)
             qs = parse_qs(url.query)
 
+            if path == "/obs":
+                return self._obs()
             if path == "/":
                 pinned = (qs.get("skin") or [None])[0]
                 skin = pinned or str(server.current_skin() or "1")
@@ -324,6 +339,27 @@ def _make_handler(server: OverlayWebServer):
                 logger.warning("api %s failed: %s", name, exc)
                 return self._json(500, {"error": str(exc)})
             return self._json(200, {"result": result})
+
+        def _obs(self):
+            """The OBS source: one fixed address that shows what the OBS menu
+            (setup page or OBS dock) says.  The page comes back here by itself
+            when the menu changes (shim.js, "obs_updated")."""
+            from urllib.parse import urlencode
+            opt = server.obs_options() or {}
+            params = {"obs": "1"}
+            background = {"transparent": "1", "text": "text"}.get(opt.get("background"))
+            if background:
+                params["transparent"] = background
+            if opt.get("scale") in ("locked", "fill"):
+                params["scale"] = opt["scale"]
+            if opt.get("layout") in ("expanded", "simplified", "compact"):
+                params["layout"] = opt["layout"]
+            skin = str(opt.get("skin") or "")
+            if skin not in SKIN_PAGES:            # "same as DanOverlay"
+                skin = str(server.current_skin() or "1")
+                params["follow"] = "1"
+            page = SKIN_PAGES.get(skin, "index.html")
+            return self._send(302, b"", "text/plain", {"Location": "/%s?%s" % (page, urlencode(params))})
 
         def _events(self):
             self.send_response(200)

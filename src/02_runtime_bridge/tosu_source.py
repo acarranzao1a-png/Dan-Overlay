@@ -161,7 +161,37 @@ def _parse_lazer_mods(mods_array: list) -> tuple[float, str]:
     return 1.0, ""
 
 
+def _lazer_mods_array(data):
+    """The current lazer mods array of a tosu payload, or None if it has none.
+
+    The first section that has the array wins even when it is empty: an empty
+    list means "no mods now", and falling through to resultsScreen would bring
+    back the mods of the last play after the player removed them.
+    """
+    for section in ("menu", "play", "resultsScreen"):
+        arr = ((data.get(section) or {}).get("mods") or {}).get("array")
+        if isinstance(arr, list):
+            return arr
+    return None
+
+
 # ── Shared data extraction ─────────────────────────────────────────────────────
+
+_HIT_KEYS = ("geki", "300", "katu", "100", "50", "0")
+
+
+def _hit_counts(src) -> dict | None:
+    """tosu's judgement counts ({"geki","300","katu","100","50","0"}) or None."""
+    if not isinstance(src, dict) or not any(k in src for k in _HIT_KEYS):
+        return None
+    out = {}
+    for k in _HIT_KEYS:
+        try:
+            out[k] = int(src.get(k, 0) or 0)
+        except (TypeError, ValueError):
+            out[k] = 0
+    return out
+
 
 def _extract_and_emit(data, event_bus, state):
     """Process a tosu JSON payload and emit events.
@@ -195,11 +225,7 @@ def _extract_and_emit(data, event_bus, state):
     is_lazer = str(data.get("client", "")).lower() == "lazer"
 
     active_mods = []
-    lazer_mods_array = (
-        menu.get("mods", {}).get("array")
-        or data.get("play", {}).get("mods", {}).get("array")
-        or data.get("resultsScreen", {}).get("mods", {}).get("array")
-    )
+    lazer_mods_array = _lazer_mods_array(data)
     if isinstance(lazer_mods_array, list):
         for m in lazer_mods_array:
             if isinstance(m, dict) and m.get("acronym"):
@@ -296,30 +322,61 @@ def _extract_and_emit(data, event_bus, state):
     results_acc  = None
     gameplay = data.get("gameplay", {})
     results  = data.get("resultsScreen", {})
+    hits = None
     if game_state == 2:
         raw_acc = gameplay.get("accuracy", None)
         if raw_acc is not None:
             gameplay_acc = float(raw_acc)
+        hits = _hit_counts(gameplay.get("hits"))
     elif game_state == 7:
         raw_acc = results.get("accuracy", None)
         if raw_acc is not None:
             results_acc = float(raw_acc)
+        hits = _hit_counts(results.get("hits") if isinstance(results.get("hits"), dict) else results)
 
+    state["last_music"] = {
+        "ms": current_ms,
+        "wall": time.time(),
+        "playing": playing,
+        "speed": mod_speed,
+        "mod_label": mod_label,
+        "md5": md5,
+        "total_ms": total_ms,
+        "game_state": game_state,
+        "gameplay_accuracy": gameplay_acc,
+        "results_accuracy":  results_acc,
+        # Judgement counts (Course skin: accuracy per stage of a marathon)
+        "hits": hits,
+        "lazer": is_lazer,
+    }
+    state["music_pending"] = True
+    _emit_music_time(event_bus, state)
+
+
+def _emit_music_time(event_bus, state):
+    """Send the latest MUSIC_TIME, at most once per throttle interval."""
     now = time.monotonic()
-    if now - state.get("last_music_emit", 0) >= state.get("music_throttle", 0):
-        event_bus.emit(MUSIC_TIME, {
-            "ms": current_ms,
-            "wall": time.time(),
-            "playing": playing,
-            "speed": mod_speed,
-            "mod_label": mod_label,
-            "md5": md5,
-            "total_ms": total_ms,
-            "game_state": game_state,
-            "gameplay_accuracy": gameplay_acc,
-            "results_accuracy":  results_acc,
-        })
-        state["last_music_emit"] = now
+    if now - state.get("last_music_emit", 0) < state.get("music_throttle", 0):
+        return
+    event_bus.emit(MUSIC_TIME, state["last_music"])
+    state["music_pending"] = False
+    state["last_music_emit"] = now
+
+
+def _repeat_music_time(event_bus, state):
+    """tosu sent the very same message again.
+
+    Either the throttle held back the last report (the step to the results
+    screen, say) and it is still owed; or a play stands still, which is a
+    pause: say so, at the usual pace, instead of saying nothing."""
+    last = state.get("last_music")
+    if not last:
+        return
+    if not state.get("music_pending"):
+        if last["game_state"] != 2:
+            return
+        state["last_music"] = dict(last, wall=time.time())
+    _emit_music_time(event_bus, state)
 
 
 # ── WebSocket transport ────────────────────────────────────────────────────────
@@ -343,11 +400,7 @@ def _run_v2_ws(stop_event):
             _last_v2[0] = msg
             _last_v2[1] = now
             data = json.loads(msg)
-            mods_array = (
-                data.get("menu", {}).get("mods", {}).get("array")
-                or data.get("play", {}).get("mods", {}).get("array")
-                or data.get("resultsScreen", {}).get("mods", {}).get("array")
-            )
+            mods_array = _lazer_mods_array(data)
             if isinstance(mods_array, list):
                 speed, label = _parse_lazer_mods(mods_array)
                 _v2_lazer_rate["speed"] = speed
@@ -398,12 +451,18 @@ def _run_ws(event_bus, stop_event):
             logger.info("tosu connected (WebSocket)")
 
     _last_v1 = [None]
+    _last_rate = [None]
 
     def on_message(ws, msg):
         try:
-            if msg == _last_v1[0]:
+            # lazer's rate arrives on the v2 socket: a new one must be applied
+            # even if this message did not change (song stopped in song select)
+            rate = (_v2_lazer_rate["speed"], _v2_lazer_rate["label"])
+            if msg == _last_v1[0] and rate == _last_rate[0]:
+                _repeat_music_time(event_bus, state)   # a frozen song (pause) keeps reporting
                 return
             _last_v1[0] = msg
+            _last_rate[0] = rate
             data = json.loads(msg)
             if not data.get("menu", {}).get("bm"):
                 return

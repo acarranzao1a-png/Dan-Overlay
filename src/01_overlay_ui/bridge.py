@@ -11,7 +11,7 @@ import threading
 from events import (
     TOSU_STATUS, MAP_CHANGED, MUSIC_TIME,
     ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_ERROR,
-    AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE,
+    AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE, COURSE_DATA, AUDIO_ENVELOPE,
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
 
@@ -42,6 +42,8 @@ class OverlayBridge:
         self._last_tosu_connected = None      # bool | None
         self._last_map_payload: dict | None = None
         self._last_analysis_payload: dict | None = None
+        self._last_course_payload: dict | None = None    # chart timeline (Course skin)
+        self._last_envelope_payload: dict | None = None  # the song's low end (Course skin)
 
         # Queue: buffer events until the page confirms it's ready.
         self._ready = False
@@ -55,6 +57,8 @@ class OverlayBridge:
         event_bus.subscribe(ANALYSIS_COMPLETE, self._on_analysis_complete)
         event_bus.subscribe(ANALYSIS_ERROR, self._on_analysis_error)
         event_bus.subscribe(AUDIO_BANDS, self._on_audio_bands)
+        event_bus.subscribe(COURSE_DATA, self._on_course_data)
+        event_bus.subscribe(AUDIO_ENVELOPE, self._on_audio_envelope)
         event_bus.subscribe(NOTIFICATION, self._on_notification)
         event_bus.subscribe(OVERLAY_STATE, self._on_overlay_state)
 
@@ -145,6 +149,8 @@ class OverlayBridge:
             map_payload = self._last_map_payload
             analysis = self._last_analysis_payload
             status = self._last_status_payload
+            course = self._last_course_payload
+            envelope = self._last_envelope_payload
         out = []
         if connected is True:
             out.append({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
@@ -157,6 +163,10 @@ class OverlayBridge:
                 out.append(analysis)
             elif status is not None:
                 out.append(status)
+            if course is not None:
+                out.append(course)
+            if envelope is not None:
+                out.append(envelope)
         return out
 
     def resync(self):
@@ -175,6 +185,11 @@ class OverlayBridge:
             import time
             time.sleep(0.15)
             self._send_window(self._last_analysis_payload)
+
+        if self._last_course_payload is not None:
+            self._send_window(self._last_course_payload)
+        if self._last_envelope_payload is not None:
+            self._send_window(self._last_envelope_payload)
 
     def save_chart(self, base64_image: str, map_name: str) -> dict:
         """Called by JS to save the generated HTML chart to the Desktop."""
@@ -251,6 +266,7 @@ class OverlayBridge:
             "game_state": map_info.game_state,
             "md5": map_info.md5,
             "mod_label": map_info.mod_label,
+            "mod_speed": map_info.mod_speed,
             "bg_data": bg_data,
             # True when a bg file exists even if it was too large to inline.
             # JS uses this to decide whether to fall back to the tosu endpoint.
@@ -262,6 +278,10 @@ class OverlayBridge:
             # The previous map's result no longer describes what is selected.
             self._last_analysis_payload = None
             self._last_status_payload = None
+            self._last_course_payload = None
+            # sent once per song: a mod change re-sends the map, not the song
+            if (self._last_envelope_payload or {}).get("md5") != map_info.md5:
+                self._last_envelope_payload = None
         self._send(payload)
 
     def _on_music_time(self, data):
@@ -273,7 +293,33 @@ class OverlayBridge:
             "game_state": data.get("game_state", 0),
             "gameplay_accuracy": data.get("gameplay_accuracy"),
             "results_accuracy":  data.get("results_accuracy"),
+            "speed": data.get("speed", 1.0),
+            # when tosu's report was read: the page discounts the trip (Course skin)
+            "wall": data.get("wall"),
+            "hits": data.get("hits"),
+            "lazer": bool(data.get("lazer", False)),
         })
+
+    def _on_course_data(self, data):
+        # Chart timeline for the Course skin; kept for late pages like the map
+        payload = dict(data)
+        payload["type"] = "course"
+        with self._state_lock:
+            current = (self._last_map_payload or {}).get("md5")
+            if current and data.get("md5") and data.get("md5") != current:
+                return          # stale: another map is selected now
+            self._last_course_payload = payload
+        self._send(payload)
+
+    def _on_audio_envelope(self, data):
+        payload = dict(data)
+        payload["type"] = "envelope"
+        with self._state_lock:
+            current = (self._last_map_payload or {}).get("md5")
+            if current and data.get("md5") != current:
+                return          # stale: another map is selected now
+            self._last_envelope_payload = payload
+        self._send(payload)
 
     def _on_analysis_started(self, data):
         payload = {"type": "state", "state": STATE_ANALYZING, "message": "Computing..."}
@@ -305,11 +351,18 @@ class OverlayBridge:
         })
 
     def _on_audio_bands(self, data):
-        self._send({
+        payload = {
             "type": "visualizer",
             "bands": data.get("bands"),
             "active": data.get("active", False),
-        })
+        }
+        if data.get("spectra"):
+            # Pulse skin: spectra stamped with the wall-clock time they play
+            payload["spectra"] = data["spectra"]
+            payload["at"] = data.get("at")
+            payload["step"] = data.get("step")
+            payload["now"] = data.get("now")
+        self._send(payload)
 
     def _on_notification(self, data):
         self._send({"type": "notification", "message": data.get("message", "")})

@@ -89,6 +89,12 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             except Exception:  # noqa: BLE001
                 logger.debug("on_skin_change failed", exc_info=True)
 
+    def want_spectrum():
+        # Heartbeat of a page that draws the 128-band spectrum (Pulse skin)
+        from events import SPECTRUM_WANTED
+        event_bus.emit(SPECTRUM_WANTED, {})
+        return True
+
     def get_skin_dimensions():
         try:
             return json.loads(_resolve("config/skin_dimensions.json").read_text(encoding="utf-8"))
@@ -125,8 +131,17 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         return {"status": "ok", "message": "Generando...", "payload": payload}
 
     def log_js_error(msg: str):
-        logger.error("JS error: %s", msg)
-        event_bus.emit(NOTIFICATION, {"message": "JS rendering error. Check console."})
+        import error_report
+        logger.warning("JS error: %s", msg)
+        error_report.record_js(msg)
+
+    def last_report():
+        import error_report
+        return error_report.last_report()
+
+    def report_action(name: str):
+        import error_report
+        return error_report.action(str(name))
 
     def quit_app():
         if request_stop is not None:
@@ -177,6 +192,21 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         if platform_compat.IS_WINDOWS:
             return {"status": "unsupported"}
         return {"status": "ok", "path": platform_compat.add_menu_entry()}
+
+    # ── the OBS menu (setup page and OBS dock): changes the /obs page live ──
+    def get_obs():
+        from web_server import SKIN_PAGES
+        names = {k: v.get("name", "") for k, v in (get_skin_dimensions().get("skins") or {}).items()}
+        return {"options": platform_compat.obs_options(), "choices": platform_compat.OBS_CHOICES,
+                "skins": [[k, names.get(k, "")] for k in SKIN_PAGES]}
+
+    def set_obs(changes: dict):
+        options = platform_compat.set_obs_options(changes)
+        try:
+            bridge._send({"type": "obs_updated", "obs": options})
+        except Exception:  # noqa: BLE001
+            pass
+        return options
 
     def get_stage_size(skin_id: str = ""):
         sizes = platform_compat.load_prefs().get("stage_sizes") or {}
@@ -238,18 +268,38 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "set_autostart": set_autostart,
         "install_tosu": install_tosu,
         "add_menu_entry": add_menu_entry,
+        "get_obs": get_obs,
+        "set_obs": set_obs,
         "get_stage_size": get_stage_size,
         "set_stage_size": set_stage_size,
         "load_settings": load_settings,
         "save_settings": save_settings,
         "get_skin_dimensions": get_skin_dimensions,
+        "want_spectrum": want_spectrum,
         "check_osu_running": check_osu_running,
         "save_chart": save_chart,
         "on_generate_chart": on_generate_chart,
         "log_js_error": log_js_error,
+        "last_report": last_report,
+        "report_action": report_action,
         "quit": quit_app,
         "status": status,
     }
+
+
+def start_error_reports(mode: str, chart_state: dict, state_lock, notify):
+    """Errors of this session go to a file on the desktop (error_report.py)."""
+    import error_report
+
+    def context():
+        with state_lock:
+            info = chart_state.get("map_info")
+        out = {"Skin": current_skin()}
+        if info is not None:
+            out["Map"] = "%s - %s [%s] %s x%s" % (info.artist, info.title, info.version,
+                                                 info.mod_label or "NM", info.mod_speed)
+        return out
+    error_report.install(version=platform_compat.APP_VERSION, mode=mode, notify=notify, context=context)
 
 
 def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool = False):
@@ -260,7 +310,7 @@ def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool =
     from web_server import ClientHub, OverlayWebServer
     hub = ClientHub()
     server = OverlayWebServer(hub, api, bridge.snapshot, host=host, port=port,
-                              current_skin=current_skin)
+                              current_skin=current_skin, obs_options=platform_compat.obs_options)
     if not server.start():
         return None
     bridge.add_sink(hub.broadcast)
@@ -308,6 +358,7 @@ def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) 
 
     bridge = OverlayBridge(None, event_bus)
     bridge.mark_ready()
+    start_error_reports("no window", chart_state, state_lock, None)
     api = build_api(bridge, event_bus, chart_state, state_lock,
                     lambda: runtime.get("coordinator"), request_stop=stop_event.set)
     server = start_web_server(bridge, api, host, port, open_panel=open_browser)
@@ -323,6 +374,12 @@ def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) 
         runtime["audio"] = audio
     except Exception as exc:  # noqa: BLE001
         logger.warning("AudioService unavailable: %s", exc)
+
+    try:
+        from course_data import CourseData       # chart timeline for the Course skin
+        runtime["course_data"] = CourseData(event_bus)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("CourseData unavailable: %s", exc)
 
     runtime["coordinator"] = AnalysisCoordinator(event_bus)
     threading.Thread(target=tosu_run, args=(event_bus, stop_event), daemon=True,
@@ -351,6 +408,8 @@ def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) 
     except KeyboardInterrupt:
         stop_event.set()
     finally:
+        import error_report
+        error_report.closing()
         platform_compat.force_exit_after(2.0, 0)
         if runtime.get("coordinator"):
             try:

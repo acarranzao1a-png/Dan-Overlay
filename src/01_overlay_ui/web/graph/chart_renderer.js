@@ -1,1282 +1,876 @@
+/* DanOverlay chart card (G key / "Generate chart"): one 1920x1080 image of the
+ * selected map, for sharing and for presenting a map on stream or in a
+ * tournament video.
+ *
+ * Look: the website and the Pulse skin.  Flat bands and 1px rules instead of
+ * cards, the website's slant on chips and ticks, the per-dan gradients of
+ * dans.js, Archivo for names and numbers, the white logo of the website.
+ *
+ * Layout (top half: two columns on one grid; bottom half: the density):
+ *   header       logo                                        mode, rate, family
+ *   hero row     art + title, artist, difficulty, mapper  |  emblem + DP + dan
+ *   stats row    six map stats                            |  MSD + 7 skillsets
+ *   ───────────── the dan's gradient, edge to edge ─────────────────────────
+ *   note density across the full width (the main element)
+ * osu!mania: the background as the art; star rating, OD.
+ * Etterna: the song's banner over the pack's banner, the background as the
+ * card behind them; rate, keys, the pack's name.
+ *
+ * Input: the payload of chart_export.generate_chart_from_state().  Images come
+ * as data URLs so the canvas stays exportable inside the desktop window.
+ * Output: PNG via pywebview.api.save_chart (unchanged).
+ */
 function renderExportChart(payload) {
-  try {
-    console.log("[CHART] renderExportChart called");
+  "use strict";
+  const W = 1920, H = 1080;
+
+  // ── fonts: Archivo + JetBrains Mono when reachable, system fallbacks else ──
+  const F_WIDE = "Archivo, 'Arial Black', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', sans-serif";
+  const F_TEXT = "Archivo, 'Segoe UI', 'Noto Sans', 'DejaVu Sans', sans-serif";
+  const F_MONO = "'JetBrains Mono', Consolas, 'DejaVu Sans Mono', monospace";
+  const F_GREEK = "'Segoe UI', 'Noto Sans', 'DejaVu Sans', Arial, sans-serif";
+
+  // The faces must be loaded before drawing (a canvas does not redraw when a
+  // font arrives later): first the stylesheet, then each face actually used.
+  function ensureFonts() {
+    try {
+      if (!document.fonts || !document.fonts.load) return Promise.resolve();
+      let link = document.querySelector("link[data-chart-fonts]");
+      const sheet = link && link.sheet ? Promise.resolve() : new Promise((resolve) => {
+        if (!link) {
+          link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.dataset.chartFonts = "1";
+          link.href = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=JetBrains+Mono:wght@500;600;700;800&display=swap";
+          document.head.appendChild(link);
+        }
+        link.addEventListener("load", resolve, { once: true });
+        link.addEventListener("error", resolve, { once: true });
+      });
+      const faces = () => Promise.all([
+        "expanded 900 60px Archivo", "expanded 800 24px Archivo", "900 60px Archivo", "800 20px Archivo",
+        "700 20px Archivo", "600 20px Archivo", "500 20px Archivo",
+        "800 16px 'JetBrains Mono'", "700 16px 'JetBrains Mono'", "600 16px 'JetBrains Mono'",
+      ].map((f) => document.fonts.load(f)));
+      return Promise.race([sheet.then(faces), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+    } catch (_) {
+      return Promise.resolve();
+    }
+  }
+
+  function loadImg(src) {
+    if (!src) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function fail(err) {
+    console.error("[CHART]", err);
+    try { window.pywebview?.api?.log_js_error?.("renderExportChart: " + (err && err.stack || err)); } catch (_) { }
+    if (typeof showToast === "function") showToast("Chart error: " + (err && err.message || err), 4000);
+    if (typeof setChartGenerating === "function") setChartGenerating(false);
+  }
+
+  Promise.all([
+    ensureFonts(),
+    loadImg(payload.bg_image),
+    loadImg(payload.banner_image),
+    loadImg(payload.dan_emblem),
+    loadImg(payload.pack_banner),
+  ]).then(([, bg, banner, emblem, packBanner]) => {
+    try { draw(bg, banner, emblem, packBanner); } catch (e) { fail(e); }
+  }).catch(fail);
+
+  function draw(bgImg, bannerImg, emblemImg, packBannerImg) {
     const canvas = document.createElement("canvas");
-    canvas.width = 1800;
-    canvas.height = 980;
+    canvas.width = W;
+    canvas.height = H;
     const ctx = canvas.getContext("2d");
-    const W = canvas.width, H = canvas.height;
+    const wide = (on) => { if ("fontStretch" in ctx) ctx.fontStretch = on ? "expanded" : "normal"; };
 
-    function runDraw(bgImg, bannerImg) {
-      try {
-        ctx.clearRect(0, 0, W, H);
+    // ── data ───────────────────────────────────────────────────────────────
+    const meta = payload.parsed_meta || {};
+    const nps = payload.nps_data || [];
+    if (!nps.length) throw new Error("no density data");
+    const isEtterna = !!(payload.is_etterna || meta.format === "sm" || meta.format === "ssc");
+    const title = String(meta.title || "").trim() || "Untitled";
+    const artist = String(meta.artist || "").trim() || "Unknown artist";
+    const version = String(meta.version || "").trim().replace(/^\[(.*)\]$/, "$1").trim();
+    const creator = String(meta.creator || "").trim();
+    const pack = String(payload.pack || meta.pack || "").trim();
+    const realPack = pack && !/^(\.|test|unknown$)/i.test(pack) ? pack : "";
+    const notes = meta.note_count || 0, lns = meta.ln_count || 0;
+    const drain = meta.drain_time_s || 0;
+    const lenS = meta.total_time_ms ? Math.round(meta.total_time_ms / 1000) : Math.round(drain);
+    const bpm = Math.round(meta.bpm || 0);
+    const od = Number(meta.od || 0);
+    const sr = Number(meta.sr_official || 0);
+    const danShort = String(payload.dan_short || "").trim();
+    const danLabel = String(payload.dan_label || danShort).trim();
+    const danSub = String(payload.dan_sublevel || "").trim();
+    const dp = Number(payload.dp || 0);
+    const family = String(payload.family || "").trim();
+    const overall = Number(payload.overall_msd || 0);
+    const ss = payload.skillsets || {};
 
-        // ── Visual & Logical Helpers ─────────────────────────────────────────
-        function pRgb(s) {
-          const m = s.match(/(\d+),\s*(\d+),\s*(\d+)/);
-          return m ? [+m[1], +m[2], +m[3]] : [120, 160, 255];
+    const fmtT = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    const fmtTT = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+    const fmtInt = (n) => Math.round(n || 0).toLocaleString("en-US");
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+    // ── the dan's colours (website dans.js; dans 1-10: the overlay's palette) ──
+    const GREEK = {
+      alpha: { l: "α", a: "#ff8560", a2: "#5f50dc", base: "#130f1e", g: [["#7d54d6", 0], ["#e5484d", .42], ["#ff9a4d", .72], ["#ffd84d", 1]] },
+      beta: { l: "β", a: "#ffd84f", a2: "#f07f2e", base: "#17120a", g: [["#ff9247", 0], ["#ffe851", 1]] },
+      gamma: { l: "γ", a: "#57e6b7", a2: "#4a63ff", base: "#0a1416", g: [["#ff2d55", 0], ["#8a2be2", .26], ["#2b6bff", .48], ["#57e6b7", .76], ["#58c04f", 1]] },
+      delta: { l: "δ", a: "#fea54b", a2: "#9a63b4", base: "#160f17", g: [["#fea54b", 0], ["#c77b5e", .45], ["#8a5aa6", 1]] },
+      epsilon: { l: "ε", a: "#ff7aa5", a2: "#6fa3d8", base: "#190c16", g: [["#fdf0d8", 0], ["#e8346c", .34], ["#a33a94", .58], ["#8fc0e6", .82], ["#fdf5e4", 1]] },
+      zeta: { l: "ζ", a: "#79dbf6", a2: "#fc937c", base: "#0b131b", g: [["#fc937c", 0], ["#c9a6cf", .48], ["#79dbf6", 1]] },
+      eta: { l: "η", a: "#ff5a4c", a2: "#a3160f", base: "#190a0a", g: [["#ff7a64", 0], ["#c01c14", 1]] },
+      theta: { l: "θ", a: "#f8434b", a2: "#7c0508", base: "#140506", g: [["#ff5a4f", 0], ["#a00a0d", 1]] },
+      iota: { l: "ι", a: "#ff3d3d", a2: "#4d0606", base: "#0e0405", g: [["#ff3a30", 0], ["#8a0a0a", 1]] },
+      kappa: { l: "κ", a: "#eef6f6", a2: "#8d9aa0", base: "#0d0e10", g: [["#ffffff", 0], ["#b9fbfd", .4], ["#9aa0a6", .7], ["#fcfdd7", 1]] },
+    };
+    const NUMERIC = {
+      1: ["#76c7ff", "#e7f4ff"], 2: ["#71b4ff", "#c4ecff"], 3: ["#73a6ff", "#b4e0ff"], 4: ["#789bff", "#a8cdff"],
+      5: ["#8b98ff", "#d3e0ff"], 6: ["#a692ff", "#eeddff"], 7: ["#c48fff", "#ffe2ef"], 8: ["#eba072", "#ffe0a3"],
+      9: ["#ffaf63", "#ffebaa"], 10: ["#ffc76c", "#fff8c8"],
+    };
+    const BRAND = { l: "", a: "#ff6a3d", a2: "#19bdf0", base: "#050a18", g: [["#19bdf0", 0], ["#6a4ff0", .3], ["#ff2468", .58], ["#ff6a3d", .78], ["#ffbe78", 1]] };
+    const hex = (h) => { const n = parseInt(h.slice(1, 7), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+    const rgba = (h, a) => { const [r, g, b] = hex(h); return `rgba(${r},${g},${b},${a})`; };
+    const mixHex = (h1, h2, t) => { const a = hex(h1), b = hex(h2); return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
+
+    const key = danLabel.toLowerCase();
+    const numMatch = danLabel.match(/^(\d+)/);
+    let look = BRAND, danName = "", danSym = "";
+    if (GREEK[key]) {
+      look = GREEK[key];
+      danName = danLabel.toUpperCase();
+      danSym = look.l;
+    } else if (numMatch && NUMERIC[+numMatch[1]]) {
+      const [c0, c1] = NUMERIC[+numMatch[1]];
+      look = { a: c0, a2: mixHex(c0, "#2a2350", 0.45), base: mixHex("#070910", c0, 0.10), g: [[c0, 0], [c1, 1]] };
+      danName = danLabel.toUpperCase();
+      danSym = numMatch[1];
+    } else if (danLabel) {
+      danName = danLabel.toUpperCase();
+      danSym = danLabel.slice(0, 3).toUpperCase();
+    }
+    const hasDan = !!danName;
+    const gradAcross = (x0, y0, x1, y1, alpha = 1) => {
+      const gr = ctx.createLinearGradient(x0, y0, x1, y1);
+      for (const [c, o] of look.g) gr.addColorStop(o, alpha === 1 ? c : rgba(c, alpha));
+      return gr;
+    };
+
+    // ── shapes and text ─────────────────────────────────────────────────────
+    const SL = 0.36;                                   // the website's slant (ticks, chips)
+    function slab(x, y, w, h) {                        // a slanted box
+      const s = h * SL;
+      ctx.beginPath();
+      ctx.moveTo(x + s, y);
+      ctx.lineTo(x + w, y);
+      ctx.lineTo(x + w - s, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.closePath();
+    }
+    function hair(x0, y0, x1, y1, a = 0.12) {         // 1px rule, horizontal or vertical
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      if (y0 === y1) ctx.fillRect(Math.round(x0), Math.round(y0), Math.round(x1 - x0), 1);
+      else ctx.fillRect(Math.round(x0), Math.round(y0), 1, Math.round(y1 - y0));
+    }
+    function font(weight, size, fam, stretch = false) {
+      ctx.font = `${weight} ${size}px ${fam}`;
+      wide(stretch);
+    }
+    function fit(text, maxW) {
+      let s = String(text);
+      if (ctx.measureText(s).width <= maxW) return s;
+      while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
+      return s.trimEnd() + "…";
+    }
+    function wrap(text, maxW, maxLines) {
+      const words = String(text).split(/\s+/);
+      const lines = [];
+      let cur = "";
+      for (let i = 0; i < words.length; i++) {
+        const t = cur ? cur + " " + words[i] : words[i];
+        if (ctx.measureText(t).width <= maxW) { cur = t; continue; }
+        if (cur) lines.push(cur);
+        cur = words[i];
+        if (lines.length === maxLines - 1) {
+          cur = words.slice(i).join(" ");
+          break;
         }
-
-        function fmtT(s) {
-          const sec = Math.max(0, Math.floor(s || 0));
-          return `${Math.floor(sec / 60).toString().padStart(2, "0")}:${(sec % 60).toString().padStart(2, "0")}`;
-        }
-
-        function fmtInt(n) {
-          return Math.round(n || 0).toLocaleString("en-US");
-        }
-
-        function chamferRect(c, x, y, w, h, cut) {
-          const rad = Math.min(cut, w / 2, h / 2);
-          c.beginPath();
-          c.moveTo(x + rad, y);
-          c.lineTo(x + w - rad, y);
-          c.lineTo(x + w, y + rad);
-          c.lineTo(x + w, y + h - rad);
-          c.lineTo(x + w - rad, y + h);
-          c.lineTo(x + rad, y + h);
-          c.lineTo(x, y + h - rad);
-          c.lineTo(x, y + rad);
-          c.closePath();
-        }
-
-        function drawCornerTicks(c, x, y, w, h, len, color, lineW = 1.5) {
-          c.save();
-          c.strokeStyle = color;
-          c.lineWidth = lineW;
-          c.beginPath();
-          c.moveTo(x, y + len); c.lineTo(x, y); c.lineTo(x + len, y);
-          c.moveTo(x + w - len, y); c.lineTo(x + w, y); c.lineTo(x + w, y + len);
-          c.moveTo(x + w, y + h - len); c.lineTo(x + w, y + h); c.lineTo(x + w - len, y + h);
-          c.moveTo(x + len, y + h); c.lineTo(x, y + h); c.lineTo(x, y + h - len);
-          c.stroke();
-          c.restore();
-        }
-
-        function truncateText(c, text, maxWidth) {
-          const strIn = String(text || "");
-          if (maxWidth <= 0) return "";
-          if (c.measureText(strIn).width <= maxWidth) return strIn;
-          let str = strIn;
-          while (str.length > 0 && c.measureText(str + "...").width > maxWidth) {
-            str = str.slice(0, -1);
-          }
-          return str + "...";
-        }
-
-        const FONT_DISPLAY = "'Bahnschrift', 'DIN Alternate', 'Franklin Gothic Medium', 'Arial Narrow', sans-serif";
-        const FONT_MONO = "'JetBrains Mono', 'Consolas', 'Lucida Console', monospace";
-        const FONT_UI = "'Segoe UI', 'Helvetica Neue', sans-serif";
-
-        const COL_BG = "#080A0E";
-        const COL_BORDER = "rgba(255, 255, 255, 0.16)";
-        const COL_HAIRLINE = "rgba(255, 255, 255, 0.08)";
-        const COL_INK = "#F4F6F8";
-        const COL_MUTED = "#94A3B8";
-        const COL_DIM = "#5A6578";
-        const COL_AMBER = "#F5A623";
-        const COL_CYAN = "#00E5CC";
-        const COL_CRIMSON = "#FF334B";
-
-        const DAN_PALETTES = {
-          "1st Dan": ["rgb(118,199,255)", "rgb(231,244,255)"],
-          "2nd Dan": ["rgb(113,180,255)", "rgb(196,236,255)"],
-          "3rd Dan": ["rgb(115,166,255)", "rgb(180,224,255)"],
-          "4th Dan": ["rgb(120,155,255)", "rgb(168,205,255)"],
-          "5th Dan": ["rgb(139,152,255)", "rgb(211,224,255)"],
-          "6th Dan": ["rgb(166,146,255)", "rgb(238,221,255)"],
-          "7th Dan": ["rgb(196,143,255)", "rgb(255,226,239)"],
-          "8th Dan": ["rgb(235,160,114)", "rgb(255,224,163)"],
-          "9th Dan": ["rgb(255,175,99)", "rgb(255,235,170)"],
-          "10th Dan": ["rgb(255,199,108)", "rgb(255,248,200)"],
-          "Alpha": ["rgb(70,60,180)", "rgb(220,65,80)", "rgb(245,225,45)"],
-          "Beta": ["rgb(255,245,180)", "rgb(255,165,0)"],
-          "Gamma": ["rgb(255,0,0)", "rgb(0,60,255)", "rgb(0,255,90)"],
-          "Delta": ["rgb(95,60,125)", "rgb(215,130,50)"],
-          "Epsilon": ["rgb(215,45,95)", "rgb(30,80,150)", "rgb(245,240,215)"],
-          "Zeta": ["rgb(240,130,105)", "rgb(130,190,225)"],
-          "Eta": ["rgb(145,0,0)", "rgb(200,80,70)"],
-          "Theta": ["rgb(105,5,5)", "rgb(170,65,55)"],
-          "Iota": ["rgb(75,10,10)", "rgb(145,50,50)"],
-          "Kappa": ["rgb(125,125,125)", "rgb(190,190,200)"]
-        };
-
-        const GREEK_SYMBOLS = {
-          "Alpha": "α", "Beta": "β", "Gamma": "γ", "Delta": "δ",
-          "Epsilon": "ε", "Zeta": "ζ", "Eta": "η", "Theta": "θ",
-          "Iota": "ι", "Kappa": "κ",
-          "1st": "1", "2nd": "2", "3rd": "3", "4th": "4", "5th": "5",
-          "6th": "6", "7th": "7", "8th": "8", "9th": "9", "10th": "10"
-        };
-
-        function getDanPalette(danShort) {
-          if (!danShort) return ["rgb(245,166,35)", "rgb(245,196,28)"];
-          const clean = danShort.trim();
-          for (const [k, pal] of Object.entries(DAN_PALETTES)) {
-            if (clean.toLowerCase() === k.toLowerCase() || clean.toLowerCase().startsWith(k.toLowerCase())) {
-              return pal;
-            }
-          }
-          return ["rgb(245,166,35)", "rgb(245,196,28)"];
-        }
-
-        function getDanSymbol(danShort) {
-          if (!danShort) return "";
-          const clean = danShort.trim();
-          for (const [k, sym] of Object.entries(GREEK_SYMBOLS)) {
-            if (clean.toLowerCase() === k.toLowerCase() || clean.toLowerCase().startsWith(k.toLowerCase())) {
-              return sym;
-            }
-          }
-          const matchNum = clean.match(/^(\d+)/);
-          if (matchNum) return matchNum[1];
-          return clean.slice(0, 2).toUpperCase();
-        }
-
-        function drawCard(x, y, w, h, cornerTickCol = null) {
-          ctx.save();
-          ctx.shadowColor = "rgba(0, 0, 0, 0.40)";
-          ctx.shadowBlur = 18;
-          ctx.shadowOffsetY = 4;
-          chamferRect(ctx, x, y, w, h, 6);
-          ctx.fillStyle = "rgba(10, 13, 19, 0.82)";
-          ctx.fill();
-          ctx.restore();
-
-          chamferRect(ctx, x, y, w, h, 6);
-          ctx.strokeStyle = COL_BORDER;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-
-          if (cornerTickCol) {
-            drawCornerTicks(ctx, x, y, w, h, 8, cornerTickCol, 1.2);
-          }
-        }
-
-        const CS = [
-          [0, [24, 92, 122]],
-          [4, [16, 152, 173]],
-          [8, [0, 210, 190]],
-          [12, [64, 212, 110]],
-          [16, [168, 224, 48]],
-          [20, [245, 196, 28]],
-          [24, [250, 140, 22]],
-          [30, [245, 78, 32]],
-          [38, [235, 28, 62]],
-          [48, [255, 85, 115]],
-          [60, [255, 230, 215]]
-        ];
-
-        function mapColor(v, a) {
-          v = Math.max(0, v);
-          for (let i = 0; i < CS.length - 1; i++) {
-            if (v <= CS[i + 1][0]) {
-              const t = (v - CS[i][0]) / Math.max(1e-6, CS[i + 1][0] - CS[i][0]);
-              const r = Math.round(CS[i][1][0] + (CS[i + 1][1][0] - CS[i][1][0]) * t);
-              const g = Math.round(CS[i][1][1] + (CS[i + 1][1][1] - CS[i][1][1]) * t);
-              const b = Math.round(CS[i][1][2] + (CS[i + 1][1][2] - CS[i][1][2]) * t);
-              return a !== undefined ? `rgba(${r},${g},${b},${a})` : `rgb(${r},${g},${b})`;
-            }
-          }
-          const last = CS[CS.length - 1][1];
-          return a !== undefined ? `rgba(${last[0]},${last[1]},${last[2]},${a})` : `rgb(${last[0]},${last[1]},${last[2]})`;
-        }
-
-        function buildPixelProfile(npsData, width) {
-          if (!npsData.length || width <= 0) return [];
-          const tS = npsData[0][0], tE = npsData[npsData.length - 1][0], span = Math.max(1, tE - tS);
-          const prof = new Float64Array(width), seen = new Uint8Array(width);
-          for (const [t, nps] of npsData) {
-            let x = Math.round(((t - tS) / span) * (width - 1));
-            x = Math.max(0, Math.min(width - 1, x));
-            if (!seen[x] || nps > prof[x]) { prof[x] = nps; seen[x] = 1; }
-          }
-          let last = 0; for (let i = 0; i < width; i++) { if (seen[i]) last = prof[i]; else prof[i] = last; }
-          let nxt = 0; for (let i = width - 1; i >= 0; i--) { if (seen[i]) nxt = prof[i]; else if (prof[i] <= 0) prof[i] = nxt; }
-          return prof;
-        }
-
-        function smoothProfile(vals, radius) {
-          if (!vals.length) return [];
-          radius = Math.max(1, radius);
-          const n = vals.length, out = new Float64Array(n);
-          const pfx = new Float64Array(n + 1);
-          for (let i = 0; i < n; i++) pfx[i + 1] = pfx[i] + vals[i];
-          for (let i = 0; i < n; i++) {
-            const lo = Math.max(0, i - radius), hi = Math.min(n, i + radius + 1);
-            out[i] = (pfx[hi] - pfx[lo]) / (hi - lo);
-          }
-          return out;
-        }
-
-        function resolveModifiers(payload, meta, isEtterna) {
-          const rawRate = String(payload.rate_label || meta.rate_label || "").trim();
-          const rawMods = payload.mods || meta.mods || [];
-          const modArray = Array.isArray(rawMods)
-            ? rawMods.map(m => String(m).toUpperCase())
-            : String(rawMods).split(/[,+\s]+/).filter(Boolean).map(m => m.toUpperCase());
-
-          const rateMatch = rawRate.match(/(\d+(?:\.\d+)?)/);
-          const rateNum = rateMatch ? parseFloat(rateMatch[1]) : 1.0;
-          const chips = [];
-
-          if (isEtterna) {
-            if (Math.abs(rateNum - 1.0) > 0.005 || (rawRate && !rawRate.includes("1.00"))) {
-              const lbl = rawRate ? rawRate.toUpperCase() : `${rateNum.toFixed(2)}X`;
-              chips.push({
-                code: lbl.includes("RATE") ? lbl : `${lbl} RATE`,
-                bg: "#F5A623", fg: "#080A0D", border: "#F5A623", bold: true
-              });
-            }
-          } else {
-            const hasNC = modArray.includes("NC") || rawRate.toUpperCase().includes("NC");
-            const hasExplicitModPrefix = /^(DT|NC|HT)\b/i.test(rawRate);
-
-            if (hasExplicitModPrefix) {
-              const isHT = /^HT/i.test(rawRate);
-              chips.push({
-                code: rawRate.toUpperCase(),
-                bg: isHT ? "#00E5CC" : "#F5A623",
-                fg: "#080A0D",
-                border: isHT ? "#00E5CC" : "#F5A623",
-                bold: true
-              });
-            } else if (rateNum > 1.005) {
-              const prefix = hasNC ? "NC" : "DT";
-              chips.push({
-                code: `${prefix} ${rateNum.toFixed(2)}X`,
-                bg: "#F5A623", fg: "#080A0D", border: "#F5A623", bold: true
-              });
-            } else if (rateNum < 0.995) {
-              chips.push({
-                code: `HT ${rateNum.toFixed(2)}X`,
-                bg: "#00E5CC", fg: "#080A0D", border: "#00E5CC", bold: true
-              });
-            }
-
-            modArray.forEach(m => {
-              if (m === "NC" || m === "DT" || m === "HT" || m === "NM") return;
-              if (m === "EZ") chips.push({ code: "EZ", bg: "rgba(64, 212, 110, 0.20)", fg: "#40D46E", border: "#40D46E", bold: true });
-              else if (m === "HD") chips.push({ code: "HD", bg: "rgba(245, 196, 28, 0.20)", fg: "#F5C41C", border: "#F5C41C", bold: true });
-              else if (m === "HR") chips.push({ code: "HR", bg: "rgba(255, 51, 75, 0.20)", fg: "#FF334B", border: "#FF334B", bold: true });
-              else chips.push({ code: m, bg: "rgba(255, 255, 255, 0.10)", fg: "#FFFFFF", border: "rgba(255, 255, 255, 0.28)" });
-            });
-          }
-          return { chips, rateNum };
-        }
-
-        // ── 1. Fondo Atmosférico de Alto Contraste + Micro-Rejilla 30px ─────
-        ctx.fillStyle = COL_BG;
-        ctx.fillRect(0, 0, W, H);
-
-        const hasBg = !!(bgImg && (bgImg.naturalWidth > 0 || bgImg.width > 0));
-        if (hasBg) {
-          const imgW = bgImg.naturalWidth || bgImg.width;
-          const imgH = bgImg.naturalHeight || bgImg.height;
-          const scale = Math.max(W / imgW, H / imgH);
-          const sw = W / scale, sh = H / scale;
-          const sx = (imgW - sw) / 2, sy = (imgH - sh) / 2;
-
-          ctx.drawImage(bgImg, sx, sy, sw, sh, 0, 0, W, H);
-
-          const darkOverlay = ctx.createLinearGradient(0, 0, 0, H);
-          darkOverlay.addColorStop(0, "rgba(7, 9, 14, 0.58)");
-          darkOverlay.addColorStop(0.45, "rgba(8, 11, 16, 0.66)");
-          darkOverlay.addColorStop(1, "rgba(6, 8, 12, 0.80)");
-          ctx.fillStyle = darkOverlay;
-          ctx.fillRect(0, 0, W, H);
-
-          const vig = ctx.createRadialGradient(W / 2, H * 0.4, W * 0.2, W / 2, H * 0.5, W * 0.75);
-          vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-          vig.addColorStop(1, "rgba(0, 0, 0, 0.48)");
-          ctx.fillStyle = vig;
-          ctx.fillRect(0, 0, W, H);
-        }
-
-        // Micro-rejilla arquitectónica de 30px
+      }
+      if (cur) lines.push(cur);
+      if (lines.length > maxLines) lines.length = maxLines;
+      lines[lines.length - 1] = fit(lines[lines.length - 1], maxW);
+      return lines;
+    }
+    const MUTED = "rgba(246,247,251,0.50)";
+    function label(text, x, y, align = "left", col = MUTED, size = 14) {
+      font(700, size, F_MONO);
+      ctx.textAlign = align;
+      ctx.fillStyle = col;
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
+      // letter-spacing adds a trailing gap: shift right-aligned labels back
+      ctx.fillText(text, align === "right" && "letterSpacing" in ctx ? x + 2 : x, y);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+      ctx.textAlign = "left";
+    }
+    function ticks(x, y, count, on, w = 30, h = 14, gap = 8) {
+      for (let i = 0; i < count; i++) {
         ctx.save();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.025)";
-        ctx.lineWidth = 1;
-        for (let gx = 24; gx < W; gx += 30) {
-          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
-        }
-        for (let gy = 24; gy < H; gy += 30) {
-          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
-        }
+        ctx.translate(x + i * (w + gap), y);
+        ctx.transform(1, 0, -SL, 1, 0, 0);
+        ctx.fillStyle = i < on ? look.a : "rgba(255,255,255,0.14)";
+        ctx.fillRect(0, 0, w, h);
         ctx.restore();
-
-        // ── 2. Recepción de Datos ────────────────────────────────────────────
-        const meta = payload.parsed_meta || {};
-        const bpm = Math.round(meta.bpm || 0);
-        const od = meta.od ? meta.od.toFixed(1) : "0.0";
-        const kc = 4;
-        const { nps_data, density_meta = {} } = payload;
-        if (!nps_data || !nps_data.length) return;
-
-        let maxY = 10.0, pkY = 0.0;
-        let sumY = 0.0, sumY2 = 0.0;
-        let pkTime = nps_data[0][0];
-
-        nps_data.forEach(d => {
-          if (d[1] > pkY) { pkY = d[1]; pkTime = d[0]; }
-          sumY += d[1];
-          sumY2 += d[1] * d[1];
-          if (d[1] > maxY) maxY = d[1];
-        });
-
-        let dominantNps = payload.dominant_nps || 0;
-        if (!dominantNps || dominantNps <= 0) {
-          dominantNps = sumY > 0 ? (sumY2 / sumY) : 0;
-        }
-        const avgNps = nps_data.length > 0 ? (sumY / nps_data.length) : 0;
-
-        const rawMaxY = Math.max(10, pkY * 1.10);
-        const yStep = rawMaxY > 30 ? 10 : 5;
-        maxY = Math.ceil(rawMaxY / yStep) * yStep;
-
-        const { artist = "", title = "", version = "", creator = "", format = "" } = meta;
-        const pack = (payload.pack || meta.pack || "").trim();
-        const notes = meta.note_count || 0, lns = meta.ln_count || 0, drT = meta.drain_time_s || 0;
-        const durSec = meta.total_time_ms ? Math.round(meta.total_time_ms / 1000) : drT;
-        const isEtterna = !!(payload.is_etterna || format === "sm" || format === "ssc");
-
-        const danShort = payload.dan_short || "";
-        const danSub = payload.dan_sublevel || "";
-        const fam = payload.family || "";
-        const overall_msd = payload.overall_msd || 0.0;
-
-        const { chips: modChips } = resolveModifiers(payload, meta, isEtterna);
-
-        // ── 3. Geometría Simétrica Limpia (1800 x 980) ───────────────────────
-        const MX = 36, MY = 32, GAP = 20;
-        const TOP_Y = MY;                      // 32
-        const TOP_H = 336;
-
-        const LEFT_X = MX;                     // 36
-        const LEFT_W = 1120;
-        const RIGHT_X = LEFT_X + LEFT_W + GAP; // 1176
-        const RIGHT_W = W - MX - RIGHT_X;      // 588
-
-        const GRAPH_X = MX;                    // 36
-        const GRAPH_Y = TOP_Y + TOP_H + GAP;   // 388
-        const GRAPH_W = W - MX * 2;            // 1728
-        const GRAPH_H = 546;                   // bottom: 934
-
-        // Sismógrafo centrado con amplia altura vertical simétrica
-        const cX = GRAPH_X + 64;               // 100
-        const cW = GRAPH_W - 148;              // 1580
-        const cY = GRAPH_Y + 70;               // 458
-        const cH = 416;                        // Altura generosa sin recortar
-        const bot = cY + cH;                   // 874
-
-        const prof = buildPixelProfile(nps_data, cW);
-        const sProfRaw = smoothProfile(prof, Math.max(3, Math.floor(cW / 260)));
-
-        let maxS = 0, maxSIdx = 0;
-        for (let i = 0; i < cW; i++) {
-          if (sProfRaw[i] > maxS) { maxS = sProfRaw[i]; maxSIdx = i; }
-        }
-
-        const sProf = new Float64Array(cW);
-        const scaleS = (pkY > 0 && maxS > 0) ? (pkY / maxS) : 1.0;
-        for (let i = 0; i < cW; i++) { sProf[i] = sProfRaw[i] * scaleS; }
-
-        const tStart = nps_data[0][0], tEnd = nps_data[nps_data.length - 1][0];
-        const spanS = Math.max(1, (tEnd - tStart) / 1000);
-
-        let hardSecs = 0;
-        for (let i = 0; i < cW; i++) {
-          if (sProf[i] >= dominantNps && sProf[i] >= 5.0) {
-            hardSecs += (spanS / cW);
-          }
-        }
-        const hardPct = Math.round((hardSecs / Math.max(1, spanS)) * 100);
-        const hardTimeStr = fmtT(Math.round(hardSecs));
-        const peakTimeSec = Math.max(0, (pkTime - nps_data[0][0]) / 1000);
-
-        // Paleta y Símbolo del Dan
-        const danPal = getDanPalette(danShort);
-        const danSym = getDanSymbol(danShort);
-
-        // ── 4. TARJETA A (Izquierda): Identidad del Mapa + Stats Grandes ──────
-        drawCard(LEFT_X, TOP_Y, LEFT_W, TOP_H, COL_AMBER);
-
-        const PAD = 24;
-        const MEDIA_X = LEFT_X + PAD;          // 60
-        const MEDIA_Y = TOP_Y + PAD;          // 56
-        const MEDIA_H = 150;
-        const hasBanner = !!(bannerImg && (bannerImg.naturalWidth > 0 || bannerImg.width > 0));
-        let mediaBoxW = 0;
-
-        if (hasBanner) {
-          // Etterna banner con proporción real
-          const bImgW = bannerImg.naturalWidth || bannerImg.width;
-          const bImgH = bannerImg.naturalHeight || bannerImg.height;
-          const ratio = bImgW / Math.max(1, bImgH);
-          const maxBW = 280, maxBH = MEDIA_H;
-
-          let bW = maxBW, bH = Math.round(maxBW / ratio);
-          if (bH > maxBH) {
-            bH = maxBH;
-            bW = Math.round(maxBH * ratio);
-          }
-          bW = Math.max(96, Math.min(maxBW, bW));
-          bH = Math.max(60, Math.min(maxBH, bH));
-          const bY = MEDIA_Y + Math.round((MEDIA_H - bH) / 2);
-
-          ctx.fillStyle = "#05070A";
-          ctx.fillRect(MEDIA_X, bY, bW, bH);
-          ctx.drawImage(bannerImg, 0, 0, bImgW, bImgH, MEDIA_X, bY, bW, bH);
-
-          // Marca de agua sutil en la esquina del banner si hay Dan
-          if (danSym) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(MEDIA_X, bY, bW, bH);
-            ctx.clip();
-            ctx.font = `900 68px ${FONT_DISPLAY}`;
-            ctx.textAlign = "right";
-            ctx.fillStyle = danPal[0].replace("rgb", "rgba").replace(")", ", 0.22)");
-            ctx.fillText(danSym, MEDIA_X + bW - 6, bY + bH - 4);
-            ctx.restore();
-          }
-
-          ctx.strokeStyle = COL_BORDER;
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(MEDIA_X, bY, bW, bH);
-          drawCornerTicks(ctx, MEDIA_X, bY, bW, bH, 7, COL_AMBER, 1.5);
-
-          mediaBoxW = bW;
-        } else if (hasBg) {
-          // osu!mania portada nítida con marca de agua parcial de Dan en la esquina
-          const vW = 246, vH = MEDIA_H;
-          const iW = bgImg.naturalWidth || bgImg.width;
-          const iH = bgImg.naturalHeight || bgImg.height;
-          const sc = Math.max(vW / iW, vH / iH);
-          const sw = vW / sc, sh = vH / sc;
-
-          ctx.save();
-          chamferRect(ctx, MEDIA_X, MEDIA_Y, vW, vH, 4);
-          ctx.clip();
-          ctx.drawImage(bgImg, (iW - sw) / 2, (iH - sh) / 2, sw, sh, MEDIA_X, MEDIA_Y, vW, vH);
-
-          // Ícono/símbolo del Dan parcial en la esquina (estilo skin modern)
-          if (danSym) {
-            ctx.font = `900 76px ${FONT_DISPLAY}`;
-            ctx.textAlign = "right";
-            const wmGrad = ctx.createLinearGradient(MEDIA_X + vW - 70, MEDIA_Y + vH - 70, MEDIA_X + vW, MEDIA_Y + vH);
-            wmGrad.addColorStop(0, danPal[0].replace("rgb", "rgba").replace(")", ", 0.32)"));
-            wmGrad.addColorStop(1, danPal[danPal.length - 1].replace("rgb", "rgba").replace(")", ", 0.18)"));
-            ctx.fillStyle = wmGrad;
-            ctx.fillText(danSym, MEDIA_X + vW - 4, MEDIA_Y + vH - 4);
-          }
-          ctx.restore();
-
-          chamferRect(ctx, MEDIA_X, MEDIA_Y, vW, vH, 4);
-          ctx.strokeStyle = COL_BORDER;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          drawCornerTicks(ctx, MEDIA_X, MEDIA_Y, vW, vH, 7, COL_CYAN, 1.5);
-
-          mediaBoxW = vW;
-        }
-
-        const hasDan = !!(danShort && danShort.trim());
-        const danFullText = `${(danShort || "").toUpperCase()}${danSub ? " " + danSub.toUpperCase() : ""}`;
-
-        // Marca de Agua Monumental (Ambient Backdrop en Card A sin marcos ni cajas)
-        if (hasDan) {
-          ctx.save();
-          const cx = LEFT_X + LEFT_W - PAD - 105;
-          const cy = MEDIA_Y + 72;
-
-          // Resplandor radial de fondo
-          const bgGlow = ctx.createRadialGradient(cx, cy, 10, cx, cy, 140);
-          bgGlow.addColorStop(0, danPal[0].replace("rgb", "rgba").replace(")", ", 0.18)"));
-          bgGlow.addColorStop(1, "rgba(8, 11, 16, 0)");
-          ctx.fillStyle = bgGlow;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 140, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Glifo monumental transparente
-          if (danSym) {
-            const wmGrad = ctx.createLinearGradient(0, cy - 70, 0, cy + 90);
-            wmGrad.addColorStop(0, danPal[0].replace("rgb", "rgba").replace(")", ", 0.22)"));
-            wmGrad.addColorStop(1, danPal[danPal.length - 1].replace("rgb", "rgba").replace(")", ", 0.05)"));
-            ctx.font = `900 170px ${FONT_DISPLAY}`;
-            ctx.textAlign = "center";
-            ctx.fillStyle = wmGrad;
-            ctx.fillText(danSym, cx, cy + 58);
-          }
-
-          // Tipografía en primer plano (limpia, flotante, sin cajas)
-          ctx.textAlign = "center";
-          ctx.font = `700 10px ${FONT_MONO}`;
-          ctx.fillStyle = "#94A3B8";
-          ctx.fillText("ESTIMATED TIER", cx, cy - 14);
-
-          const textGrad = ctx.createLinearGradient(cx - 70, 0, cx + 70, 0);
-          textGrad.addColorStop(0, danPal[0]);
-          textGrad.addColorStop(1, danPal[danPal.length - 1]);
-          ctx.font = `900 24px ${FONT_DISPLAY}`;
-          ctx.fillStyle = textGrad;
-          ctx.shadowColor = danPal[0];
-          ctx.shadowBlur = 12;
-          ctx.fillText(danFullText, cx, cy + 18);
-          ctx.shadowBlur = 0;
-
-          // Acento en la base
-          ctx.fillStyle = textGrad;
-          ctx.fillRect(cx - 24, cy + 28, 48, 2);
-
-          ctx.restore();
-        }
-
-        const infoX = mediaBoxW > 0 ? (MEDIA_X + mediaBoxW + 24) : MEDIA_X;
-        const maxInfoX = hasDan ? (LEFT_X + LEFT_W - PAD - 225) : (LEFT_X + LEFT_W - PAD);
-        const infoW = maxInfoX - infoX;
-
-        // Fila 1: Badges limpios (sin "1.00X NM" y sin "CLASS //", solo el tipo de mapa)
-        const badges = [
-          {
-            code: isEtterna ? `ETTERNA ${kc}K` : `OSU!MANIA ${kc}K`,
-            bg: "rgba(255, 255, 255, 0.06)", fg: "#CBD5E1", border: "rgba(255, 255, 255, 0.16)"
-          },
-          ...modChips
-        ];
-
-        if (fam && fam.trim()) {
-          badges.push({
-            code: fam.toUpperCase(),
-            bg: "rgba(0, 229, 204, 0.16)", fg: COL_CYAN, border: "rgba(0, 229, 204, 0.50)", bold: true
-          });
-        }
-
-        let bx = infoX;
-        const by = MEDIA_Y;
-        const bh = 24;
-        badges.forEach(b => {
-          ctx.font = `700 11px ${FONT_MONO}`;
-          const bw = Math.ceil(ctx.measureText(b.code).width + 16);
-          if (bx + bw <= infoX + infoW) {
-            chamferRect(ctx, bx, by, bw, bh, 4);
-            ctx.fillStyle = b.bg;
-            ctx.fill();
-            ctx.strokeStyle = b.border;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            ctx.textAlign = "center";
-            ctx.fillStyle = b.fg;
-            ctx.fillText(b.code, bx + bw / 2, by + 16);
-            bx += bw + 8;
-          }
-        });
-
-        // Fila 2: Título Protagonista
-        const titleStr = (title && title.trim()) ? title.trim() : "Untitled Track";
-        let titleSize = 36;
-        ctx.font = `900 ${titleSize}px ${FONT_DISPLAY}`;
-        while (titleSize > 24 && ctx.measureText(titleStr).width > infoW) {
-          titleSize -= 2;
-          ctx.font = `900 ${titleSize}px ${FONT_DISPLAY}`;
-        }
-
-        ctx.save();
-        ctx.textAlign = "left";
-        ctx.fillStyle = "#FFFFFF";
-        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetY = 2;
-        ctx.fillText(truncateText(ctx, titleStr, infoW), infoX, MEDIA_Y + 68);
-        ctx.restore();
-
-        // Fila 3: Artista
-        ctx.textAlign = "left";
-        ctx.font = `600 17px ${FONT_UI}`;
-        ctx.fillStyle = "#CBD5E1";
-        ctx.fillText(truncateText(ctx, artist || "Unknown Artist", infoW), infoX, MEDIA_Y + 98);
-
-        // Fila 4: Dificultad + Mapper + Pack
-        const metaRowY = MEDIA_Y + 122;
-        const diffPillH = 24;
-        const diffStr = (version && version.trim()) ? version.trim() : "Challenge";
-        ctx.font = `700 12px ${FONT_MONO}`;
-        const maxDiffW = Math.min(280, infoW * 0.46);
-        const safeDiff = truncateText(ctx, diffStr, maxDiffW - 16);
-        const diffW = Math.ceil(ctx.measureText(safeDiff).width + 18);
-
-        chamferRect(ctx, infoX, metaRowY, diffW, diffPillH, 4);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
-        ctx.fill();
-        ctx.strokeStyle = COL_INK;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        ctx.textAlign = "left";
-        ctx.fillStyle = COL_INK;
-        ctx.fillText(safeDiff, infoX + 9, metaRowY + 16);
-
-        let mx = infoX + diffW + 14;
-        const maxMetaX = infoX + infoW;
-        const creatorLabel = isEtterna ? "Charted by " : "Mapped by ";
-        const creatorName = (creator && creator.trim()) ? creator.trim() : "Unknown";
-
-        if (mx < maxMetaX - 40) {
-          ctx.font = `500 13px ${FONT_UI}`;
-          ctx.fillStyle = COL_MUTED;
-          ctx.fillText(creatorLabel, mx, metaRowY + 16.5);
-          mx += ctx.measureText(creatorLabel).width;
-
-          ctx.font = `700 13px ${FONT_UI}`;
-          const availForCreatorAndPack = maxMetaX - mx;
-          const packReserve = pack ? Math.min(180, availForCreatorAndPack * 0.45) : 0;
-          const creatorSafe = truncateText(ctx, creatorName, Math.max(40, availForCreatorAndPack - packReserve));
-          ctx.fillStyle = COL_INK;
-          ctx.fillText(creatorSafe, mx, metaRowY + 16.5);
-          mx += ctx.measureText(creatorSafe).width;
-
-          const isRealPack = pack && !pack.toLowerCase().includes("test") && !pack.startsWith(".") && pack.toLowerCase() !== "unknown";
-          if (isRealPack && mx < maxMetaX - 36) {
-            ctx.font = `500 13px ${FONT_UI}`;
-            ctx.fillStyle = COL_DIM;
-            const sep = "  ·  ";
-            ctx.fillText(sep, mx, metaRowY + 16.5);
-            mx += ctx.measureText(sep).width;
-
-            ctx.font = `600 13px ${FONT_UI}`;
-            ctx.fillStyle = "#7DD3FC";
-            ctx.fillText(truncateText(ctx, pack, maxMetaX - mx), mx, metaRowY + 16.5);
-          }
-        }
-
-        // Separador horizontal técnico con pip ámbar
-        const DIV_Y = TOP_Y + 214;             // 246
-        ctx.strokeStyle = COL_HAIRLINE;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(LEFT_X + PAD, DIV_Y);
-        ctx.lineTo(LEFT_X + LEFT_W - PAD, DIV_Y);
-        ctx.stroke();
-
-        ctx.fillStyle = COL_AMBER;
-        ctx.fillRect(LEFT_X + PAD, DIV_Y - 1, 28, 2);
-
-        // Matriz de Parámetros Grandes (sin enumeración ni //)
-        const lnRatioPct = notes > 0 ? ((lns / notes) * 100) : 0;
-        const showDrainSub = drT > 0 && Math.abs(durSec - drT) >= 3;
-        const lnSub = lns > 0 ? `${lnRatioPct.toFixed(1)}% LN` : "No LNs";
-
-        let stats = [];
-        if (isEtterna) {
-          stats = [
-            { l: "BPM", v: bpm > 0 ? bpm.toString() : "--", sub: "", col: COL_INK },
-            { l: "KEYMODE", v: `${kc}K`, sub: "", col: COL_INK },
-            { l: "DURATION", v: fmtT(durSec), sub: showDrainSub ? `Drain ${fmtT(drT)}` : "", col: COL_INK },
-            { l: "TOTAL NOTES", v: fmtInt(notes), sub: "", col: COL_INK },
-            { l: "LONG NOTES", v: fmtInt(lns), sub: lnSub, col: lns > 0 ? COL_CYAN : COL_MUTED }
-          ];
-        } else {
-          stats = [
-            { l: "STAR RATING", v: `${(meta.sr_official || 0.0).toFixed(2)}★`, sub: "", col: COL_AMBER },
-            { l: "ACCURACY", v: `OD ${od}`, sub: "", col: COL_INK },
-            { l: "BPM", v: bpm > 0 ? bpm.toString() : "--", sub: "", col: COL_INK },
-            { l: "DURATION", v: fmtT(durSec), sub: showDrainSub ? `Drain ${fmtT(drT)}` : "", col: COL_INK },
-            { l: "NOTES", v: fmtInt(notes), sub: "", col: COL_INK },
-            { l: "LONG NOTES", v: fmtInt(lns), sub: lnSub, col: lns > 0 ? COL_CYAN : COL_MUTED }
-          ];
-        }
-
-        const STAT_X = LEFT_X + PAD;
-        const STAT_W = LEFT_W - PAD * 2;
-        const STAT_TOP = DIV_Y + 14;
-        const cellW = STAT_W / stats.length;
-
-        stats.forEach((st, i) => {
-          const sx = STAT_X + i * cellW;
-          if (i > 0) {
-            ctx.strokeStyle = COL_HAIRLINE;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(sx, STAT_TOP + 4);
-            ctx.lineTo(sx, TOP_Y + TOP_H - 18);
-            ctx.stroke();
-          }
-
-          const innerX = sx + (i === 0 ? 0 : 18);
-          ctx.textAlign = "left";
-
-          ctx.fillStyle = st.col === COL_INK ? "rgba(255, 255, 255, 0.20)" : st.col;
-          ctx.fillRect(innerX, STAT_TOP, 22, 2);
-
-          ctx.font = `700 10px ${FONT_MONO}`;
-          ctx.fillStyle = COL_DIM;
-          ctx.fillText(st.l, innerX, STAT_TOP + 18);
-
-          ctx.font = `900 31px ${FONT_DISPLAY}`;
-          ctx.fillStyle = st.col;
-          ctx.fillText(st.v, innerX, STAT_TOP + 58);
-
-          if (st.sub) {
-            ctx.font = `600 11px ${FONT_MONO}`;
-            ctx.fillStyle = COL_MUTED;
-            ctx.fillText(st.sub, innerX, STAT_TOP + 78);
-          }
-        });
-
-        // ── 5. TARJETA B (Derecha): Overall Rating + 7 Skillsets ─────────────
-        drawCard(RIGHT_X, TOP_Y, RIGHT_W, TOP_H, COL_AMBER);
-
-        const ss = payload.skillsets || {};
-        const skList = [
-          { k: "stream", l: "Stream", v: ss.stream || 0 },
-          { k: "jumpstream", l: "Jumpstream", v: ss.jumpstream || 0 },
-          { k: "handstream", l: "Handstream", v: ss.handstream || 0 },
-          { k: "stamina", l: "Stamina", v: ss.stamina || 0 },
-          { k: "jackspeed", l: "Jackspeed", v: ss.jackspeed || 0 },
-          { k: "chordjack", l: "Chordjack", v: ss.chordjack || 0 },
-          { k: "technical", l: "Technical", v: ss.technical || 0 }
-        ];
-
-        let maxM = overall_msd > 0 ? overall_msd : 10.0;
-        let topSkillVal = 0;
-        let topSkillName = "";
-        skList.forEach(s => {
-          if (s.v > maxM) maxM = s.v;
-          if (s.v > topSkillVal) { topSkillVal = s.v; topSkillName = s.l; }
-        });
-        const scaleMax = Math.max(10, Math.ceil(maxM / 5) * 5);
-
-        // Cabecera Overall Rating
-        const OV_H = 76;
-        ctx.save();
-        const ovWash = ctx.createLinearGradient(RIGHT_X, TOP_Y, RIGHT_X + RIGHT_W, TOP_Y + OV_H);
-        ovWash.addColorStop(0, "rgba(245, 166, 35, 0.04)");
-        ovWash.addColorStop(1, "rgba(245, 166, 35, 0.12)");
-        ctx.fillStyle = ovWash;
-        ctx.fillRect(RIGHT_X + 1, TOP_Y + 1, RIGHT_W - 2, OV_H);
-        ctx.restore();
-
-        ctx.textAlign = "left";
-        ctx.font = `800 16px ${FONT_DISPLAY}`;
-        ctx.fillStyle = COL_INK;
-        ctx.fillText(isEtterna ? "OVERALL MSD" : "OVERALL RATING", RIGHT_X + PAD, TOP_Y + 36);
-
-        ctx.font = `600 12px ${FONT_UI}`;
-        ctx.fillStyle = COL_MUTED;
-        if (topSkillName) {
-          const prefix = "Top Skillset: ";
-          ctx.fillText(prefix, RIGHT_X + PAD, TOP_Y + 57);
-          const pw = ctx.measureText(prefix).width;
-          ctx.font = `700 12px ${FONT_UI}`;
-          ctx.fillStyle = COL_AMBER;
-          ctx.fillText(topSkillName, RIGHT_X + PAD + pw, TOP_Y + 57);
-        } else {
-          ctx.fillText(isEtterna ? "MinaCalc MSD" : "Estimated Rating", RIGHT_X + PAD, TOP_Y + 57);
-        }
-
-        ctx.save();
-        ctx.textAlign = "right";
-        ctx.font = `900 46px ${FONT_DISPLAY}`;
-        ctx.fillStyle = COL_AMBER;
-        ctx.shadowColor = "rgba(245, 166, 35, 0.35)";
-        ctx.shadowBlur = 14;
-        ctx.fillText(overall_msd > 0 ? overall_msd.toFixed(2) : "--", RIGHT_X + RIGHT_W - PAD, TOP_Y + 55);
-        ctx.restore();
-
-        ctx.strokeStyle = COL_HAIRLINE;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(RIGHT_X + PAD, TOP_Y + OV_H);
-        ctx.lineTo(RIGHT_X + RIGHT_W - PAD, TOP_Y + OV_H);
-        ctx.stroke();
-
-        // 7 Filas de Skillsets con Barras de Ecualizador Tácticas
-        const SK_START_Y = TOP_Y + OV_H + 8;
-        const SK_ROW_H = 32;
-        const barX = RIGHT_X + 136;
-        const barW = 348;
-        const barH = 10;
-
-        for (let i = 0; i < skList.length; i++) {
-          const r = skList[i];
-          const ry = SK_START_Y + i * SK_ROW_H;
-          const midY = ry + SK_ROW_H / 2;
-          const isApex = topSkillVal > 0 && r.v >= topSkillVal - 0.05;
-          const isStrong = overall_msd > 0 ? (r.v >= overall_msd * 0.85) : (r.v > 0);
-          const valCol = mapColor(r.v);
-
-          if (isApex) {
-            chamferRect(ctx, RIGHT_X + 10, ry + 2, RIGHT_W - 20, SK_ROW_H - 4, 4);
-            ctx.fillStyle = "rgba(245, 166, 35, 0.09)";
-            ctx.fill();
-
-            ctx.fillStyle = COL_AMBER;
-            ctx.fillRect(RIGHT_X + 12, midY - 9, 3, 18);
-          }
-
-          // Nombre del skillset (sin enumeraciones ni //)
-          ctx.textAlign = "left";
-          ctx.font = `${isApex ? "700" : "600"} 13px ${FONT_UI}`;
-          ctx.fillStyle = isApex ? COL_AMBER : (isStrong ? "#E2E8F0" : "#8B98AD");
-          ctx.fillText(r.l, RIGHT_X + PAD, midY + 4.5);
-
-          // Pista del ecualizador
-          const barY = midY - barH / 2;
-          ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-          ctx.fillRect(barX, barY, barW, barH);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-          ctx.strokeRect(barX, barY, barW, barH);
-
-          const fillW = Math.round(Math.max(0, Math.min(1, r.v / scaleMax)) * barW);
-          if (fillW > 0) {
-            const barGrad = ctx.createLinearGradient(barX, 0, barX + fillW, 0);
-            barGrad.addColorStop(0, mapColor(r.v * 0.5, 0.85));
-            barGrad.addColorStop(1, valCol);
-            ctx.fillStyle = barGrad;
-            ctx.fillRect(barX, barY, fillW, barH);
-
-            ctx.fillStyle = "#FFFFFF";
-            ctx.fillRect(barX + Math.max(0, fillW - 2), barY, 2, barH);
-          }
-
-          // 20 ticks segmentados grabados
-          ctx.strokeStyle = "rgba(10, 13, 19, 0.75)";
-          for (let s = 1; s < 20; s++) {
-            const sx = barX + Math.round((s / 20) * barW);
-            ctx.beginPath(); ctx.moveTo(sx, barY); ctx.lineTo(sx, barY + barH); ctx.stroke();
-          }
-
-          // Aguja de referencia Overall MSD
-          if (overall_msd > 0) {
-            const ovX = barX + Math.round(Math.min(1, overall_msd / scaleMax) * barW);
-            ctx.strokeStyle = COL_AMBER;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            ctx.moveTo(ovX, barY - 2.5);
-            ctx.lineTo(ovX, barY + barH + 2.5);
-            ctx.stroke();
-          }
-
-          // Valor numérico
-          ctx.textAlign = "right";
-          ctx.font = `700 15px ${FONT_MONO}`;
-          ctx.fillStyle = r.v > 0 ? (isApex ? COL_AMBER : (isStrong ? COL_INK : "#94A3B8")) : COL_DIM;
-          ctx.fillText(r.v > 0 ? r.v.toFixed(2) : "--", RIGHT_X + RIGHT_W - PAD, midY + 5);
-        }
-
-        // ── 6. TARJETA C (Inferior): Sismógrafo Temporal de Densidad NPS ──────
-        drawCard(GRAPH_X, GRAPH_Y, GRAPH_W, GRAPH_H, COL_CYAN);
-
-        // Cabecera limpia
-        ctx.textAlign = "left";
-        ctx.font = `800 17px ${FONT_DISPLAY}`;
-        ctx.fillStyle = COL_INK;
-        ctx.fillText("NOTE DENSITY", GRAPH_X + PAD, GRAPH_Y + 42);
-        const ndW = ctx.measureText("NOTE DENSITY").width;
-
-        ctx.font = `500 13px ${FONT_UI}`;
-        ctx.fillStyle = COL_DIM;
-        ctx.fillText("Notes Per Second", GRAPH_X + PAD + ndW + 14, GRAPH_Y + 41.5);
-
-        // 3 Chips KPI
-        function drawKpiPill(rightEdgeX, centerY, dotCol, dotShape, label, valueStr, extraStr = "") {
-          const padX = 14;
-          const pillH = 32;
-          const py = centerY - pillH / 2;
-
-          ctx.font = `700 10px ${FONT_MONO}`;
-          const lblW = ctx.measureText(label).width;
-          ctx.font = `700 14px ${FONT_MONO}`;
-          const valW = ctx.measureText(valueStr).width;
-          ctx.font = `600 11px ${FONT_MONO}`;
-          const extW = extraStr ? ctx.measureText(extraStr).width + 8 : 0;
-
-          const totalW = padX + 14 + lblW + 8 + valW + extW + padX;
-          const px = rightEdgeX - totalW;
-
-          chamferRect(ctx, px, py, totalW, pillH, 6);
-          ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
-          ctx.fill();
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
-          ctx.lineWidth = 1;
-          ctx.stroke();
-
-          const dx = px + padX + 4;
-          const dy = centerY;
-          ctx.fillStyle = dotCol;
-          if (dotShape === "diamond") {
-            ctx.save();
-            ctx.translate(dx, dy);
-            ctx.rotate(Math.PI / 4);
-            ctx.fillRect(-3.5, -3.5, 7, 7);
-            ctx.restore();
-          } else {
-            ctx.beginPath();
-            ctx.arc(dx, dy, 3.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          let tx = px + padX + 14;
-          ctx.textAlign = "left";
-          ctx.font = `700 10px ${FONT_MONO}`;
-          ctx.fillStyle = COL_MUTED;
-          ctx.fillText(label, tx, centerY + 3.5);
-          tx += lblW + 8;
-
-          ctx.font = `700 14px ${FONT_MONO}`;
-          ctx.fillStyle = dotShape === "neutral" ? COL_INK : dotCol;
-          ctx.fillText(valueStr, tx, centerY + 4.5);
-          tx += valW + 8;
-
-          if (extraStr) {
-            ctx.font = `600 11px ${FONT_MONO}`;
-            ctx.fillStyle = COL_MUTED;
-            ctx.fillText(extraStr, tx, centerY + 4);
-          }
-          return px;
-        }
-
-        let kpiRight = GRAPH_X + GRAPH_W - PAD;
-        const kpiY = GRAPH_Y + 36;
-        kpiRight = drawKpiPill(kpiRight, kpiY, COL_MUTED, "neutral", "AVG", `${avgNps.toFixed(1)} NPS`) - 12;
-        kpiRight = drawKpiPill(kpiRight, kpiY, COL_CRIMSON, "diamond", "PEAK", `${pkY.toFixed(1)} NPS`, `@ ${fmtT(peakTimeSec)}`) - 12;
-        drawKpiPill(
-          kpiRight, kpiY, COL_CYAN, "dot", "SUSTAINED",
-          `${dominantNps.toFixed(1)} NPS`,
-          hardSecs > 0 ? `· ${hardTimeStr} (${hardPct}%)` : ""
-        );
-
-        // Fondo del área del gráfico
-        ctx.fillStyle = "rgba(7, 9, 14, 0.54)";
-        ctx.fillRect(cX, cY, cW, cH);
-
-        // Rejilla horizontal + Eje Y limpio
-        ctx.lineWidth = 1;
-        for (let v = 0; v <= maxY; v += yStep) {
-          const y = bot - (v / maxY) * cH;
-          ctx.strokeStyle = v === 0 ? "rgba(255, 255, 255, 0.18)" : "rgba(255, 255, 255, 0.05)";
-          ctx.beginPath();
-          ctx.moveTo(cX, y);
-          ctx.lineTo(cX + cW, y);
-          ctx.stroke();
-
-          ctx.font = `600 12px ${FONT_MONO}`;
-          ctx.fillStyle = "#7D8DA3";
-          ctx.textAlign = "right";
-          ctx.fillText(v.toString(), cX - 14, y + 4);
-        }
-
-        // Rejilla vertical + Eje X de tiempos
-        const tStepS = spanS > 600 ? 120 : (spanS > 300 ? 60 : (spanS > 120 ? 30 : (spanS > 60 ? 15 : 10)));
-        const endX = cX + cW;
-
-        ctx.font = `600 12px ${FONT_MONO}`;
-        for (let s = 0; s <= spanS; s += tStepS) {
-          const x = cX + (s / spanS) * cW;
-          if (s !== 0 && (endX - x) < 64) continue;
-
-          if (s > 0) {
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-            ctx.beginPath();
-            ctx.moveTo(x, cY);
-            ctx.lineTo(x, bot);
-            ctx.stroke();
-          }
-
-          ctx.fillStyle = "#8B98AD";
-          ctx.textAlign = s === 0 ? "left" : "center";
-          ctx.fillText(fmtT(s), x, bot + 26);
-        }
-
-        ctx.textAlign = "right";
-        ctx.fillStyle = COL_INK;
-        ctx.fillText(fmtT(spanS), endX, bot + 26);
-
-        // Curva y Relleno de Densidad
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(cX, cY, cW, cH);
-        ctx.clip();
-
-        const pathPoints = [];
-        for (let i = 0; i < cW; i++) {
-          const x = cX + i;
-          const y = bot - (sProf[i] / maxY) * cH;
-          pathPoints.push([x, y, sProf[i]]);
-        }
-
-        if (pathPoints.length > 1) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(pathPoints[0][0], bot + 2);
-          for (let i = 0; i < pathPoints.length; i++) {
-            ctx.lineTo(pathPoints[i][0], pathPoints[i][1]);
-          }
-          ctx.lineTo(pathPoints[pathPoints.length - 1][0], bot + 2);
-          ctx.closePath();
-          ctx.clip();
-
-          // Relleno vertical continuo (Espec. Imagen 3)
-          for (let i = 0; i < cW; i++) {
-            const v = sProf[i];
-            if (v <= 0.02) continue;
-            const x = cX + i;
-            const y = bot - (v / maxY) * cH;
-            const h = bot - y;
-            if (h <= 0) continue;
-
-            const [r, g, b] = pRgb(mapColor(v));
-            const vGrad = ctx.createLinearGradient(0, y, 0, bot);
-            vGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.54)`);
-            vGrad.addColorStop(0.38, `rgba(${r}, ${g}, ${b}, 0.25)`);
-            vGrad.addColorStop(0.78, `rgba(${r}, ${g}, ${b}, 0.08)`);
-            vGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.01)`);
-
-            ctx.fillStyle = vGrad;
-            ctx.fillRect(x - 0.2, y - 2, 1.4, h + 4);
-          }
-
-          // Iluminación superior en tramos difíciles
-          if (dominantNps > 0.1 && dominantNps < pkY) {
-            const domPx = Math.max(cY, Math.min(bot, bot - (dominantNps / maxY) * cH));
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(cX, cY, cW, domPx - cY);
-            ctx.clip();
-
-            for (let i = 0; i < cW; i++) {
-              const v = sProf[i];
-              if (v < dominantNps) continue;
-              const x = cX + i;
-              const y = bot - (v / maxY) * cH;
-              const [r, g, b] = pRgb(mapColor(v));
-              const topGrad = ctx.createLinearGradient(0, y, 0, domPx);
-              topGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.22)`);
-              topGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.02)`);
-              ctx.fillStyle = topGrad;
-              ctx.fillRect(x - 0.2, y - 2, 1.4, (domPx - y) + 4);
-            }
-            ctx.restore();
-          }
-
-          ctx.restore();
-        }
-
-        // Contorno continuo superior
-        ctx.save();
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        for (let i = 0; i < pathPoints.length - 1; i++) {
-          const [x1, y1, v1] = pathPoints[i];
-          const [x2, y2, v2] = pathPoints[i + 1];
-          const meanV = (v1 + v2) / 2;
-          const isHard = meanV >= dominantNps;
-          const strokeCol = mapColor(meanV);
-
-          ctx.strokeStyle = strokeCol;
-          ctx.lineWidth = isHard ? 3.4 : 2.2;
-          if (isHard) {
-            ctx.shadowColor = strokeCol;
-            ctx.shadowBlur = 8;
-          } else {
-            ctx.shadowBlur = 0;
-          }
-
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // Línea horizontal de umbral sostenido
-        const dominantNps_px = Math.max(cY, Math.min(bot, bot - (dominantNps / maxY) * cH));
-        if (dominantNps > 0.1) {
-          ctx.save();
-          ctx.strokeStyle = "rgba(0, 229, 204, 0.72)";
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([6, 5]);
-          ctx.beginPath();
-          ctx.moveTo(cX, dominantNps_px);
-          ctx.lineTo(cX + cW, dominantNps_px);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Marcador del Pico
-        if (pkY > 0 && maxSIdx >= 0 && maxSIdx < cW) {
-          const pkX_px = cX + maxSIdx;
-          const pkY_px = bot - (sProf[maxSIdx] / maxY) * cH;
-
-          ctx.save();
-          ctx.strokeStyle = "rgba(255, 69, 96, 0.40)";
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(pkX_px, pkY_px + 6);
-          ctx.lineTo(pkX_px, bot);
-          ctx.stroke();
-          ctx.restore();
-
-          ctx.save();
-          ctx.translate(pkX_px, pkY_px);
-          ctx.rotate(Math.PI / 4);
-          ctx.fillStyle = COL_CRIMSON;
-          ctx.fillRect(-4.5, -4.5, 9, 9);
-          ctx.strokeStyle = "#FFFFFF";
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(-4.5, -4.5, 9, 9);
-          ctx.restore();
-
-          const pkAtSec = Math.round((maxSIdx / Math.max(1, cW - 1)) * spanS);
-          const pkTagText = `PEAK ${pkY.toFixed(1)} @ ${fmtT(pkAtSec)}`;
-          ctx.font = `700 11px ${FONT_MONO}`;
-          const tagW = Math.ceil(ctx.measureText(pkTagText).width + 20);
-          const tagH = 24;
-          const flipLeft = (pkX_px + 14 + tagW > cX + cW - 8);
-          const tagX = flipLeft ? (pkX_px - 14 - tagW) : (pkX_px + 14);
-          const tagY = Math.max(cY + 8, Math.min(bot - tagH - 8, pkY_px - tagH / 2));
-
-          chamferRect(ctx, tagX, tagY, tagW, tagH, 4);
-          ctx.fillStyle = "rgba(11, 14, 20, 0.92)";
-          ctx.fill();
-          ctx.strokeStyle = COL_CRIMSON;
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          ctx.textAlign = "left";
-          ctx.fillStyle = COL_INK;
-          ctx.fillText(pkTagText, tagX + 10, tagY + 16);
-        }
-
-        ctx.restore(); // Fin clip
-
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cX, cY, cW, cH);
-        drawCornerTicks(ctx, cX, cY, cW, cH, 8, COL_MUTED, 1.2);
-
-        // Badge sostenido anclado a la derecha
-        if (dominantNps > 0.1) {
-          const pillW = 60;
-          const pillH = 24;
-          const pillX = cX + cW + 12;
-          const pillY = Math.max(cY, Math.min(bot - pillH, dominantNps_px - pillH / 2));
-          const arrowY = Math.max(pillY + 6, Math.min(pillY + pillH - 6, dominantNps_px));
-
-          ctx.beginPath();
-          ctx.moveTo(pillX - 6, arrowY);
-          ctx.lineTo(pillX + 1, arrowY - 5);
-          ctx.lineTo(pillX + 1, arrowY + 5);
-          ctx.closePath();
-          ctx.fillStyle = COL_CYAN;
-          ctx.fill();
-
-          chamferRect(ctx, pillX, pillY, pillW, pillH, 4);
-          ctx.fillStyle = COL_CYAN;
-          ctx.fill();
-
-          ctx.font = `800 12px ${FONT_MONO}`;
-          ctx.fillStyle = "#07090D";
-          ctx.textAlign = "center";
-          ctx.fillText(dominantNps.toFixed(1), pillX + pillW / 2, pillY + 16.5);
-        }
-
-        // ── 7. Firma Discreta Inferior ───────────────────────────────────────
-        const FOOT_Y = 960;
-        ctx.fillStyle = COL_AMBER;
-        ctx.fillRect(MX + 2, FOOT_Y - 9, 3, 11);
-
-        ctx.textAlign = "left";
-        ctx.font = `700 11px ${FONT_MONO}`;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.40)";
-        ctx.fillText("DANOVERLAY", MX + 14, FOOT_Y);
-
-        ctx.textAlign = "right";
-        ctx.font = `600 11px ${FONT_MONO}`;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
-        ctx.fillText(isEtterna ? "Etterna · MinaCalc MSD" : "osu!mania 4K · Density Profile", W - MX, FOOT_Y);
-
-        // ── 8. CAPTURA (Intacto) ─────────────────────────────────────────────
-        let captured = false;
-        _doCapture();
-
-        function _doCapture() {
-          if (captured) return;
-          captured = true;
-          try {
-            console.log("[CHART] _doCapture called");
-            const fn = `${artist} - ${title} [${version}]`;
-
-            const b64 = canvas.toDataURL("image/png");
-
-            // Liberar memoria inmediatamente
-            canvas.width = 0;
-            canvas.height = 0;
-
-            console.log("[CHART] b64 length:", b64.length, "fn:", fn);
-            if (typeof setChartGenerating === "function") setChartGenerating(false);
-            if (window.pywebview && window.pywebview.api && window.pywebview.api.save_chart) {
-              console.log("[CHART] Calling save_chart...");
-              window.pywebview.api.save_chart(b64, fn).then(res => {
-                if (typeof showToast === "function") {
-                  if (res.status === "ok") showToast(res.message || "Imagen generada", 2000);
-                  else showToast(res.message || "Error al guardar", 3000);
-                }
-              }).catch((err) => {
-                if (typeof showToast === "function") showToast("Error al guardar la imagen", 3000);
-              });
-            } else {
-              if (typeof showToast === "function") showToast("save_chart no disponible", 3000);
-            }
-          } catch (err) {
-            if (window.pywebview && window.pywebview.api && window.pywebview.api.log_js_error) {
-              window.pywebview.api.log_js_error("Error inside _doCapture: " + err.toString());
-            }
-            if (typeof showToast === "function") showToast("Error en _doCapture: " + err.toString(), 4000);
-            if (typeof setChartGenerating === "function") setChartGenerating(false);
-          }
-        }
-      } catch (err) {
-        console.error("[CHART] Exception inside runDraw:", err);
-        if (typeof showToast === "function") showToast("Error en renderExportChart: " + (err.message || err), 4000);
-        if (typeof setChartGenerating === "function") setChartGenerating(false);
       }
     }
+    // a slanted chip (header); returns its width
+    function tag(x, y, text, opts = {}) {
+      const size = opts.size || 15, h = opts.h || 34, s = h * SL;
+      font(700, size, F_MONO);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "1px";
+      const w = Math.ceil(ctx.measureText(text).width + 30 + s);
+      const x0 = opts.right ? x - w : x;
+      slab(x0, y, w, h);
+      if (opts.fill) { ctx.fillStyle = opts.fill === "grad" ? gradAcross(x0, 0, x0 + w, 0) : opts.fill; ctx.fill(); }
+      if (opts.stroke) { ctx.lineWidth = 1.5; ctx.strokeStyle = opts.stroke; ctx.stroke(); }
+      ctx.fillStyle = opts.ink || "#eef1f6";
+      ctx.textAlign = "center";
+      ctx.fillText(text, x0 + w / 2 + 1, y + h / 2 + size * 0.36);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+      ctx.textAlign = "left";
+      return w;
+    }
+    const cover = (img, x, y, w, h) => {
+      const iw = img.naturalWidth, ih = img.naturalHeight, sc = Math.max(w / iw, h / ih);
+      ctx.drawImage(img, x + (w - iw * sc) / 2, y + (h - ih * sc) / 2, iw * sc, ih * sc);
+    };
+    // an image in a sharp frame with a soft drop shadow
+    function framed(x, y, w, h, paint) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.55)";
+      ctx.shadowBlur = 26;
+      ctx.shadowOffsetY = 10;
+      ctx.fillStyle = "#05060a";
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      paint();
+      ctx.restore();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(255,255,255,0.24)";
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
 
-    function loadImg(src) {
-      if (!src) return Promise.resolve(null);
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = src;
-        if (img.complete && img.naturalWidth > 0) resolve(img);
+    // ── grid ────────────────────────────────────────────────────────────────
+    // Top band: map | dan on one row, map stats | MSD on the next, the same
+    // rule under both.  Bottom half: the note density across the full width.
+    const M = 72, CX1 = W - M;
+    const RW = 600, RX = CX1 - RW;                    // right column: dan, MSD
+    const LX = M, LW = RX - 64 - LX;                  // left column: map, stats
+    const COL = LX + LW + 32;                         // the rule between them
+    const TOP = 116, HERO_H = 232;                    // hero row
+    const RULE = TOP + HERO_H + 22;                   // rule under the hero row
+    const STAT_Y = RULE + 14, STAT_H = 100;           // stats / MSD row
+    const BAND = STAT_Y + STAT_H + 26;                // end of the top band
+    const G_Y = BAND + 30;                            // density section
+
+    // ── 1. backdrop: the map's art, then the dan's colours ───────────────────
+    ctx.fillStyle = look.base;
+    ctx.fillRect(0, 0, W, H);
+    const hasBg = !!(bgImg && bgImg.naturalWidth);
+    const [br, bgc, bb] = hex(look.base);
+    const baseA = (a) => `rgba(${br},${bgc},${bb},${a})`;
+    if (hasBg) {
+      const iw = bgImg.naturalWidth, ih = bgImg.naturalHeight;
+      // the whole card: blurred and dim
+      let sc = Math.max((W + 120) / iw, (H + 120) / ih);
+      ctx.save();
+      if ("filter" in ctx) ctx.filter = "blur(30px) saturate(1.1)";
+      ctx.globalAlpha = 0.42;
+      ctx.drawImage(bgImg, (W - iw * sc) / 2, (H - ih * sc) / 2, iw * sc, ih * sc);
+      ctx.restore();
+      // the top band: the art itself, barely softened
+      sc = Math.max(W / iw, (BAND + 40) / ih);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, W, BAND);
+      ctx.clip();
+      if ("filter" in ctx) ctx.filter = "blur(3px)";
+      ctx.drawImage(bgImg, (W - iw * sc) / 2, (BAND - ih * sc) * 0.42, iw * sc, ih * sc);
+      ctx.restore();
+    }
+    // the top band: darkened for the text, the art showing through
+    let sh = ctx.createLinearGradient(0, 0, W, 0);
+    sh.addColorStop(0, baseA(0.90));
+    sh.addColorStop(0.34, baseA(0.74));
+    sh.addColorStop(0.62, baseA(0.70));
+    sh.addColorStop(1, baseA(0.88));
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, 0, W, BAND);
+    sh = ctx.createLinearGradient(0, 0, 0, BAND);
+    sh.addColorStop(0, "rgba(0,0,0,0.30)");
+    sh.addColorStop(0.3, "rgba(0,0,0,0)");
+    sh.addColorStop(1, "rgba(0,0,0,0.25)");
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, 0, W, BAND);
+    // the bottom half: the stage for the density
+    sh = ctx.createLinearGradient(0, BAND, 0, H);
+    sh.addColorStop(0, baseA(0.82));
+    sh.addColorStop(1, baseA(0.94));
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, BAND, W, H - BAND);
+    const glowA = ctx.createRadialGradient(RX + 100, TOP + HERO_H / 2, 0, RX + 100, TOP + HERO_H / 2, 560);
+    glowA.addColorStop(0, rgba(look.a, 0.24));
+    glowA.addColorStop(1, rgba(look.a, 0));
+    ctx.fillStyle = glowA;
+    ctx.fillRect(0, 0, W, BAND);
+    const glowB = ctx.createRadialGradient(W / 2, H + 120, 0, W / 2, H + 120, 900);
+    glowB.addColorStop(0, rgba(look.a2, 0.16));
+    glowB.addColorStop(1, rgba(look.a2, 0));
+    ctx.fillStyle = glowB;
+    ctx.fillRect(0, BAND, W, H - BAND);
+    // the seam: the dan's gradient, edge to edge
+    ctx.fillStyle = gradAcross(0, 0, W, 0);
+    ctx.fillRect(0, BAND - 1, W, 3);
+
+    // ── 2. header: the logo (white, as on the website) and the mode ──────────
+    const LOGO = new Path2D("M54 88Q54 54 88 54H180L144 90H100Q90 90 90 100V144L54 180Z" +
+      "M202 168Q202 202 168 202H76L112 166H156Q166 166 166 156V112L202 76Z" +
+      "M123 105.8Q128 100.8 133 105.8L150.2 123Q155.2 128 150.2 133L133 150.2Q128 155.2 123 150.2L105.8 133Q100.8 128 105.8 123Z");
+    const HDR = 44;
+    ctx.save();
+    ctx.translate(M, HDR);
+    ctx.scale(34 / 156, 34 / 156);
+    ctx.translate(-50, -50);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill(LOGO);
+    ctx.restore();
+    font(800, 25, F_WIDE, true);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.5px";
+    ctx.fillText("DanOverlay", M + 48, HDR + 26);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    wide(false);
+
+    const rate = Number(payload.mod_speed || meta.mod_speed || 1);
+    const rateLbl = String(payload.rate_label || "").trim();
+    const chips = [{ t: isEtterna ? "ETTERNA · 4K" : "OSU!MANIA · 4K", stroke: "rgba(255,255,255,0.34)", fill: "rgba(0,0,0,0.28)" }];
+    const hot = { fill: rgba(look.a, 0.20), stroke: rgba(look.a, 0.85) };
+    if (isEtterna) {
+      if (Math.abs(rate - 1) > 0.004) chips.push({ t: `${rate.toFixed(2)}x`, ...hot });
+    } else {
+      if (rateLbl) chips.push({ t: rateLbl.toUpperCase(), ...hot });
+      for (const m of (payload.mods || [])) {
+        const u = String(m).toUpperCase();
+        if (u && u !== rateLbl.toUpperCase() && u !== "NM") chips.push({ t: u, ...hot });
+      }
+    }
+    if (family) chips.push({ t: family.toUpperCase(), fill: "grad", ink: "#0b0c12" });
+    let hx = CX1;
+    for (const c of chips.slice().reverse()) hx -= tag(hx, HDR, c.t, { ...c, right: true }) - 34 * SL + 8;
+
+    // ── 3. hero, left: the map ───────────────────────────────────────────────
+    // osu!: the background.  Etterna: the song's banner over the pack's banner
+    // (the background is the card itself).
+    const okImg = (im) => !!(im && im.naturalWidth);
+    const banners = isEtterna ? [bannerImg, packBannerImg].filter(okImg) : [];
+    let mediaW = Math.round(HERO_H * 16 / 9);
+    if (banners.length) {
+      const BG = 14;
+      const inv = banners.reduce((s, im) => s + im.naturalHeight / im.naturalWidth, 0);
+      mediaW = Math.round(Math.min(470, (HERO_H - BG * (banners.length - 1)) / inv));
+      const hs = banners.map((im) => Math.round(mediaW * im.naturalHeight / im.naturalWidth));
+      let y = TOP + (HERO_H - hs.reduce((a, b) => a + b, 0) - BG * (banners.length - 1)) / 2;
+      banners.forEach((im, i) => {
+        const h = hs[i];
+        framed(LX, y, mediaW, h, () => ctx.drawImage(im, LX, y, mediaW, h));
+        if (im === packBannerImg) {
+          const ph = 24;
+          slab(LX - 1, y + h - ph, 92, ph);
+          ctx.fillStyle = "rgba(6,7,12,0.88)";
+          ctx.fill();
+          label("PACK", LX + 14, y + h - 7, "left", look.a, 12);
+        }
+        y += h + BG;
+      });
+    } else if (hasBg) {
+      framed(LX, TOP, mediaW, HERO_H, () => cover(bgImg, LX, TOP, mediaW, HERO_H));
+    } else {
+      framed(LX, TOP, mediaW, HERO_H, () => {
+        ctx.fillStyle = gradAcross(LX, TOP, LX + mediaW, TOP + HERO_H, 0.30);
+        ctx.fillRect(LX, TOP, mediaW, HERO_H);
+        const ls = HERO_H * 0.42;
+        ctx.translate(LX + (mediaW - ls) / 2, TOP + (HERO_H - ls) / 2);
+        ctx.scale(ls / 156, ls / 156);
+        ctx.translate(-50, -50);
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fill(LOGO);
       });
     }
 
-    let drawn = false;
-    const drawOnce = (bgImg, bnImg) => {
-      if (drawn) return;
-      drawn = true;
-      runDraw(bgImg, bnImg);
-    };
+    const TX = LX + mediaW + 44, TW = LX + LW - TX;
+    let tSize = 58, tLines;
+    for (;;) {
+      font(900, tSize, F_WIDE);
+      tLines = wrap(title, TW, 2);
+      if (tSize <= 38) break;
+      if (tLines.length === 1) break;
+      if (tLines.every((l) => !l.endsWith("…")) && tSize <= 52) break;
+      tSize -= 2;
+    }
+    const lineH = Math.round(tSize * 1.06);
+    const blockH = 14 + 16 + lineH * tLines.length + 12 + 28 + 24 + 38;
+    let ty = TOP + (HERO_H - blockH) / 2 + 14;
+    label(isEtterna ? (realPack ? realPack.toUpperCase() : "SIMFILE") : "BEATMAP", TX, ty, "left", look.a);
+    ty += 16;
+    font(900, tSize, F_WIDE);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 3;
+    for (const l of tLines) { ty += lineH; ctx.fillText(l, TX - 2, ty - Math.round(tSize * 0.2)); }
+    ty += 12;
+    font(600, 26, F_TEXT);
+    ctx.fillStyle = "rgba(246,247,251,0.80)";
+    ctx.fillText(fit(artist, TW), TX, ty + 22);
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ty += 28 + 24;
+    // difficulty (a slanted chip in the dan's gradient) + mapper / charter
+    font(800, 20, F_TEXT);
+    const diffTxt = fit(version || "—", Math.min(TW * 0.6, 420));
+    const dH = 38, dW = Math.ceil(ctx.measureText(diffTxt).width + 34 + dH * SL);
+    slab(TX, ty, dW, dH);
+    ctx.fillStyle = "rgba(6,8,15,0.80)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = gradAcross(TX, 0, TX + dW, 0);
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.fillText(diffTxt, TX + dW / 2, ty + 26);
+    ctx.textAlign = "left";
+    if (creator) {
+      const lead = isEtterna ? "charted by " : "mapped by ";
+      font(500, 19, F_TEXT);
+      let x = TX + dW + 20;
+      ctx.fillStyle = "rgba(246,247,251,0.55)";
+      ctx.fillText(lead, x, ty + 26);
+      x += ctx.measureText(lead).width;
+      font(700, 19, F_TEXT);
+      ctx.fillStyle = "#f6f7fb";
+      ctx.fillText(fit(creator, LX + LW - x), x, ty + 26);
+    }
 
-    Promise.all([
-      loadImg(payload.bg_image),
-      loadImg(payload.banner_image)
-    ]).then(([bgImg, bnImg]) => {
-      drawOnce(bgImg, bnImg);
-    }).catch(() => {
-      drawOnce(null, null);
-    });
-  } catch (err) {
-    if (window.pywebview && window.pywebview.api && window.pywebview.api.log_js_error) {
-      window.pywebview.api.log_js_error(err.stack || err.toString());
+    // ── 4. hero, right: the dan (website hero) ───────────────────────────────
+    const EMB = 196;
+    const ex = RX, ey = TOP + (HERO_H - EMB) / 2;
+    const halo = ctx.createRadialGradient(ex + EMB / 2, ey + EMB / 2, 0, ex + EMB / 2, ey + EMB / 2, EMB * 0.8);
+    halo.addColorStop(0, rgba(look.a, 0.38));
+    halo.addColorStop(0.6, rgba(look.a2, 0.10));
+    halo.addColorStop(1, rgba(look.a2, 0));
+    ctx.fillStyle = halo;
+    ctx.fillRect(ex - EMB * 0.4, ey - EMB * 0.4, EMB * 1.8, EMB * 1.8);
+    if (emblemImg) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.55)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 8;
+      ctx.drawImage(emblemImg, ex, ey, EMB, EMB);
+      ctx.restore();
+    } else if (hasDan) {
+      const big = danSym.length <= 1 ? 160 : danSym.length === 2 ? 124 : 86;
+      font(900, big, /[\u0370-\u03ff]/.test(danSym) ? F_GREEK : F_WIDE);
+      ctx.textAlign = "center";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = big * 0.16;
+      ctx.strokeStyle = "#000";
+      ctx.strokeText(danSym, ex + EMB / 2, ey + EMB / 2 + big * 0.36);
+      ctx.fillStyle = gradAcross(ex, ey, ex + EMB, ey + EMB);
+      ctx.fillText(danSym, ex + EMB / 2, ey + EMB / 2 + big * 0.36);
+      ctx.textAlign = "left";
     } else {
-      console.error("[CHART ERROR]", err);
+      ctx.save();
+      ctx.translate(ex + 38, ey + 38);
+      ctx.scale((EMB - 76) / 156, (EMB - 76) / 156);
+      ctx.translate(-50, -50);
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fill(LOGO);
+      ctx.restore();
+    }
+
+    const dx = ex + EMB + 34, dW2 = CX1 - dx;
+    if (hasDan && dp > 0) {
+      label("ESTIMATED DAN", dx, TOP + 30);
+      const [ip, dec] = dp.toFixed(2).split(".");
+      font(900, 100, F_WIDE, true);
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowOffsetY = 5;
+      const ipW = ctx.measureText(ip).width;
+      ctx.fillText(ip, dx - 5, TOP + 124);
+      font(900, 52, F_WIDE, true);
+      ctx.fillStyle = look.a;
+      ctx.fillText("." + dec, dx - 5 + ipW + 2, TOP + 124);
+      ctx.shadowOffsetY = 0;
+      let nSize = 44;
+      font(900, nSize, F_WIDE, true);
+      while (nSize > 26 && ctx.measureText(danName).width > dW2) { nSize -= 2; font(900, nSize, F_WIDE, true); }
+      ctx.fillStyle = gradAcross(dx, 0, dx + Math.min(dW2, ctx.measureText(danName).width), 0);
+      ctx.fillText(danName, dx - 2, TOP + 176);
+      wide(false);
+      const subIdx = ["low", "mid-low", "mid", "mid-high", "high"].indexOf(danSub.toLowerCase());
+      ticks(dx + 5, TOP + 198, 5, subIdx >= 0 ? subIdx + 1 : 0, 28, 13, 7);
+      label(danSub.toUpperCase(), dx + 5 + 5 * 35 + 12, TOP + 210, "left", "rgba(246,247,251,0.78)", 13);
+    } else {
+      label(isEtterna ? "OVERALL MSD" : "MSD · MINACALC", dx, TOP + 60);
+      font(900, 96, F_WIDE, true);
+      ctx.fillStyle = look.a;
+      ctx.fillText(overall > 0 ? overall.toFixed(2) : "--", dx - 5, TOP + 158);
+      wide(false);
+    }
+
+    // ── 5. rules: under the hero row, between the columns ────────────────────
+    hair(LX, RULE, CX1, RULE, 0.16);
+    hair(COL, TOP, COL, STAT_Y + STAT_H, 0.12);
+
+    // ── 6. stats row, left: six equal cells ──────────────────────────────────
+    const lnPct = notes > 0 ? (lns / notes) * 100 : 0;
+    const hp = Number(meta.hp || 0);
+    const cells = isEtterna ? [
+      { l: "RATE", v: `${rate.toFixed(2)}x` },
+      { l: "BPM", v: bpm > 0 ? String(bpm) : "--" },
+      { l: "KEYS", v: "4K" },
+      { l: "LENGTH", v: fmtT(lenS) },
+      { l: "NOTES", v: fmtInt(notes) },
+      { l: "LONG NOTES", v: fmtInt(lns), s: lns ? `${lnPct.toFixed(1)}%` : "" },
+    ] : [
+      { l: "STAR RATING", v: sr > 0 ? sr.toFixed(2) : "--", star: sr > 0 },
+      { l: "OD", v: od ? od.toFixed(1) : "--", s: hp ? `HP ${hp.toFixed(1)}` : "" },
+      { l: "BPM", v: bpm > 0 ? String(bpm) : "--" },
+      { l: "LENGTH", v: fmtT(lenS) },
+      { l: "NOTES", v: fmtInt(notes) },
+      { l: "LONG NOTES", v: fmtInt(lns), s: lns ? `${lnPct.toFixed(1)}%` : "" },
+    ];
+    const cw = LW / cells.length;
+    cells.forEach((c, i) => {
+      const x0 = LX + i * cw, x = x0 + (i ? 26 : 0);
+      if (i) hair(x0, STAT_Y + 8, x0, STAT_Y + STAT_H - 8, 0.12);
+      label(c.l, x, STAT_Y + 24);
+      const room = x0 + cw - 14 - x;
+      let vs = 40;
+      font(900, vs, F_WIDE, true);
+      while (vs > 26 && ctx.measureText(c.v).width + (c.star ? 30 : 0) > room) { vs -= 2; font(900, vs, F_WIDE, true); }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(c.v, x - 2, STAT_Y + 84);
+      const vW = ctx.measureText(c.v).width;
+      wide(false);
+      if (c.star) {
+        font(900, Math.round(vs * 0.75), F_TEXT);
+        ctx.fillStyle = look.a;
+        ctx.fillText("★", x + vW + 4, STAT_Y + 82);
+      }
+      if (c.s) {
+        font(600, 15, F_MONO);
+        if (vW + 12 + ctx.measureText(c.s).width <= room) {
+          ctx.fillStyle = "rgba(246,247,251,0.46)";
+          ctx.fillText(c.s, x + vW + 12, STAT_Y + 83);
+        }
+      }
+    });
+
+    // ── 7. MSD row, right: the overall, then the seven skillsets as bars ─────
+    const SK = [["stream", "STREAM"], ["jumpstream", "JS"], ["handstream", "HS"], ["stamina", "STAMINA"],
+      ["jackspeed", "JACK"], ["chordjack", "CJ"], ["technical", "TECH"]];
+    let topK = "", topV = 0, maxV = overall > 0 ? overall : 10;
+    for (const [k2] of SK) { const v = Number(ss[k2] || 0); if (v > topV) { topV = v; topK = k2; } if (v > maxV) maxV = v; }
+    const scaleMax = Math.max(10, Math.ceil(maxV / 5) * 5);
+    label(isEtterna ? "OVERALL MSD" : "MSD", RX, STAT_Y + 24);
+    font(900, 40, F_WIDE, true);
+    ctx.fillStyle = look.a;
+    ctx.fillText(overall > 0 ? overall.toFixed(2) : "--", RX - 2, STAT_Y + 84);
+    wide(false);
+    const EQX = RX + 196, EQW = CX1 - EQX, colW = EQW / SK.length;
+    hair(EQX - 22, STAT_Y + 8, EQX - 22, STAT_Y + STAT_H - 8, 0.12);
+    const eqTop = STAT_Y + 26, eqBot = STAT_Y + 78, eqH = eqBot - eqTop;
+    hair(EQX - 4, eqBot, CX1, eqBot, 0.18);
+    SK.forEach(([k2, name], i) => {
+      const v = Number(ss[k2] || 0);
+      const cx = EQX + colW * i + colW / 2;
+      const isTop = k2 === topK && v > 0;
+      font(isTop ? 800 : 700, 14, F_MONO);
+      ctx.textAlign = "center";
+      ctx.fillStyle = isTop ? look.a : "rgba(246,247,251,0.86)";
+      ctx.fillText(v > 0 ? v.toFixed(2) : "--", cx, STAT_Y + 14);
+      const bw = Math.round(Math.min(22, colW * 0.36));
+      const bh = Math.round(clamp(v / scaleMax, 0, 1) * eqH);
+      if (bh > 0) {
+        if (isTop) {
+          const gr = ctx.createLinearGradient(0, eqBot, 0, eqBot - bh);
+          gr.addColorStop(0, look.a2);
+          gr.addColorStop(1, look.a);
+          ctx.fillStyle = gr;
+        } else {
+          ctx.fillStyle = "rgba(246,247,251,0.30)";
+        }
+        ctx.fillRect(Math.round(cx - bw / 2), eqBot - bh, bw, bh);
+      }
+      label(name, cx, STAT_Y + 98, "center", isTop ? look.a : "rgba(246,247,251,0.46)", 11);
+    });
+
+    // ── 8. note density: the bottom half, full width ─────────────────────────
+    font(800, 24, F_WIDE, true);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("NOTE DENSITY", LX, G_Y + 26);
+    const ndW = ctx.measureText("NOTE DENSITY").width;
+    wide(false);
+    font(500, 18, F_TEXT);
+    ctx.fillStyle = "rgba(246,247,251,0.48)";
+    ctx.fillText("notes per second", LX + ndW + 16, G_Y + 25);
+
+    // profile (per-pixel maxima, light smoothing)
+    const cX = LX + 46, cW = Math.round(CX1 - 82 - cX);
+    const cY = G_Y + 74, bot = H - 92, cH = bot - cY;
+    const tS = nps[0][0], tE = nps[nps.length - 1][0], span = Math.max(1, tE - tS), spanS = span / 1000;
+    const prof = new Float64Array(cW), seen = new Uint8Array(cW);
+    let pk = 0, sum = 0, sum2 = 0;
+    for (const [t, v] of nps) {
+      const x = clamp(Math.round(((t - tS) / span) * (cW - 1)), 0, cW - 1);
+      if (!seen[x] || v > prof[x]) { prof[x] = v; seen[x] = 1; }
+      if (v > pk) pk = v;
+      sum += v; sum2 += v * v;
+    }
+    let last = 0;
+    for (let i = 0; i < cW; i++) { if (seen[i]) last = prof[i]; else prof[i] = last; }
+    const rad = Math.max(3, Math.floor(cW / 260));
+    const pre = new Float64Array(cW + 1);
+    for (let i = 0; i < cW; i++) pre[i + 1] = pre[i] + prof[i];
+    const sp = new Float64Array(cW);
+    let spMax = 0, spMaxI = 0;
+    for (let i = 0; i < cW; i++) {
+      const lo = Math.max(0, i - rad), hi = Math.min(cW, i + rad + 1);
+      sp[i] = (pre[hi] - pre[lo]) / (hi - lo);
+      if (sp[i] > spMax) { spMax = sp[i]; spMaxI = i; }
+    }
+    const k = spMax > 0 ? pk / spMax : 1;
+    for (let i = 0; i < cW; i++) sp[i] *= k;
+    const avg = nps.length ? sum / nps.length : 0;
+    let dom = Number(payload.dominant_nps || 0);
+    if (!(dom > 0)) dom = sum > 0 ? sum2 / sum : 0;
+    let hard = 0;
+    for (let i = 0; i < cW; i++) if (sp[i] >= dom && sp[i] >= 5) hard++;
+    const hardS = (hard / cW) * spanS, hardPct = Math.round((hard / cW) * 100);
+    const yStep = pk * 1.1 > 30 ? 10 : 5;
+    const maxY = Math.max(10, Math.ceil((pk * 1.1) / yStep) * yStep);
+    const yOf = (v) => bot - (v / maxY) * cH;
+
+    // KPIs on the title line, right-aligned: label, value, detail
+    function kpi(rightX, lbl, val, extra, col) {
+      font(600, 15, F_MONO);
+      const xw = extra ? ctx.measureText(extra).width : 0;
+      font(900, 26, F_WIDE, true);
+      const vw = ctx.measureText(val).width;
+      wide(false);
+      font(700, 14, F_MONO);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
+      const lw = ctx.measureText(lbl).width;
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+      const x = rightX - (lw + 12 + vw + (extra ? 12 + xw : 0));
+      label(lbl, x, G_Y + 24);
+      font(900, 26, F_WIDE, true);
+      ctx.fillStyle = col;
+      ctx.fillText(val, x + lw + 12, G_Y + 27);
+      wide(false);
+      if (extra) {
+        font(600, 15, F_MONO);
+        ctx.fillStyle = "rgba(246,247,251,0.50)";
+        ctx.fillText(extra, x + lw + 12 + vw + 12, G_Y + 25);
+      }
+      return x - 26;
+    }
+    let kx = CX1;
+    const pkAtS = (spMaxI / Math.max(1, cW - 1)) * spanS;
+    kx = kpi(kx, "PEAK", pk.toFixed(1), `@ ${fmtTT(pkAtS)}`, "#ff5a6e");
+    hair(kx + 12, G_Y + 4, kx + 12, G_Y + 32, 0.16);
+    kx = kpi(kx - 12, "SUSTAINED", dom.toFixed(1), hardS > 0 ? `${fmtTT(hardS)} · ${hardPct}%` : "", look.a);
+    hair(kx + 12, G_Y + 4, kx + 12, G_Y + 32, 0.16);
+    kpi(kx - 12, "AVG", avg.toFixed(1), "", "#ffffff");
+
+    // grid + axes
+    for (let v = 0; v <= maxY; v += yStep) {
+      const y = Math.round(yOf(v));
+      hair(cX, y, cX + cW, y, v === 0 ? 0.24 : 0.06);
+      font(600, 14, F_MONO);
+      ctx.textAlign = "right";
+      ctx.fillStyle = "rgba(246,247,251,0.42)";
+      ctx.fillText(String(v), cX - 14, y + 5);
+    }
+    const tStep = spanS > 600 ? 120 : spanS > 300 ? 60 : spanS > 120 ? 30 : spanS > 60 ? 15 : 10;
+    for (let s = 0; s <= spanS; s += tStep) {
+      const x = cX + (s / spanS) * cW;
+      if (s && cX + cW - x < 70) continue;
+      if (s) hair(x, cY, x, bot, 0.04);
+      font(600, 14, F_MONO);
+      ctx.textAlign = s ? "center" : "left";
+      ctx.fillStyle = "rgba(246,247,251,0.45)";
+      ctx.fillText(fmtTT(s), x, bot + 30);
+    }
+    font(700, 14, F_MONO);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(fmtTT(spanS), cX + cW, bot + 30);
+    ctx.textAlign = "left";
+
+    // the curve, coloured by density along the time axis (heat scale) on an
+    // offscreen layer, faded towards the base
+    const HEAT = [[0, [24, 92, 122]], [4, [16, 152, 173]], [8, [0, 210, 190]], [12, [64, 212, 110]], [16, [168, 224, 48]],
+      [20, [245, 196, 28]], [24, [250, 140, 22]], [30, [245, 78, 32]], [38, [235, 28, 62]], [48, [255, 85, 115]], [60, [255, 230, 215]]];
+    const heat = (v) => {
+      v = Math.max(0, v);
+      for (let i = 0; i < HEAT.length - 1; i++) {
+        if (v <= HEAT[i + 1][0]) {
+          const t = (v - HEAT[i][0]) / (HEAT[i + 1][0] - HEAT[i][0]);
+          return HEAT[i][1].map((c, j) => Math.round(c + (HEAT[i + 1][1][j] - c) * t));
+        }
+      }
+      return HEAT[HEAT.length - 1][1];
+    };
+    const along = (c, alpha) => {
+      const gr = c.createLinearGradient(cX, 0, cX + cW, 0);
+      const n = Math.min(200, cW);
+      for (let j = 0; j <= n; j++) {
+        const i = Math.min(cW - 1, Math.round((j / n) * (cW - 1)));
+        const [r, g, b] = heat(sp[i]);
+        gr.addColorStop(j / n, `rgba(${r},${g},${b},${alpha})`);
+      }
+      return gr;
+    };
+    const layer = document.createElement("canvas");
+    layer.width = W; layer.height = H;
+    const lc = layer.getContext("2d");
+    lc.beginPath();
+    lc.moveTo(cX, bot);
+    for (let i = 0; i < cW; i++) lc.lineTo(cX + i, yOf(sp[i]));
+    lc.lineTo(cX + cW - 1, bot);
+    lc.closePath();
+    lc.fillStyle = along(lc, 0.66);
+    lc.fill();
+    lc.globalCompositeOperation = "destination-in";
+    const fade = lc.createLinearGradient(0, cY, 0, bot);
+    fade.addColorStop(0, "rgba(0,0,0,1)");
+    fade.addColorStop(0.7, "rgba(0,0,0,0.36)");
+    fade.addColorStop(1, "rgba(0,0,0,0.06)");
+    lc.fillStyle = fade;
+    lc.fillRect(cX, cY - 10, cW, cH + 12);
+    ctx.drawImage(layer, 0, 0);
+    layer.width = 0; layer.height = 0;
+
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < cW; i++) { const y = yOf(sp[i]); if (i) ctx.lineTo(cX + i, y); else ctx.moveTo(cX, y); }
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = along(ctx, 1);
+    ctx.shadowColor = rgba(look.a, 0.5);
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+    ctx.restore();
+
+    // sustained level
+    if (dom > 0.1) {
+      const y = Math.round(yOf(dom)) + 0.5;
+      ctx.save();
+      ctx.setLineDash([8, 7]);
+      ctx.strokeStyle = rgba(look.a, 0.85);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(cX, y); ctx.lineTo(cX + cW, y); ctx.stroke();
+      ctx.restore();
+      font(800, 15, F_MONO);
+      const tx = dom.toFixed(1), th = 28, tw = ctx.measureText(tx).width + 22 + th * SL;
+      slab(cX + cW + 12, y - th / 2, tw, th);
+      ctx.fillStyle = look.a;
+      ctx.fill();
+      ctx.fillStyle = "#0a0b10";
+      ctx.textAlign = "center";
+      ctx.fillText(tx, cX + cW + 12 + tw / 2, y + 5);
+      ctx.textAlign = "left";
+    }
+    // peak
+    if (pk > 0) {
+      const px = cX + spMaxI, py = yOf(sp[spMaxI]);
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = "rgba(255,90,110,0.45)";
+      ctx.beginPath(); ctx.moveTo(px + 0.5, py + 8); ctx.lineTo(px + 0.5, bot); ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = "#ff5a6e";
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-6, -6, 12, 12);
+      ctx.restore();
+      font(800, 16, F_MONO);
+      const pt = pk.toFixed(1), th = 28, ptw = ctx.measureText(pt).width + 22 + th * SL;
+      const tx = clamp(px - ptw / 2, cX, cX + cW - ptw), ty2 = Math.max(cY - 8, py - 44);
+      slab(tx, ty2, ptw, th);
+      ctx.fillStyle = "rgba(6,8,15,0.92)";
+      ctx.fill();
+      ctx.strokeStyle = "#ff5a6e";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.fillText(pt, tx + ptw / 2, ty2 + 19);
+      ctx.textAlign = "left";
+    }
+
+    // ── 9. footer ────────────────────────────────────────────────────────────
+    label("DAN-OVERLAY.PAGES.DEV", LX, H - 26, "left", "rgba(246,247,251,0.34)", 12);
+    label(isEtterna ? "ETTERNA · ISOR · MINACALC MSD" : "OSU!MANIA 4K · ISOR · MINACALC MSD", CX1, H - 26, "right", "rgba(246,247,251,0.34)", 12);
+
+    capture(canvas);
+  }
+
+  // ── export (unchanged behaviour) ───────────────────────────────────────────
+  function capture(canvas) {
+    try {
+      const meta = payload.parsed_meta || {};
+      const fn = `${meta.artist || ""} - ${meta.title || ""} [${meta.version || ""}]`;
+      const b64 = canvas.toDataURL("image/png");
+      canvas.width = 0;
+      canvas.height = 0;
+      if (typeof setChartGenerating === "function") setChartGenerating(false);
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.save_chart) {
+        window.pywebview.api.save_chart(b64, fn).then((res) => {
+          if (typeof showToast === "function") {
+            if (res && res.status === "ok") showToast(res.message || "Chart saved", 2000);
+            else showToast((res && res.message) || "Could not save the chart", 3000);
+          }
+        }).catch(() => { if (typeof showToast === "function") showToast("Could not save the chart", 3000); });
+      } else if (typeof showToast === "function") {
+        showToast("save_chart not available", 3000);
+      }
+    } catch (err) {
+      fail(err);
     }
   }
 }

@@ -341,6 +341,58 @@
           }
         }
       }
+    },
+    "13": {
+      "name": "Pulse",
+      "zoom": 1.0,
+      "layouts": {
+        "collapsed": {
+          "viewport": {
+            "w": 540,
+            "h": 176
+          },
+          "window_outer": {
+            "w": 556,
+            "h": 215
+          }
+        },
+        "expanded": {
+          "viewport": {
+            "w": 540,
+            "h": 340
+          },
+          "window_outer": {
+            "w": 556,
+            "h": 379
+          }
+        }
+      }
+    },
+    "14": {
+      "name": "Course",
+      "zoom": 1.0,
+      "layouts": {
+        "collapsed": {
+          "viewport": {
+            "w": 572,
+            "h": 188
+          },
+          "window_outer": {
+            "w": 588,
+            "h": 227
+          }
+        },
+        "expanded": {
+          "viewport": {
+            "w": 572,
+            "h": 320
+          },
+          "window_outer": {
+            "w": 588,
+            "h": 359
+          }
+        }
+      }
     }
   },
   "comment": "DanOverlay skin dimensions reference. For every skin and layout: viewport is the inner size the UI is laid out at, window_outer is view size including the OS frame (16 px width, 39 px height). zoom is the CSS zoom the skin runs at."

@@ -9,12 +9,26 @@ every few seconds, optionally cycling HT / NM / DT.  Standard library only.
 
 It is a test tool: it never talks to osu! or to the real tosu, and it binds to
 127.0.0.1 only.
+
+With --play it also plays each selected map (state 2, then the results screen,
+state 7, then the menu again), reporting the song time and judgement counts
+drawn for a target accuracy per stage (Dan ~ REFORM ~ marathons: one value per
+stage, found as the overlay does: a break followed by a new timing point):
+
+    python tools/compat/mock_tosu.py --songs DIR --play --acc 97.4,97.3,98.6,96.2
+    python tools/compat/mock_tosu.py --songs DIR --play --speedup 8 --start-at 110000
+    python tools/compat/mock_tosu.py --songs DIR --match EXTRA-ALPHA --play --client lazer
+
+It serves /files/beatmap/file, /files/beatmap/audio and /files/beatmap/background
+of the selected map, as tosu does.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import bisect
+import random
 import hashlib
 import json
 import os
@@ -61,6 +75,120 @@ def _osu_meta(path: str) -> dict:
     return meta
 
 
+def _osu_chart(path: str) -> dict:
+    """Notes, breaks, uninherited timing points and audio file of a .osu."""
+    section, notes, breaks, reds, audio = "", [], [], [], ""
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("//"):
+                continue
+            if line[0] == "[" and line[-1] == "]":
+                section = line
+                continue
+            if section == "[General]" and line.startswith("AudioFilename:"):
+                audio = line.split(":", 1)[1].strip()
+            elif section == "[Events]":
+                p = line.split(",")
+                if p[0] in ("2", "Break") and len(p) >= 3:
+                    breaks.append((int(float(p[1])), int(float(p[2]))))
+            elif section == "[TimingPoints]":
+                p = line.split(",")
+                if len(p) >= 2 and (len(p) < 7 or p[6].strip() == "1") and float(p[1]) > 0:
+                    reds.append(float(p[0]))
+            elif section == "[HitObjects]":
+                p = line.split(",")
+                if len(p) >= 4:
+                    t, kind = int(float(p[2])), int(p[3])
+                    end = int(float(p[5].split(":")[0])) if kind & 128 and len(p) > 5 else t
+                    notes.append((t, max(t, end)))
+    notes.sort()
+    # stage starts: a break followed by a new uninherited timing point
+    starts = [n[0] for n in notes]
+    cuts = []
+    for bs, be in breaks:
+        nxt = next((t for t in starts if t >= be), None)
+        if nxt is not None and any(bs <= r <= nxt + 5 for r in reds):
+            cuts.append(bs)
+    return {"notes": notes, "cuts": cuts, "audio": audio}
+
+
+_WEIGHT = {"geki": 300, "300": 300, "katu": 200, "100": 100, "50": 50, "0": 0}
+
+
+class Play:
+    """One simulated play: judgement times and drawn results, cumulative."""
+
+    def __init__(self, path: str, md5: str, targets: list[float], client: str,
+                 start_ms: int | None, speedup: float, hold: float,
+                 pauses: list[int] | None = None, pause_len: float = 2.0):
+        chart = _osu_chart(path)
+        notes, cuts = chart["notes"], chart["cuts"]
+        judged = []   # (time, stage)
+        for s, e in notes:
+            stage = sum(1 for c in cuts if s >= c)
+            if client == "lazer" and e > s:
+                judged.append((s, stage))     # lazer judges a long note's head and tail
+            judged.append((e, stage))          # stable judges it once, on release
+        judged.sort()
+        rnd = random.Random(md5)
+        keys = ("geki", "300", "katu", "100", "50", "0")
+        cum = {k: [0] for k in keys}
+        for _t, stage in judged:
+            target = targets[min(stage, len(targets) - 1)] / 100.0
+            p_perfect = min(1.0, max(0.0, (target - 0.475) / 0.525))
+            r = rnd.random()
+            if r < p_perfect:
+                hit = "geki" if rnd.random() < 0.7 else "300"
+            else:
+                r2 = rnd.random()
+                hit = "katu" if r2 < 0.55 else "100" if r2 < 0.85 else "50" if r2 < 0.9 else "0"
+            for k in keys:
+                cum[k].append(cum[k][-1] + (1 if k == hit else 0))
+        self.times = [t for t, _s in judged]
+        self.cum = cum
+        self.end_ms = max(e for _s, e in notes)
+        self.start_ms = start_ms if start_ms is not None else notes[0][0] - 2500
+        self.t0 = time.time()
+        self.speedup = speedup
+        self.hold = hold
+        self.finished_at = None
+        # pauses: the song stops at these song times for pause_len real seconds
+        self.pauses = sorted(p for p in (pauses or []) if p > self.start_ms)
+        self.pause_len = pause_len
+
+    def song_ms(self) -> int:
+        left = time.time() - self.t0          # real seconds since the play started
+        song = float(self.start_ms)
+        for p in self.pauses:
+            need = (p - song) / (1000 * self.speedup)
+            if left <= need:
+                break
+            left -= need
+            song = p
+            if left <= self.pause_len:
+                return int(song)              # paused: the song time stands still
+            left -= self.pause_len
+        return int(song + left * 1000 * self.speedup)
+
+    def hits_at(self, ms: int) -> dict:
+        n = bisect.bisect_right(self.times, ms)
+        return {k: v[n] for k, v in self.cum.items()}
+
+    @staticmethod
+    def accuracy(h: dict) -> float:
+        total = sum(h.values())
+        return 100.0 * sum(_WEIGHT[k] * v for k, v in h.items()) / (300 * total) if total else 100.0
+
+    def phase(self) -> str:
+        ms = self.song_ms()
+        if ms < self.end_ms + 1500:
+            return "play"
+        if self.finished_at is None:
+            self.finished_at = time.time()
+        return "results" if time.time() - self.finished_at < self.hold else "done"
+
+
 class State:
     def __init__(self, songs: str, files: list[str], mods: list[str], interval: float):
         self.songs = songs
@@ -77,6 +205,22 @@ class State:
         # Songs folder reported to clients; set to an unreadable path to test
         # the fallback that fetches the .osu from /files/beatmap/file.
         self.reported_songs: str = ""
+        self.client = "stable"
+        self.play: Play | None = None
+
+    def start_play(self, targets: list[float], start_ms: int | None, speedup: float, hold: float,
+                   pauses: list[int] | None = None, pause_len: float = 2.0):
+        with self.lock:
+            path = self.files[self.index]
+        with open(path, "rb") as fh:
+            md5 = hashlib.md5(fh.read()).hexdigest()
+        play = Play(path, md5, targets, self.client, start_ms, speedup, hold, pauses, pause_len)
+        with self.lock:
+            self.play = play
+
+    def current_file(self) -> str:
+        with self.lock:
+            return self.files[self.index]
 
     def advance(self):
         with self.lock:
@@ -97,11 +241,30 @@ class State:
         with open(path, "rb") as fh:
             md5 = hashlib.md5(fh.read()).hexdigest()
         elapsed = int((time.time() - selected_at) * 1000)
+        game_state, current, mp3 = 5, elapsed, 180000
+        gameplay, results = {}, {}
+        play = self.play
+        if play is not None:
+            phase = play.phase()
+            ms = min(play.song_ms(), play.end_ms + 1500)
+            hits = play.hits_at(ms)
+            mp3 = play.end_ms + 3000
+            if phase == "play":
+                game_state, current = 2, ms
+                gameplay = {"accuracy": round(Play.accuracy(hits), 2), "hits": dict(hits)}
+            elif phase == "results":
+                game_state, current = 7, play.end_ms + 1500
+                results = dict(hits)
+                results["accuracy"] = round(Play.accuracy(hits), 2)
+            else:
+                with self.lock:
+                    if self.play is play:
+                        self.play = None
         return {
-            "client": "stable",
+            "client": self.client,
             "settings": {"folders": {"songs": self.reported_songs or self.songs}},
             "menu": {
-                "state": 5,
+                "state": game_state,
                 "mods": {"num": _MOD_BITS.get(mod, 0), "str": mod},
                 "bm": {
                     "md5": md5,
@@ -110,11 +273,11 @@ class State:
                                  "version": meta["version"], "difficulty": meta["version"],
                                  "mapper": meta["mapper"]},
                     "stats": {"fullSR": 0.0, "CS": meta["cs"]},
-                    "time": {"current": elapsed, "mp3": 180000},
+                    "time": {"current": current, "mp3": mp3},
                 },
             },
-            "gameplay": {},
-            "resultsScreen": {},
+            "gameplay": gameplay,
+            "resultsScreen": results,
         }
 
 
@@ -178,13 +341,25 @@ def _make_handler(state: State, static_dir: str | None = None):
                 return self._websocket(path)
             if path not in ("/json", "/json/v2") and self._static(path):
                 return
-            if path == "/files/beatmap/file":
-                with state.lock:
-                    current = state.files[state.index]
-                with open(current, "rb") as fh:
+            if path in ("/files/beatmap/file", "/files/beatmap/audio", "/files/beatmap/background"):
+                current = state.current_file()
+                target, ctype = current, "text/plain; charset=utf-8"
+                if path != "/files/beatmap/file":
+                    name = _osu_chart(current)["audio"] if path.endswith("audio") else _osu_meta(current)["bg"]
+                    target = os.path.join(os.path.dirname(current), name) if name else ""
+                    ext = os.path.splitext(target)[1].lower()
+                    ctype = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".jpg": "image/jpeg",
+                             ".jpeg": "image/jpeg", ".png": "image/png"}.get(ext, "application/octet-stream")
+                if not target or not os.path.isfile(target):
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                with open(target, "rb") as fh:
                     body = fh.read()
                 self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Type", ctype)
+                self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -249,7 +424,7 @@ def _make_handler(state: State, static_dir: str | None = None):
                         msg = json.dumps(state.payload())
                     with lock:
                         sock.sendall(_ws_frame(msg))
-                    time.sleep(0.25)
+                    time.sleep(0.1 if state.play is not None else 0.25)
             except OSError:
                 pass
             alive.clear()
@@ -331,11 +506,26 @@ def main() -> int:
                          "Wine path), to test the /files/beatmap/file fallback")
     ap.add_argument("--setting", action="append", default=[],
                     help="override an overlay setting: key=value (repeatable)")
+    ap.add_argument("--match", default="", help="only .osu files whose name contains this text")
+    ap.add_argument("--play", action="store_true",
+                    help="play every selected map: state 2 with time and judgement counts, then results")
+    ap.add_argument("--play-delay", type=float, default=4.0, help="seconds in the menu before a play starts")
+    ap.add_argument("--acc", default="97.4,97.3,98.6,96.2",
+                    help="target accuracy per stage (the last one repeats)")
+    ap.add_argument("--speedup", type=float, default=1.0, help="song time runs this many times faster")
+    ap.add_argument("--start-at", type=int, default=None, help="song ms the play starts at (default: 2.5 s before the first note)")
+    ap.add_argument("--results-hold", type=float, default=10.0, help="seconds on the results screen")
+    ap.add_argument("--client", choices=("stable", "lazer"), default="stable",
+                    help="lazer judges a long note's head and tail")
+    ap.add_argument("--pause-at", default="", help="song ms where the player pauses (comma list)")
+    ap.add_argument("--pause-len", type=float, default=2.0, help="real seconds each pause lasts")
     args = ap.parse_args()
 
     songs = os.path.abspath(args.songs)
     files = sorted(os.path.join(r, f) for r, _d, fs in os.walk(songs)
                    for f in fs if f.lower().endswith(".osu"))
+    if args.match:
+        files = [f for f in files if args.match.lower() in os.path.basename(f).lower()]
     if args.limit:
         files = files[: args.limit]
     if not files:
@@ -344,6 +534,8 @@ def main() -> int:
     mods = [m.strip().upper() for m in args.mods.split(",") if m.strip()] or ["NM"]
     state = State(songs, files, mods, args.interval)
     state.reported_songs = args.report_songs
+    state.client = args.client
+    targets = [float(x) for x in args.acc.split(",") if x.strip()] or [97.0]
     for item in args.setting:
         k, _, v = item.partition("=")
         state.setting_overrides[k.strip()] = (v.lower() == "true") if v.lower() in ("true", "false") else v
@@ -358,6 +550,15 @@ def main() -> int:
         while True:
             p = state.payload()["menu"]
             print("  selected: %s  [%s]" % (p["bm"]["path"]["file"], p["mods"]["str"]), flush=True)
+            if args.play:
+                time.sleep(args.play_delay)
+                pauses = [int(x) for x in args.pause_at.split(",") if x.strip()]
+                state.start_play(targets, args.start_at, args.speedup, args.results_hold, pauses, args.pause_len)
+                print("  playing (accuracy per stage %s, x%g)" % (",".join(map(str, targets)), args.speedup), flush=True)
+                while state.play is not None:
+                    state.payload()          # advances play -> results -> menu
+                    time.sleep(0.2)
+                print("  back in the menu", flush=True)
             time.sleep(args.interval)
             state.advance()
     except KeyboardInterrupt:

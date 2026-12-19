@@ -17,7 +17,9 @@
       "9 - Josh type shit",
       "10 - Dynamic Orbital Island",
       "11 - Chrono-Tachometer Blade",
-      "12 - Swiss Brutalist Ticker"
+      "12 - Swiss Brutalist Ticker",
+      "13 - Pulse",
+      "14 - Course"
     ],
     "value": "Same as DanOverlay"
   },
@@ -25,7 +27,7 @@
     "uniqueID": "layout",
     "type": "options",
     "title": "Layout",
-    "description": "Collapsed or Expanded for drawer skins (4-6, 8, 10-12), or Full / Simplified / Compact for skins 1, 3 and 9 (without needing to press L).",
+    "description": "Collapsed or Expanded for drawer skins (4-6, 8, 10-12; 13: Desk or Stage; 14: Compact or Wide), or Full / Simplified / Compact for skins 1, 3 and 9 (without needing to press L).",
     "options": [
       "Default (Collapsed / Full)",
       "Expanded",

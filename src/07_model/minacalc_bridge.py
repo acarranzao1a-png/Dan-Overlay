@@ -273,8 +273,14 @@ def _calc_native(osu_path: str, rate: float) -> dict | None:
     if result.returncode != 0 or not result.stdout.strip():
         return None
 
+    # msd.exe evaluates MinaCalc at its 14 internal rates (0.7x-2.0x) and keeps the 1.0x one.
+    # When one of the OTHER rates is too dense, MinaCalc prints "skipping junk file" to stdout
+    # before the JSON.  Parsing the whole stdout then failed and the MSD of a perfectly valid
+    # chart was dropped (38 of the 1,382 benchmark charts at DT), so ISOR silently fell back to
+    # SR + choke only.  The result is always the last line.
+    lines = [ln for ln in result.stdout.splitlines() if ln.strip()]
     try:
-        data = json.loads(result.stdout)
+        data = json.loads(lines[-1]) if lines else None
     except json.JSONDecodeError:
         return None
 

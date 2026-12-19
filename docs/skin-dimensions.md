@@ -48,6 +48,10 @@ The machine-readable version of this table lives in
 | **11** | Chrono-Tachometer Blade | expanded | 784 × 213 | 800 × 252 | 100% |
 | **12** | Swiss Brutalist Ticker | collapsed | 630 × 132 | 646 × 171 | 77% |
 | **12** | Swiss Brutalist Ticker | expanded | 630 × 163 | 646 × 202 | 77% |
+| **13** | Pulse | collapsed (Desk) | 540 × 176 | 556 × 215 | 100% |
+| **13** | Pulse | expanded (Stage) | 540 × 340 | 556 × 379 | 100% |
+| **14** | Course | compact (normal and marathon) | 572 × 188 | 588 × 227 | 100% |
+| **14** | Course | wide (L, normal and marathon) | 572 × 320 | 588 × 359 | 100% |
 
 ---
 

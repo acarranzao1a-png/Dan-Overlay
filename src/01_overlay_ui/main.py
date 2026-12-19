@@ -51,12 +51,39 @@ def _write_crash_log(exc_type=None, exc_value=None, exc_tb=None, extra_msg=""):
         pass  # Prevent blocking if writing fails
 
 
+def _report(exc_type, exc, tb, where=""):
+    """The same error as a report on the desktop.  Returns its path, or None."""
+    try:
+        sys.path.insert(0, os.path.dirname(_SELF_DIR)) if os.path.dirname(_SELF_DIR) not in sys.path else None
+        import error_report
+        return error_report.record_exception(exc_type, exc, tb, where)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _crash_dialog(error, path):
+    """The program cannot go on: say where the report is and offer to send it."""
+    text = "DanOverlay closed because of an error.\n\n%s\n\n" % error
+    if not path:
+        return _show_error_dialog("DanOverlay", text + "Details: %s" % _CRASH_LOG)
+    text += "A report was saved on your desktop:\n%s\n\n" % path
+    if sys.platform != "win32":
+        return _show_error_dialog("DanOverlay", text + "Please send it to the developer on Discord.")
+    import ctypes
+    yes = ctypes.windll.user32.MessageBoxW(
+        0, text + "Copy it and open Discord to send it? (then press Ctrl+V in the chat)", "DanOverlay", 0x10 | 0x4) == 6
+    if yes:
+        import error_report
+        error_report.action("discord")
+
+
 # Global exception hook to capture unhandled errors
 def _global_excepthook(exc_type, exc_value, exc_tb):
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc_value, exc_tb)
         return
     _write_crash_log(exc_type, exc_value, exc_tb, extra_msg="Excepcion no controlada (excepthook)")
+    _report(exc_type, exc_value, exc_tb)
     sys.__excepthook__(exc_type, exc_value, exc_tb)
 
 sys.excepthook = _global_excepthook
@@ -220,7 +247,7 @@ def main():
         _exit_clean(0)
     except SystemExit:
         raise
-    except ImportError as e:
+    except ImportError as e: 
         if not getattr(sys, "frozen", False):
             venv_py = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                    ".venv", "Scripts", "python.exe")
@@ -230,21 +257,11 @@ def main():
                 print(msg, file=sys.stderr)
                 sys.exit(1)
         _write_crash_log(*sys.exc_info(), extra_msg="Missing module at launch")
-        _show_error_dialog(
-            "DanOverlay — Critical Error",
-            f"The program closed unexpectedly.\n\n"
-            f"Error: {e}\n\n"
-            f"Check DanOverlay_error.txt for details."
-        )
+        _crash_dialog(e, _report(*sys.exc_info(), where="start"))
         sys.exit(1)
     except Exception as e:
         _write_crash_log(*sys.exc_info(), extra_msg="Crash in overlay_host.launch()")
-        _show_error_dialog(
-            "DanOverlay — Critical Error",
-            f"The program closed unexpectedly.\n\n"
-            f"Error: {e}\n\n"
-            f"Check DanOverlay_error.txt for details."
-        ) 
+        _crash_dialog(e, _report(*sys.exc_info(), where="running"))
         sys.exit(1)
 
 

@@ -69,6 +69,8 @@ html.compat-transparent-text .p4-hud,
 html.compat-transparent-text .p4-gauge-dial,
 html.compat-transparent-text .p4-rpm-box,
 html.compat-transparent-text .p5-hud,          /* 12 Swiss Ticker */
+html.compat-transparent-text .px-hud,          /* 13 Pulse */
+html.compat-transparent-text .cx-hud,          /* 14 Course */
 html.compat-transparent-text .p5-cell-sym,
 html.compat-transparent-text .p5-cell-dan,
 html.compat-transparent-text .p5-cell-dp,
@@ -103,3 +105,56 @@ html.compat-transparent-text .side-glow-left,
 html.compat-transparent-text .side-glow-right {
   display: none !important;
 }
+
+/* skin 13: its card layers (tint, bloom, map art) and frame */
+html.compat-transparent-text .px-bg,
+html.compat-transparent-text .px-hud::after { display: none !important; }
+
+/* skin 14: its card layers (map art, scrim, tint) and frame */
+html.compat-transparent-text .cx-bg,
+html.compat-transparent-text .cx-hud::after { display: none !important; }
+
+/* ── text only, skins 13 and 14: readable on any scene ───────────────────────
+   Without a panel the letters need their own edge.  Plain text gets a dark
+   outline by text-shadow; gradient text (painted through the letters) cannot
+   take one, so it gets the same edge as a filter.  The quiet greys go up. */
+html.compat-transparent-text .px-hud,
+html.compat-transparent-text .cx-hud {
+  --edge: 0 0 1px rgba(0, 0, 0, .95), 0 1px 2px rgba(0, 0, 0, .9), 0 0 5px rgba(0, 0, 0, .65);
+  --edge-f: drop-shadow(0 0 .6px rgba(0, 0, 0, .95)) drop-shadow(0 1px 1.5px rgba(0, 0, 0, .85));
+  text-shadow: var(--edge);
+}
+html.compat-transparent-text .cx-hud { --dim: #dfe6f5; --mute: #c4cde0; --line: transparent; }
+html.compat-transparent-text .px-hud { --ink-2: #f1f3fa; --ink-3: #dde2ee; --line: transparent; }
+html.compat-transparent-text .cx-grad,
+html.compat-transparent-text .px-name { text-shadow: none; filter: var(--edge-f); }
+html.compat-transparent-text .cx-etxt,
+html.compat-transparent-text .px-emb-txt { text-shadow: none; }
+html.compat-transparent-text .px-ticks,
+html.compat-transparent-text .cs-ruler,
+html.compat-transparent-text .cs-stages .bar { filter: var(--edge-f); }
+/* thin lines and soft areas: a hard edge, a blurred one would smear them */
+html.compat-transparent-text .px-vis,
+html.compat-transparent-text .nm-graph,
+html.compat-transparent-text .cs-graph { filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .55)); }
+html.compat-transparent-text .px-emb-img,
+html.compat-transparent-text .cx-emb img,
+html.compat-transparent-text .rs-emb img { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .75)); }
+html.compat-transparent-text .px-msd-lbl { color: var(--ink); }
+/* the glow behind the emblem is a panel too, and so are the dan ruler and the
+   difficulty's plate (its text stays) */
+html.compat-transparent-text .cx-glow,
+html.compat-transparent-text .px-glow,
+html.compat-transparent-text .px-ruler,
+html.compat-transparent-text .px-sweep { display: none !important; }
+html.compat-transparent-text .px-hud { --rule-w: 0px !important; }
+html.compat-transparent-text .px-diff { background: none !important; border-color: transparent !important; padding-left: 0; }
+/* result splashes: over the bare scene, with nothing else showing through */
+html.compat-transparent-text .rs,
+html.compat-transparent-text .cx-fin { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; text-shadow: var(--edge); }
+html.compat-transparent-text .rs-word,
+html.compat-transparent-text .rs-dan { text-shadow: none; filter: var(--edge-f); }
+html.compat-transparent-text .rs-k { color: #e6ebf6; }
+html.compat-transparent-text .rs-glow { display: none; }
+html.compat-transparent-text :is(.px-hud, .cx-hud):has(> .rs.show) > :not(.rs),
+html.compat-transparent-text .cx-hud:has(> .cx-fin.show) > :not(.cx-fin) { opacity: 0 !important; transition: opacity .25s ease; }

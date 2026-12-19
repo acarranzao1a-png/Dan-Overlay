@@ -281,6 +281,10 @@ let prog_wasPlaying = false;
 let prog_lastMs = 0;
 let prog_lastAcc = 0;
 let prog_finishTimeout = null;
+// The finish splash shows once per play.  On the results screen tosu keeps
+// reporting state 7, and every report used to show it again (and stack
+// timers that hid it), so it blinked in a loop.
+let prog_resultShown = false;
 let prog_isPaused = false;
 // Stall-based in-game pause detection (tosu keeps game_state=2 during pause)
 let prog_lastSeenMs = -1;   // last currentMs value we received
@@ -530,7 +534,9 @@ const _KEYBIND_LABELS = {
 const _DEF_BLUR = 40;
 const _DEF_BRIGHT = 82.35;
 
-const _CURRENT_SKIN = window.location.href.includes("/ui-12/") ? "12"
+const _CURRENT_SKIN = window.location.href.includes("/ui-14/") ? "14"
+  : window.location.href.includes("/ui-13/") ? "13"
+  : window.location.href.includes("/ui-12/") ? "12"
   : window.location.href.includes("/ui-11/") ? "11"
     : window.location.href.includes("/ui-10/") ? "10"
       : window.location.href.includes("/ui-9/") ? "9"
@@ -562,6 +568,12 @@ let _settings = {
   ui6_no_vignette: false,
   ui6_simple_mode: false,
   ui6_outlines: false,
+  pulseBeat: true,   // skin 13: glow that follows the song's kicks
+  pulseBars: true,   // skin 13: spectrum strip along the bottom
+  pulseOffset: 0,    // skin 13: ms the visualizer is shown later (+) or earlier (-)
+  pulseBg: true,     // skins 13 and 14: the map background pulses with the beat
+  pulseBgPower: 50,  // skins 13 and 14: how strong that pulse is, 0-100
+  showGraph: true,   // skin 14: note density graph in the normal view
   neverShowTutorial: false,
   windowWidth: null,   // explicit window width in px (null = use default / drag resize)
   windowHeight: null,  // explicit window height in px
@@ -609,6 +621,11 @@ function _dimsFor(skin, layout, style) {
 // Size for a skin layout.  Always the viewport size: the window's frame is added
 // on the host side (AdjustWindowRectEx), so the same number is correct whether
 // the window has chrome or not.
+// Course (14): 572x188 compact, 572x320 wide (L), for normal maps and marathons alike
+function _courseLayoutKey() {
+  return document.getElementById("hud-14")?.classList.contains("expanded") ? "expanded" : "collapsed";
+}
+
 function _windowSize(skin, layout, fallbackW, fallbackH) {
   return _dimsFor(skin, layout, "viewport") || [fallbackW, fallbackH];
 }
@@ -645,6 +662,12 @@ async function _loadSettings() {
       if (typeof saved.ui6_no_vignette === "boolean") _settings.ui6_no_vignette = saved.ui6_no_vignette;
     if (typeof saved.ui6_simple_mode === "boolean") _settings.ui6_simple_mode = saved.ui6_simple_mode;
     if (typeof saved.ui6_outlines === "boolean") _settings.ui6_outlines = saved.ui6_outlines;
+    if (typeof saved.pulseBeat === "boolean") _settings.pulseBeat = saved.pulseBeat;
+    if (typeof saved.pulseBars === "boolean") _settings.pulseBars = saved.pulseBars;
+    if (typeof saved.pulseOffset === "number") _settings.pulseOffset = Math.max(-250, Math.min(250, Math.round(saved.pulseOffset)));
+    if (typeof saved.pulseBg === "boolean") _settings.pulseBg = saved.pulseBg;
+    if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
+    if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
     if (typeof saved.neverShowTutorial === "boolean") _settings.neverShowTutorial = saved.neverShowTutorial;
     if (typeof saved.windowWidth === "number") _settings.windowWidth = saved.windowWidth;
     if (typeof saved.windowHeight === "number") _settings.windowHeight = saved.windowHeight;
@@ -657,7 +680,7 @@ async function _loadSettings() {
         }
       }
     }
-    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].includes(saved.skin)) {
+    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"].includes(saved.skin)) {
       _settings.skin = saved.skin;
     }
   } catch (_) { }
@@ -708,15 +731,32 @@ function _applySettings() {
     if (panel) panel.classList.add("green-screen");
     document.body.classList.add("green-screen");
     if (bg) {
-      bg.dataset.prevOpacity = bg.style.opacity || "";
+      // Remember the map's opacity once, when green screen turns on
+      if (bg.dataset.prevOpacity === undefined) bg.dataset.prevOpacity = bg.style.opacity || "";
       bg.style.opacity = "0";
     }
   } else {
     if (panel) panel.classList.remove("green-screen");
     document.body.classList.remove("green-screen");
-    if (bg) bg.style.opacity = bg.dataset.prevOpacity || "";
+    // Only when green screen was on: every other settings change (blur,
+    // brightness...) runs this too, and restoring an empty opacity here hid
+    // the map background of the skins whose background starts hidden.
+    if (bg && bg.dataset.prevOpacity !== undefined) {
+      bg.style.opacity = bg.dataset.prevOpacity;
+      delete bg.dataset.prevOpacity;
+    }
   }
 
+
+  // Skin 13 (Pulse): beat glow and spectrum strip switches
+  document.documentElement.dataset.pulseBeat = _settings.pulseBeat === false ? "off" : "on";
+  document.documentElement.dataset.pulseBars = _settings.pulseBars === false ? "off" : "on";
+  document.documentElement.dataset.pulseOffset = String(Number(_settings.pulseOffset) || 0);
+  // Skins 13 and 14: background pulse;  skin 14: density graph
+  document.documentElement.dataset.pulseBg = _settings.pulseBg === false ? "off" : "on";
+  document.documentElement.dataset.pulseBgPower = String(_settings.pulseBgPower ?? 50);
+  document.documentElement.dataset.graph = _settings.showGraph === false ? "off" : "on";
+  if (typeof window.__danSkinVizRefresh === "function") window.__danSkinVizRefresh();
 
   const ui6SettingsWrap = document.getElementById("cfgUi6Settings");
   if (ui6SettingsWrap) {
@@ -744,7 +784,7 @@ let _layoutMode = "complete";
 
 function _applyLayoutMode(skipResize) {
   // Classic skin, new skins (4-8) and proposal skins (10-12) have fixed or specialized layouts.
-  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12") return;
+  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
 
   if (_CURRENT_SKIN === "9") {
     const overlayEl = document.getElementById("overlay");
@@ -840,12 +880,16 @@ function _cycleLayout() {
     return;
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
     const hud = document.querySelector(".proposal-hud");
     if (!hud) return;
     const isExp = !hud.classList.contains("expanded");
     hud.classList.toggle("expanded", isExp);
-    if (typeof showToast === "function") showToast(isExp ? "Drawer: Expanded" : "Drawer: Hidden", 1600);
+    if (typeof showToast === "function") {
+      if (_CURRENT_SKIN === "13") showToast(isExp ? "Layout: Stage (vertical stream)" : "Layout: Desk", 1600);
+      else if (_CURRENT_SKIN === "14") showToast(isExp ? "Layout: Wide" : "Layout: Compact", 1600);
+      else showToast(isExp ? "Drawer: Expanded" : "Drawer: Hidden", 1600);
+    }
     const layoutKey = isExp ? "expanded" : "collapsed";
 
     let targetW = 630, targetH = isExp ? 163 : 132, targetZoom = 1;
@@ -858,6 +902,12 @@ function _cycleLayout() {
     } else if (_CURRENT_SKIN === "12") {
       [targetW, targetH] = _windowSize("12", layoutKey, 630, isExp ? 163 : 132);
       targetZoom = 0.77;
+    } else if (_CURRENT_SKIN === "13") {
+      [targetW, targetH] = _windowSize("13", layoutKey, 540, isExp ? 340 : 176);
+      targetZoom = 1;
+    } else if (_CURRENT_SKIN === "14") {
+      [targetW, targetH] = _windowSize("14", layoutKey, 572, layoutKey === "expanded" ? 320 : 188);
+      targetZoom = 1;
     }
 
     if (window.pywebview?.api?.set_window_size) {
@@ -1298,7 +1348,7 @@ function startMapTransition() {
     ui.drainBar.style.width = "0%";
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
     _startProposalsComputingAnimation();
   }
 
@@ -1643,8 +1693,8 @@ function _renderAnalysisPayload(payload) {
     return;
   }
 
-  // ── Top 3 Selected Proposals (ui-10, ui-11, ui-12) ────────────
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12") {
+  // ── Top 3 Selected Proposals (ui-10, ui-11, ui-12) + Pulse (ui-13) ──
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
     finishMapTransition();
     _updateProposalsSkin(payload);
     setChartButtonReady(true);
@@ -1934,7 +1984,7 @@ function _updateSunnyRebirthSkin(payload) {
   if (overlay) overlay.classList.remove("computing-mode");
   if (!srNumEl || !payload) return;
 
-  const srVal = Number(payload.sunny_sr || payload.sr || payload.overall_msd || 0);
+  const srVal = _starRating(payload);
   const prevSR = parseFloat(srNumEl.textContent) || 0;
 
   if (typeof window.__applySunnyPalette === "function") {
@@ -2215,7 +2265,7 @@ function _updateHeroDanLazerSkin(payload) {
   const curMsd = parseFloat(document.getElementById("danMetrics")?.textContent) || 0;
   _animateSunnyMetric("danMetrics", curMsd, msdVal, 800, 1);
 
-  const srVal = Number(payload.osu_sr || payload.sr || 0);
+  const srVal = Number(payload.osu_sr || 0) || _starRating(payload);
   const curSr = parseFloat(document.getElementById("ui-sr")?.textContent) || 0;
   _animateSunnyMetric("ui-sr", curSr, srVal, 800, 2);
 
@@ -2522,10 +2572,23 @@ function _updateChromaStreamSkin(payload) {
     _updateMetricLabels(metricInfo.unit);
     _renderSecondaryMetric(metricInfo.secondary, metricInfo.secondaryUnit);
     const msd = metricInfo.value;
-    const osuSr = Number(payload.osu_sr || payload.sr || 0);
+    const osuSr = Number(payload.osu_sr || 0) || _starRating(payload);
     const displayVal = msd > 0 ? msd.toFixed(2) : (osuSr > 0 ? osuSr.toFixed(2) : "--.--");
     msdEl.textContent = displayVal;
   }
+}
+
+// Title, difficulty and artist as separate fields ([data-bind="map-title"],
+// "map-diff", "map-artist"), for skins that lay them out apart (ui-13).
+function _bindMapParts(src) {
+  if (!src || !(src.title || src.artist)) return;
+  const title = String(src.title || "").trim();
+  const artist = String(src.artist || "").trim();
+  let diff = String(src.version || src.diff_name || "").trim();
+  if (diff.startsWith("[") && diff.endsWith("]")) diff = diff.slice(1, -1).trim();
+  document.querySelectorAll('[data-bind="map-title"]').forEach(el => { el.textContent = title || artist; });
+  document.querySelectorAll('[data-bind="map-artist"]').forEach(el => { el.textContent = title ? artist : ""; });
+  document.querySelectorAll('[data-bind="map-diff"]').forEach(el => { el.textContent = diff; });
 }
 
 // ── Top 3 Selected Proposals (ui-10, ui-11, ui-12) ──────────────────
@@ -2556,7 +2619,7 @@ function _animateProposalDP(startDP, endDP, duration = 240) {
 }
 
 function _startProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") return;
   if (_proposalsIsComputing) return;
   _proposalsIsComputing = true;
 
@@ -2570,10 +2633,12 @@ function _startProposalsComputingAnimation() {
 
   const dpIntEls = Array.from(document.querySelectorAll('[data-bind="dp-int"], #ui-dp-int'));
   const dpDecEls = Array.from(document.querySelectorAll('[data-bind="dp-dec"], #ui-dp-dec'));
-  const symEls = Array.from(document.querySelectorAll('[data-bind="symbol-mod"], #ui-symbol'));
+  const symEls = Array.from(document.querySelectorAll('[data-bind="symbol-mod"], [data-bind="symbol"], #ui-symbol'));
   const danEl10 = document.querySelector('#hud-10 [data-bind="dan-title"], #hud-10 #ui-dan-name');
   const danEl11 = document.querySelector('#hud-11 [data-bind="dan-title"], #hud-11 #ui-dan-name');
   const danEl12 = document.querySelector('#hud-12 [data-bind="dan-title"], #hud-12 #ui-dan-name');
+  const danEl13 = document.querySelector('#hud-13 [data-bind="dan-title"]');
+  if (_CURRENT_SKIN === "13" && danEl13) danEl13.textContent = "ANALYZING";
 
   clearInterval(_proposalsCalcInterval);
   _proposalsCalcInterval = setInterval(() => {
@@ -2584,7 +2649,10 @@ function _startProposalsComputingAnimation() {
 
     for (let i = 0; i < dpIntEls.length; i++) dpIntEls[i].textContent = randInt;
     for (let i = 0; i < dpDecEls.length; i++) dpDecEls[i].textContent = `.${randDec}`;
-    for (let i = 0; i < symEls.length; i++) symEls[i].textContent = randSym;
+    for (let i = 0; i < symEls.length; i++) {
+      symEls[i].textContent = randSym;
+      if (symEls[i].dataset.bind === "symbol") symEls[i].dataset.len = String(Array.from(randSym).length);
+    }
 
     if (_CURRENT_SKIN === "10" && danEl10) {
       danEl10.textContent = `SYNC ${pct}%`;
@@ -2598,7 +2666,7 @@ function _startProposalsComputingAnimation() {
 }
 
 function _stopProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") return;
   _proposalsIsComputing = false;
   if (_proposalsCalcInterval) {
     clearInterval(_proposalsCalcInterval);
@@ -2761,7 +2829,7 @@ function _updateProposalsSkin(payload) {
   const contrastOnC1 = lum1 > 0.62 ? "#08090d" : "#ffffff";
 
   // Sunny Star Rating dynamic colors
-  const srVal = Number(payload.sunny_sr || payload.sr_official || payload.sr || payload.osu_sr || 0);
+  const srVal = _starRating(payload);
   const srColorBg = getStarBgColor(srVal);
   const srColorTxt = getStarTextColor(srVal);
 
@@ -2808,6 +2876,14 @@ function _updateProposalsSkin(payload) {
     }
     document.querySelectorAll('[data-bind="symbol-mod"]').forEach(el => {
       if (el !== symEl) el.textContent = symbolMod;
+    });
+    // Symbol without the sublevel marks (skin 13 shows the sublevel as ticks)
+    document.querySelectorAll('[data-bind="symbol"]').forEach(el => {
+      el.textContent = symbol;
+      el.dataset.len = String(Array.from(String(symbol)).length);
+    });
+    document.querySelectorAll("[data-ticks]").forEach(el => {
+      Array.from(el.children).forEach((t, i) => t.classList.toggle("on", i < tierInfo.count));
     });
 
     document.querySelectorAll('[data-bind="tier-name"], #ui-tier').forEach(el => el.textContent = tierInfo.name);
@@ -2858,6 +2934,7 @@ function _updateProposalsSkin(payload) {
     }
     if (!fullMap) fullMap = "Waiting for beatmap...";
     document.querySelectorAll('[data-bind="map-full"], #skinMapTitle').forEach(el => el.textContent = fullMap);
+    _bindMapParts((payload.title || payload.artist) ? payload : _lastMapPayload);
 
     // Skillset & stats
     const SKILLSET_LABELS = {
@@ -2887,7 +2964,10 @@ function _updateProposalsSkin(payload) {
     if (isEtterna) {
       document.querySelectorAll('[data-bind="len"], #ui-len').forEach(el => el.textContent = "--:--");
     } else {
-      const totalS = Math.floor(Number(payload.total_ms || 0) / 1000);
+      // The analysis carries the chart's length (duration_s, in song time), not
+      // total_ms: without this LEN never showed on the skins that have it
+      const rate = Number(_lastMapPayload?.mod_speed) || 1;
+      const totalS = Math.floor(Number(payload.total_ms || 0) / 1000) || Math.round((Number(payload.duration_s) || 0) / rate);
       if (totalS > 0) {
         const m = Math.floor(totalS / 60);
         const s = String(totalS % 60).padStart(2, "0");
@@ -2918,6 +2998,18 @@ function _updateProposalsSkin(payload) {
     if (xEl) xEl.style.width = `${xVal}%`;
     if (aEl) aEl.style.width = `${aVal}%`;
     lastDanRaw = danTitle;
+
+    // Skins that draw the dan themselves (ui-13: emblem, dan ruler, gradients)
+    if (typeof window.__danSkinData === "function") {
+      try {
+        window.__danSkinData({
+          category, danTitle, symbol, dp: dpVal,
+          tierCount: tierInfo.count, tierName: tierInfo.name,
+          palette: Array.isArray(palette) ? palette.slice() : [],
+          reformLabel: category === "REFORM 4K" ? String(payload.dan_label || "") : "",
+        });
+      } catch (_) { }
+    }
   };
 
   if (_CURRENT_SKIN === "12") {
@@ -3407,6 +3499,7 @@ function applyProgressData(payload) {
     clearTimeout(prog_finishTimeout);
     if (!prog_wasPlaying) {
       prog_wasPlaying = true;
+      prog_resultShown = false;   // a new play may show its own result
       prog_lastAcc = 0; // Reset accuracy at the start of a new play
     }
     prog_lastMs = currentMs;
@@ -3428,7 +3521,8 @@ function applyProgressData(payload) {
     ui.progressResult.classList.remove("failed");
   } else {
     // Not playing and not stalled -> Game exited, finished, or failed
-    if (prog_wasPlaying || state === 7) {
+    if (state !== 7 && !prog_wasPlaying) prog_resultShown = false;   // left the results
+    if (prog_wasPlaying || (state === 7 && !prog_resultShown)) {
       prog_wasPlaying = false;
       const remainingMs = Math.max(0, fullMs - currentMs);
       // The remainingMs fallback only applies while actually in gameplay
@@ -3441,6 +3535,7 @@ function applyProgressData(payload) {
         if (ui.pausedOverlay) ui.pausedOverlay.classList.remove("is-visible");
         let resultText = "Pass!";
         let resultColor = "#b7c8e6";
+        let finalAcc = 0, finalGrade = null;     // for the skins with their own splash
 
         ui.progressResult.classList.remove("failed");
 
@@ -3459,6 +3554,7 @@ function applyProgressData(payload) {
           } else {
             acc = 0;      // invalid / unset -> fall back to "Pass!"
           }
+          finalAcc = acc;
 
           const isEtternaMode = (_lastMapPayload && _lastMapPayload.game === "etterna")
             || (payload && payload.game === "etterna")
@@ -3496,6 +3592,7 @@ function applyProgressData(payload) {
               resultColor = "#22c55e";
             }
 
+            finalGrade = { text: resultText, color: resultColor };
             if (acc > 0) {
               resultText += `  ${acc.toFixed(2)}%`;
             }
@@ -3520,6 +3617,13 @@ function applyProgressData(payload) {
           }
         }
 
+        prog_resultShown = true;
+        // Skins 13 and 14 draw their own result splash (web/result/)
+        if (typeof window.__danSkinResult === "function") {
+          try { window.__danSkinResult({ acc: finalAcc, failed: isFailed, grade: finalGrade }); } catch (err) { console.error(err); }
+          return;
+        }
+
         ui.progressResult.innerText = resultText;
         ui.progressResult.style.color = resultColor;
 
@@ -3527,6 +3631,7 @@ function applyProgressData(payload) {
         ui.progressWrap.classList.add("finished");
         ui.progressWrap.classList.add("showing");
 
+        clearTimeout(prog_finishTimeout);
         prog_finishTimeout = setTimeout(() => {
           ui.progressWrap.classList.remove("showing");
           setTimeout(() => ui.progressResult.classList.remove("failed"), 1000);
@@ -3680,11 +3785,13 @@ function applyFromPythonBridge(payload) {
             "1": "complete", "2": "complete", "3": "complete", "4": "collapsed",
             "5": "collapsed", "6": "collapsed", "7": "default", "8": "collapsed",
             "9": "complete", "10": "collapsed", "11": "collapsed", "12": "collapsed",
+            "13": "collapsed", "14": "collapsed",
           };
           const startupFallback = {
             "1": [684, 281], "2": [684, 281], "3": [684, 281], "4": [268, 296],
             "5": [573, 131], "6": [629, 172], "7": [784, 301], "8": [578, 99],
             "9": [524, 146], "10": [661, 122], "11": [784, 197], "12": [630, 132],
+            "13": [540, 176], "14": [572, 188],
           };
           const startupLayoutKey = startupLayout[_CURRENT_SKIN] || "complete";
           const fb = startupFallback[_CURRENT_SKIN] || [700, 320];
@@ -3707,6 +3814,11 @@ function applyFromPythonBridge(payload) {
     if (payload.type === "notification") {
       showToast(payload.message || "Done", 3500);
       setChartDone();
+      return;
+    }
+
+    if (payload.type === "error_report") {
+      _showErrorReport(payload);
       return;
     }
 
@@ -3735,10 +3847,30 @@ function applyFromPythonBridge(payload) {
         }
       }
       if (!vizActive) vizTarget.fill(0);
+      // Skins with their own audio-reactive drawing (ui-13 pulse.js)
+      if (typeof window.__danSkinViz === "function") {
+        try { window.__danSkinViz(vizTarget, vizActive, payload); } catch (_) { }
+      }
       // Only wake the render loop when the bars actually carry signal.  The
       // Python side emits a "visualizer" payload at 30 fps even when idle
       // (bands: null), so kicking on every payload would keep restarting it.
       if (Array.isArray(payload.bands) && payload.bands.some((v) => v > 0.001)) vizKick();
+      return;
+    }
+
+    // The song's whole low-end curve (audio_service.py): which parts are calm (ui-14)
+    if (payload.type === "envelope") {
+      if (typeof window.__danSkinEnvelope === "function") {
+        try { window.__danSkinEnvelope(payload); } catch (err) { console.error(err); }
+      }
+      return;
+    }
+
+    // Chart timeline (course_data.py): note density and marathon stages (ui-14)
+    if (payload.type === "course") {
+      if (typeof window.__danSkinCourse === "function") {
+        try { window.__danSkinCourse(payload); } catch (err) { console.error(err); }
+      }
       return;
     }
 
@@ -3795,6 +3927,10 @@ function applyFromPythonBridge(payload) {
 
     // ── Map metadata (ticker update) ─────────────────────────────────
     if (payload.type === "map_info") {
+      // Skins that track the selected chart themselves (ui-14)
+      if (typeof window.__danSkinMap === "function") {
+        try { window.__danSkinMap(payload); } catch (err) { console.error(err); }
+      }
       if (connectEl) {
         connectEl.classList.add("hidden");
         connectEl.classList.remove("fading");
@@ -3830,6 +3966,7 @@ function applyFromPythonBridge(payload) {
 
       setMapTitleText(titleLine);
       document.querySelectorAll('[data-bind="map-full"], #skinMapTitle').forEach(el => el.textContent = titleLine);
+      _bindMapParts(payload);
       if (ui.mapArtist) {
         if (payload.mapper) {
           ui.mapArtist.textContent = isEtterna ? `Charter: ${payload.mapper}` : `Mapped by ${payload.mapper}`;
@@ -3875,6 +4012,10 @@ function applyFromPythonBridge(payload) {
 
     // ── Music time (progress bar) ────────────────────────────────────
     if (payload.type === "music_time") {
+      // Skins that follow the play itself: time, state, judgement counts (ui-14)
+      if (typeof window.__danSkinPlay === "function") {
+        try { window.__danSkinPlay(payload); } catch (err) { console.error(err); }
+      }
       applyProgressData(payload);
       _updateDensityProgress(payload.ms || 0);
       return;
@@ -4163,6 +4304,62 @@ function scheduleReconnect() {
 /* ── Toast notification ──────────────────────────────────────────── */
 
 let toastTimer = null;
+
+// Errors of this page go to the app's report (src/error_report.py): a text file
+// on the desktop.
+let _jsErrorsSent = 0;
+function _reportJsError(text) {
+  if (_jsErrorsSent >= 5 || /ResizeObserver loop|-extension:\/\//.test(text)) return;
+  _jsErrorsSent++;
+  try { window.pywebview?.api?.log_js_error?.(`${location.pathname}\n${text}`); } catch (_) { }
+}
+window.addEventListener("error", (e) => {
+  if (e.message) _reportJsError(`${e.message}\n${(e.error && e.error.stack) || `${e.filename}:${e.lineno}`}`);
+});
+window.addEventListener("unhandledrejection", (e) => {
+  _reportJsError(`unhandled rejection: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`);
+});
+
+// "An error was saved": only in the app's own window.  OBS and tosu copies are
+// on stream, so there the setup page and the OBS dock say it.
+function _showErrorReport(p) {
+  if (window.pywebview?.__compat || document.getElementById("errReport")) return;
+  const box = document.createElement("div");
+  box.id = "errReport";
+  box.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;" +
+    "padding:9px 12px;border-radius:8px;background:#10162a;box-shadow:inset 3px 0 0 #ff5a5a,0 6px 20px rgba(0,0,0,.6);" +
+    "font:600 12px/1.35 Archivo,'Segoe UI',sans-serif;color:#f6f7fb;text-align:left;text-shadow:none";
+  const text = document.createElement("span");
+  text.style.cssText = "flex:1 1 180px";
+  text.textContent = "Something failed. A report was saved on your desktop.";
+  text.title = p.file || "";
+  box.appendChild(text);
+  const button = (label, fn) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label;
+    b.style.cssText = "padding:0;border:0;background:none;font:inherit;font-weight:800;color:#ff6a3d;cursor:pointer";
+    b.onclick = () => fn(b);
+    box.appendChild(b);
+  };
+  const act = (name) => async () => {
+    try { const m = await window.pywebview.api.report_action(name); if (m) text.textContent = m; } catch (_) { }
+  };
+  button("Send on Discord", act("discord"));
+  button("Copy path", act("path"));
+  button("Show file", act("folder"));
+  button("✕", () => box.remove());
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 45000);
+}
+
+// Stars, never an MSD: an engine without its own star rating leaves the MSD in
+// "sr", and then the official osu! rating is the right number.
+function _starRating(payload) {
+  const own = Number(payload.sunny_sr || payload.sr_official || payload.sr || 0);
+  const msd = Number(payload.overall_msd || 0);
+  if (own > 0 && !(msd > 0 && Math.abs(own - msd) < 0.02)) return own;
+  return Number(payload.osu_sr || 0);
+}
 
 function showToast(message, duration = 3000) {
   if (!ui.toast) return;
@@ -4891,6 +5088,25 @@ document.addEventListener("keydown", (e) => {
       _lockedBaseHeight = base12[1];
       _lockedBaseZoom = 0.77;
       if (typeof showToast === "function") showToast(`Reset: ${w12}×${h12} ◱`);
+    } else if (_CURRENT_SKIN === "13") {
+      const isExp = document.getElementById("hud-13")?.classList.contains("expanded");
+      const key = isExp ? "expanded" : "collapsed";
+      const [w13, h13] = _windowSize("13", key, 540, isExp ? 340 : 176);
+      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w13, h13);
+      document.documentElement.style.zoom = 1;
+      _lockedBaseWidth = w13;
+      _lockedBaseHeight = h13;
+      _lockedBaseZoom = 1;
+      if (typeof showToast === "function") showToast(`Reset: ${w13}×${h13} ◱`);
+    } else if (_CURRENT_SKIN === "14") {
+      const key = _courseLayoutKey();
+      const [w14, h14] = _windowSize("14", key, 572, key === "expanded" ? 320 : 188);
+      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w14, h14);
+      document.documentElement.style.zoom = 1;
+      _lockedBaseWidth = w14;
+      _lockedBaseHeight = h14;
+      _lockedBaseZoom = 1;
+      if (typeof showToast === "function") showToast(`Reset: ${w14}×${h14} ◱`);
     } else {
       if (window.pywebview?.api?.reset_window_size) {
         window.pywebview.api.reset_window_size();
@@ -4899,7 +5115,7 @@ document.addEventListener("keydown", (e) => {
     }
     // Also reset layout to full (for skins that use classic layout modes).
     // Skins 9-12 keep their active layout — their reset uses the per-layout size.
-    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12") {
+    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") {
       _layoutMode = "complete";
       _settings.layout = "complete";
       document.getElementById("danPanel")?.classList.remove("layout-simplified", "layout-compact");
@@ -5040,7 +5256,7 @@ function _getCanonicalSkinInfo() {
   let fallbackH = 281;
   let canonicalZoom = 1;
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
     const isExp = document.getElementById("hud-" + _CURRENT_SKIN)?.classList.contains("expanded") ||
                   document.querySelector(".proposal-hud")?.classList.contains("expanded");
     layoutKey = isExp ? "expanded" : "collapsed";
@@ -5056,6 +5272,15 @@ function _getCanonicalSkinInfo() {
       fallbackW = 630;
       fallbackH = isExp ? 163 : 132;
       canonicalZoom = 0.77;
+    } else if (_CURRENT_SKIN === "13") {
+      fallbackW = 540;
+      fallbackH = isExp ? 340 : 176;
+      canonicalZoom = 1;
+    } else if (_CURRENT_SKIN === "14") {
+      layoutKey = _courseLayoutKey();
+      fallbackW = 572;
+      fallbackH = layoutKey === "expanded" ? 320 : 188;
+      canonicalZoom = 1;
     }
   } else if (_CURRENT_SKIN === "8") {
     const isExp = document.getElementById("overlay")?.classList.contains("expanded");
@@ -5237,7 +5462,7 @@ function _updateResolutionIndicator() {
       const layout = isExpanded ? "Expanded" : "Collapsed";
 
       const copyText = `[DanOverlay Dimensions]
-Skin: ${_CURRENT_SKIN} (${_CURRENT_SKIN === "12" ? "Swiss Brutalist Ticker" : _CURRENT_SKIN === "11" ? "Chrono-Tachometer Blade" : _CURRENT_SKIN === "10" ? "Dynamic Orbital Island" : _CURRENT_SKIN === "9" ? "Josh type shit" : _CURRENT_SKIN === "8" ? "Hero-Dan Lazer" : _CURRENT_SKIN === "7" ? "Sunny Rebirth" : _CURRENT_SKIN === "6" ? "Dark Vignette" : _CURRENT_SKIN === "5" ? "Broadcast Bar" : _CURRENT_SKIN === "4" ? "Vertical Monolith" : _CURRENT_SKIN === "3" ? "Graph" : _CURRENT_SKIN === "2" ? "Classic" : "Modern"})
+Skin: ${_CURRENT_SKIN} (${_CURRENT_SKIN === "14" ? "Course" : _CURRENT_SKIN === "13" ? "Pulse" : _CURRENT_SKIN === "12" ? "Swiss Brutalist Ticker" : _CURRENT_SKIN === "11" ? "Chrono-Tachometer Blade" : _CURRENT_SKIN === "10" ? "Dynamic Orbital Island" : _CURRENT_SKIN === "9" ? "Josh type shit" : _CURRENT_SKIN === "8" ? "Hero-Dan Lazer" : _CURRENT_SKIN === "7" ? "Sunny Rebirth" : _CURRENT_SKIN === "6" ? "Dark Vignette" : _CURRENT_SKIN === "5" ? "Broadcast Bar" : _CURRENT_SKIN === "4" ? "Vertical Monolith" : _CURRENT_SKIN === "3" ? "Graph" : _CURRENT_SKIN === "2" ? "Classic" : "Modern"})
 Inner (Viewport): ${innerW} × ${innerH}
 Outer (Window): ${outerW} × ${outerH}
 Zoom: ${zoomPct}%
@@ -5312,7 +5537,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (e.key === "c" || e.key === "C") {
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12")) {
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14")) {
       if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "TEXTAREA")) return;
       e.preventDefault();
       if (_proposalsIsComputing) {
@@ -5442,10 +5667,103 @@ function _ensureVisualCfgControls() {
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBorderThickSlider" min="0" max="20" step="1">' +
           '<input type="number" class="cfg-num" id="cfgBorderThickNum" min="0" max="20" step="1"></div></div>'
       : '') +
+    (_CURRENT_SKIN === "13"
+      ? '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBarsChk">Audio Visualizer</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBarsChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgChk">Background Pulse</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBgChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
+          '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
+          '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
+      : '') +
+    (_CURRENT_SKIN === "14"
+      ? '<div class="cfg-row"><label class="cfg-label" for="cfgGraphChk">Density Graph</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgGraphChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgChk">Background Pulse</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBgChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
+          '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
+          '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
+          '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
+      : '') +
     '<div class="cfg-row"><label class="cfg-label" for="cfgGreenScreenChk">Green Screen Mode</label>' +
       '<label class="cfg-toggle"><input type="checkbox" id="cfgGreenScreenChk">' +
       '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>';
   while (wrap.firstChild) visualSec.appendChild(wrap.firstChild);
+  // Skins 13 and 14: their music switches get their own section, right after Visual
+  const beatRow = document.getElementById("cfgPulseBeatChk")?.closest(".cfg-row");
+  const barsRow = document.getElementById("cfgPulseBarsChk")?.closest(".cfg-row");
+  const bgRow = document.getElementById("cfgPulseBgChk")?.closest(".cfg-row");
+  const offsetRow = document.getElementById("cfgPulseOffsetSlider")?.closest(".cfg-row");
+  if (beatRow) {
+    const musicSec = document.createElement("section");
+    musicSec.innerHTML = '<p class="cfg-section-title">Music</p>';
+    musicSec.appendChild(beatRow);
+    if (barsRow) musicSec.appendChild(barsRow);
+    if (bgRow) musicSec.appendChild(bgRow);
+    const powerRow = document.getElementById("cfgPulseBgPowerSlider")?.closest(".cfg-row");
+    if (powerRow) musicSec.appendChild(powerRow);
+    if (offsetRow) musicSec.appendChild(offsetRow);
+    visualSec.after(musicSec);
+  }
+  // Sync Offset: + shows the visualizer later, - earlier (fine tuning for
+  // the audio device's own delay); applies and saves at once
+  const offSlider = document.getElementById("cfgPulseOffsetSlider");
+  const offNum = document.getElementById("cfgPulseOffsetNum");
+  if (offSlider && offNum) {
+    const setOff = (v) => {
+      const n = Math.max(-250, Math.min(250, Math.round(Number(v) || 0)));
+      _settings.pulseOffset = n;
+      offSlider.value = n;
+      offNum.value = n;
+      _applySettings();
+    };
+    setOff(_settings.pulseOffset);
+    offSlider.addEventListener("input", () => setOff(offSlider.value));
+    offSlider.addEventListener("change", () => { setOff(offSlider.value); void _saveSettings(); });
+    offNum.addEventListener("change", () => { setOff(offNum.value); void _saveSettings(); });
+  }
+  const powSlider = document.getElementById("cfgPulseBgPowerSlider");
+  const powNum = document.getElementById("cfgPulseBgPowerNum");
+  if (powSlider && powNum) {
+    const setPow = (v) => {
+      const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+      _settings.pulseBgPower = n;
+      powSlider.value = n;
+      powNum.value = n;
+      _applySettings();
+    };
+    setPow(_settings.pulseBgPower ?? 50);
+    powSlider.addEventListener("input", () => setPow(powSlider.value));
+    powSlider.addEventListener("change", () => { setPow(powSlider.value); void _saveSettings(); });
+    powNum.addEventListener("change", () => { setPow(powNum.value); void _saveSettings(); });
+  }
+  // Skin 13 switches apply and save at once, like Green Screen
+  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {
+    const chk = document.getElementById(id);
+    if (!chk) return;
+    chk.checked = _settings[key] !== false;
+    chk.addEventListener("change", () => {
+      _settings[key] = chk.checked;
+      _applySettings();
+      void _saveSettings();
+    });
+  });
 }
 
 function _renderCfgPanel() {
@@ -5483,6 +5801,22 @@ function _renderCfgPanel() {
 
   const greenScreenChk = document.getElementById("cfgGreenScreenChk");
   if (greenScreenChk) greenScreenChk.checked = _settings.greenScreen;
+  const pulseBeatChk = document.getElementById("cfgPulseBeatChk");
+  if (pulseBeatChk) pulseBeatChk.checked = _settings.pulseBeat !== false;
+  const pulseBarsChk = document.getElementById("cfgPulseBarsChk");
+  if (pulseBarsChk) pulseBarsChk.checked = _settings.pulseBars !== false;
+  const pulseBgChk = document.getElementById("cfgPulseBgChk");
+  if (pulseBgChk) pulseBgChk.checked = _settings.pulseBg !== false;
+  const powSlider = document.getElementById("cfgPulseBgPowerSlider");
+  if (powSlider) powSlider.value = _settings.pulseBgPower ?? 50;
+  const powNum = document.getElementById("cfgPulseBgPowerNum");
+  if (powNum) powNum.value = _settings.pulseBgPower ?? 50;
+  const graphChk = document.getElementById("cfgGraphChk");
+  if (graphChk) graphChk.checked = _settings.showGraph !== false;
+  const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");
+  if (pulseOffSlider) pulseOffSlider.value = Number(_settings.pulseOffset) || 0;
+  const pulseOffNum = document.getElementById("cfgPulseOffsetNum");
+  if (pulseOffNum) pulseOffNum.value = Number(_settings.pulseOffset) || 0;
   const engineSel = document.getElementById("cfgEngineSelect");
   if (engineSel) engineSel.value = _settings.engine || "isor";
   const metricSel = document.getElementById("cfgMetricSelect");
@@ -5495,7 +5829,7 @@ function _renderCfgPanel() {
       { v: "6", t: "Dark Vignette" }, { v: "7", t: "Sunny Rebirth" },
       { v: "8", t: "Hero-Dan Lazer" }, { v: "9", t: "Josh type shit" },
       { v: "10", t: "Dynamic Orbital Island" }, { v: "11", t: "Chrono-Tachometer Blade" },
-      { v: "12", t: "Swiss Brutalist Ticker" }
+      { v: "12", t: "Swiss Brutalist Ticker" }, { v: "13", t: "Pulse" }, { v: "14", t: "Course" }
     ];
     allSkins.forEach(s => {
       if (!skinSel.querySelector(`option[value="${s.v}"]`)) {
@@ -5549,6 +5883,12 @@ async function _populateWindowSizeInputs() {
     else if (_CURRENT_SKIN === "12") {
       wEl.value = 646;
     }
+    else if (_CURRENT_SKIN === "13") {
+      wEl.value = 540;
+    }
+    else if (_CURRENT_SKIN === "14") {
+      wEl.value = 572;
+    }
     else wEl.value = 700;
   }
 
@@ -5577,6 +5917,11 @@ async function _populateWindowSizeInputs() {
     } else if (_CURRENT_SKIN === "12") {
       const isExp = document.getElementById("hud-12")?.classList.contains("expanded");
       hEl.value = isExp ? 202 : 171;
+    } else if (_CURRENT_SKIN === "13") {
+      const isExp = document.getElementById("hud-13")?.classList.contains("expanded");
+      hEl.value = isExp ? 340 : 176;
+    } else if (_CURRENT_SKIN === "14") {
+      hEl.value = _courseLayoutKey() === "expanded" ? 320 : 188;
     } else {
       hEl.value = 320;
     }
@@ -5972,6 +6317,12 @@ function _initCfgListeners() {
       } else if (_settings.skin === "12") {
         defaultW = 646;
         defaultH = 171;
+      } else if (_settings.skin === "13") {
+        defaultW = 540;
+        defaultH = 176;
+      } else if (_settings.skin === "14") {
+        defaultW = 572;
+        defaultH = 188;
       }
 
       const winW = document.getElementById("cfgWinWidth");
@@ -6040,6 +6391,13 @@ function _initCfgListeners() {
     } else if (_CURRENT_SKIN === "12") {
       defaultW = 646;
       defaultH = 171;
+    } else if (_CURRENT_SKIN === "13") {
+      const isExp = document.getElementById("hud-13")?.classList.contains("expanded");
+      defaultW = 540;
+      defaultH = isExp ? 340 : 176;
+    } else if (_CURRENT_SKIN === "14") {
+      defaultW = 572;
+      defaultH = _courseLayoutKey() === "expanded" ? 320 : 188;
     }
     if (winW) winW.value = defaultW;
     if (winH) winH.value = defaultH;
@@ -6304,7 +6662,7 @@ function _updateDensityProgress(currentMs) {
   let w = _settings.windowWidth;
   let h = _settings.windowHeight;
   const isLegacyDefault = (w === 700 && h === 320) || (w === 860 && h === 320);
-  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12")) {
+  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14")) {
     w = null;
     h = null;
   }
@@ -6332,6 +6690,8 @@ function _updateDensityProgress(currentMs) {
       "10": ["collapsed", 661, 122],
       "11": ["collapsed", 784, 197],
       "12": ["collapsed", 630, 132],
+      "13": ["collapsed", 540, 176],
+      "14": ["collapsed", 572, 188],
     };
     const entry = defaults[_CURRENT_SKIN];
     if (entry) {

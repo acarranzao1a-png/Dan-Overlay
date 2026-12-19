@@ -8,35 +8,33 @@
   </a>
 </p>
 
-<h1 align="center">ISOR</h1>
+<h1 align="center">ISOR Rewrite</h1>
 
 <p align="center">
-  <b>Isotonic Strain Organic Residual</b><br>
-  The next-generation dan and difficulty estimation engine of DanOverlay, for osu!mania 4K rice.
+  <b>Psychophysical-Generative 4K Dan Estimation Engine</b><br>
+  A self-contained, first-principles difficulty engine for DanOverlay 4.0 (osu!mania 4K Rice &amp; Hybrid).
 </p>
 
 <p align="center"><img src="../../docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
 <table>
   <tr>
-    <td align="center" width="25%"><h2>73.57%</h2><sub><b>Exact rate</b><br>within ±0.20, 1,101 shared maps</sub></td>
-    <td align="center" width="25%"><h2>0.1612</h2><sub><b>MAE</b><br>in dans, same shared maps</sub></td>
-    <td align="center" width="25%"><h2>1,280 / 1,280</h2><sub><b>Rice coverage</b><br>tiers 1 to 18, MAE 0.1950</sub></td>
-    <td align="center" width="25%"><h2>98-D</h2><sub><b>Feature vector</b><br>7 strain streams, column entropy</sub></td>
+    <td align="center" width="25%"><h2>0.1662 / 0.0779</h2><sub><b>MAE (&cap; Koishi, 1,106 maps)</b><br>Unseen (OOF) &middot; Full Fit* (in-sample)</sub></td>
+    <td align="center" width="25%"><h2>70.9% / 91.7%</h2><sub><b>&le; &plusmn;0.20 (&cap; Koishi, 1,106)</b><br>ALL 1,295: 65.3% &middot; 88.9%</sub></td>
+    <td align="center" width="25%"><h2>1,295 / 1,295</h2><sub><b>100% Rice/Hybrid Coverage</b><br>1st Dan through Kappa+</sub></td>
+    <td align="center" width="25%"><h2>0.00 / 0 inv.</h2><sub><b>Exact D4 &amp; Rate Guarantees</b><br>Zero mirror drift &middot; 0/200 rate inversions</sub></td>
   </tr>
 </table>
 
-<!-- DanOverlay 4.0 — beta / prototype branch (testing phase, not an official release yet) -->
-<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype — testing phase, not an official release yet)</b> · Engine <code>3.3.1</code> (<code>isor_2911</code>), E4 C¹ MoE + <code>ISOR-Phys96</code>, nested Song-Group out-of-fold on <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a>.</sub></p>
+<p align="center"><sub><b>DanOverlay 4.0</b> &middot; Model <code>isor-rewrite-4.0</code> (<code>config/isor_rewrite_model.json</code>) &middot; Evaluation date: <b>December 19, 2026</b> &middot; <a href="https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark">Leo_Black's VSRG DanEstimation Benchmark</a> (1,295 Rice/Hybrid + 102 LN), Official Historic Reform Dan Packs, and Community Practice Packs.</sub></p>
 
-ISOR is an advanced, physiologically grounded difficulty estimation engine designed as an **alternate engine** for DanOverlay. Users can freely switch between the legacy engine and ISOR via the overlay settings panel. Both engines coexist seamlessly without breaking compatibility.
+**ISOR Rewrite** is DanOverlay 4.0's default difficulty engine for **osu!mania 4K Rice and Hybrid** charts. Unlike earlier ISOR generations (archived in `archive/isor_3_3_1_e4/`), ISOR Rewrite computes Dan **without** MinaCalc (`msd.exe`), **without** Sunny SR, and with **zero** ML frameworks (`scipy`, `torch`, `sklearn`, `pandas`) at runtime. It runs in pure NumPy accelerated by a small zero-dependency Rust shared library (`isor_v4_core`).
 
 > [!IMPORTANT]
-> **Operational Scope & Domain Boundaries**  
-> ISOR is strictly calibrated and validated **exclusively for 4K rice beatmaps** (jacks, chordjacks, streams, speed bursts, stamina drains, technical patterns, and marathon courses).  
-> - **Long Note (LN) maps are unsupported** and explicitly rejected based on LN ratio gating ($r_{\text{LN}} > 0.18$).  
-> - **7K / non-4K keymodes are out of scope** (domain validation strictly enforces $K = 4$).  
-> - Supported estimation scales are **Dan Reform** (20-tier continuous scale from 1st Dan to Kappa) and **Celestial** (35 discrete rank slots across 7 tiers). Legacy Signicial, Shoegazer, and LN Course ladders remain on legacy mode.
+> **Operational Scope &amp; Coexistence**
+> - **4K Rice &amp; Hybrid (`ln_ratio <= 0.18`):** Scored directly by **ISOR Rewrite** across **Dan Reform** (1st Dan &rarr; Kappa) and **Celestial** ladders.
+> - **4K Long Note (`ln_ratio > 0.18`) &amp; 7K Mode:** Delegated automatically to the **Legacy** pipeline (`src/07_model/`), stamped with `engine="legacy"` and `isor_delegated_reason` for honest attribution.
+> - **Legacy Engine Preserved:** Users can switch freely between `ISOR` and `Legacy` in DanOverlay settings. Signicial, Shoegazer, LN Course, and 7K modes remain untouched.
 
 <br>
 
@@ -44,851 +42,327 @@ ISOR is an advanced, physiologically grounded difficulty estimation engine desig
 
 ## Table of Contents
 
-1. [The Acronym](#1-the-acronym)
-2. [Core Design Philosophy](#2-core-design-philosophy)
-3. [High-Level Architecture](#3-high-level-architecture)
-4. [Execution Pipeline](#4-execution-pipeline)
-5. [Mathematical & Algorithmic Foundations](#5-mathematical--algorithmic-foundations)
-6. [Feature Vector Specification (98-D)](#6-feature-vector-specification-98-d)
-7. [Estimation Modes & Tier Systems](#7-estimation-modes--tier-systems)
-8. [Mod & Custom Rate Scaling (HT / DT / NC / Lazer)](#8-mod--custom-rate-scaling)
-9. [Calibration, Benchmarking & Empirical Validation](#9-calibration-benchmarking--empirical-validation)
-10. [Repository & Module Structure](#10-repository--module-structure)
-11. [Architectural Guarantees](#11-architectural-guarantees)
-12. [Known Limitations & Scope Constraints](#12-known-limitations--scope-constraints)
-13. [Overlay Integration & Runtime Dispatch](#13-overlay-integration--runtime-dispatch)
+1. [Why Rewrite: ISOR Rewrite vs. ISOR 3.3.1 (E4)](#1-why-rewrite-isor-rewrite-vs-isor-331-e4)
+2. [How ISOR Rewrite Works (Architecture)](#2-how-isor-rewrite-works-architecture)
+3. [Data Provenance, Validation Protocol &amp; Full Fit vs. Unseen](#3-data-provenance-validation-protocol--full-fit-vs-unseen)
+4. [Benchmark Results (December 19, 2026)](#4-benchmark-results-december-19-2026)
+5. [Untouched Holdouts, Official Packs &amp; Practice Packs](#5-untouched-holdouts-official-packs--practice-packs)
+6. [The 7 Verification Gates](#6-the-7-verification-gates)
+7. [Known Limitations (Where Competitors Still Win)](#7-known-limitations-where-competitors-still-win)
+8. [Runtime Contract, Scale Alignment &amp; Module Structure](#8-runtime-contract-scale-alignment--module-structure)
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 1. The Acronym
+## 1. Why Rewrite: ISOR Rewrite vs. ISOR 3.3.1 (E4)
 
-The name **ISOR** embodies the four methodological pillars that drive its calculation pipeline:
+ISOR 3.3.1 (E4) wrapped external calculators (`MinaCalc msd.exe`, `Sunny SR`, and `msd527`) inside heuristic triangulation rulers and a post-hoc Mixture-of-Experts corrector. Any blind spot or binary bug in those third-party calculators leaked into ISOR, and rate monotonicity had to be patched externally with anchor-bracket clamping.
 
-| Pillar | Term | Technical Implementation in the Engine |
-| :---: | :---: | :---|
-| **I** | **Isotonic** | Calibration uses Pool Adjacent Violators Algorithm (**PAVA**) isotonic regression across difficulty rulers, paired with an isotonic rate clamp per beatmap that mathematically guarantees estimated SR never decreases with playback speed. All rating scales are strictly monotonic by construction. |
-| **S** | **Strain** | Multi-layer biomechanical strain modeling: 7 distinct physical streams with dual exponential decay kernels (burst vs. sustain), rolling Shannon column/mask entropy, and weighted quantile aggregation to quantify physiological hand load. |
-| **O** | **Organic** | An organic difficulty baseline constructed from the continuous convex triangulation of three human-aligned projections: modulated Star Rating ($DP_{\text{SR}}$), 10-second choke point density ($DP_{\text{choke}}$), and multi-skillset MinaCalc MSD ($DP_{\text{MSD}}$). |
-| **R** | **Residual** | A regularized meta-corrector ($L_2$ Ridge) that estimates the subtle mathematical **residual** between the organic base and human consensus ratings. It operates strictly within reliable domain gates with continuous blending across low- and high-tier regimes. |
+**ISOR Rewrite replaces that entire stack with an original motor-control core:**
 
-<br>
+| Dimension | Previous ISOR 3.3.1 (E4) *(archived)* | **ISOR Rewrite (DanOverlay 4.0)** |
+| :--- | :--- | :--- |
+| **Core Paradigm** | Meta-ensemble over external calculators (`Sunny SR` + `MinaCalc MSD` + `msd527`) | **Original psychophysical-generative motor simulator** + D4 Graph-TCN + monotone calibrators |
+| **External Calculators in Dan Math** | Required `msd.exe`, `msd527.exe`, and `sr_core` | **Zero** (`display_scores` runs concurrently *only* for optional UI MSD/QSR display badges) |
+| **Human Gameplay Grounding** | Fitted solely on Dan labels | **Pre-calibrated on real osu!mania 4K scores** (Beta-IRT, zero Dan labels) before Dan fitting |
+| **Symmetry / Mirror Invariance** | Approximate (up to `0.01` DP drift from external binaries) | **Exact `0.00e+00` across all 8 symmetries of $D_4$** (mirror, hand-swap, intra-hand flips) |
+| **Rate Monotonicity (HT/NM/DT/Lazer)** | Post-hoc PAVA clamps &amp; multi-run anchor bracketing | **Strict monotonicity by construction** (`0 / 200` inversions, `0` flat steps, single pass) |
+| **Course / Break-Removal Physics** | Fixed-window slices | **3-compartment fatigue + event-driven asymmetric recovery tanks** (`38 / 38` strict break sensitivity) |
+| **Runtime Dependencies** | Python + NumPy + external C++/Rust CLIs | **Pure NumPy + optional Rust cdylib** (zero `scipy`, `torch`, `sklearn`, or `msd.exe`) |
+| **Live Strain Graph &amp; Breakdown** | Sunny SR (`Jbar`, `Pbar`, `Xbar`, `Abar`) | **Native motor-unit strain graph &amp; 4-axis breakdown** (Jack/Wrist, Stream/HKB, Tech/Reading, Stamina/$W'_{\text{bal}}$) |
+| **`17+` Extreme Band (Unseen)** | `0.370` MAE | **`0.314` MAE** (vs. Koishi `0.507`, Roxy `0.560`) |
+| **`&cap; Koishi` MAE (1,106 shared)** | **`0.1617`** *(with OLD-fitted backbone)* | `0.1662` Unseen OOF / `0.0779` Full Fit *(in-sample)* |
 
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 2. Core Design Philosophy
-
-1. **Continuous Formulations, Zero Step Discontinuities:**  
-   No heuristic corrections use brittle piecewise thresholds such as `if feature > X: +Y`. All boosts, gates, floors, and dampers are formulated as $C^0$/$C^1$ continuous functions (sigmoids, cosines, smooth clamps, and linear blends). This completely eliminates artificial difficulty cliffs.
-2. **Human Consensus as Ground Truth:**  
-   Calibrated against rigorous human-verified datasets: the Leo_Black VSRG Benchmark (1382 beatmaps with verified expected Dans), official DDMythical Reform course packs (151 beatmaps), and official Celestial packs (160 beatmaps). No parameter is tuned arbitrarily.
-3. **Verified Generalization Over Blind Overfitting:**  
-   Every architectural iteration is validated using stratified K-Fold Cross-Validation and evaluated against independent external corpora (official packs and unseeded community practice sets). Generalization metrics are reported transparently.
-4. **Strict Rate Monotonicity:**  
-   A beatmap will **never** display a lower Dan rating when playback speed is increased ($\text{HT} \to \text{NM} \to \text{DT} \to \text{custom lazer rates}$), guaranteed through three independent architectural layers.
-5. **Non-Destructive Coexistence:**  
-   ISOR lives alongside the legacy model without overwriting existing workflows, allowing real-time comparative inspection.
+*Tradeoff stated plainly:* Moving off MinaCalc + Sunny SR trades **`+0.0045` MAE** on `&cap; Koishi` Unseen (`0.1662` vs. E4's `0.1617`) for complete independence from third-party calculators, exact `0.00e+00` symmetry invariance, native single-pass rate monotonicity, `38/38` break-removal sensitivity, and stronger `17+` tail behavior.
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 3. High-Level Architecture
+## 2. How ISOR Rewrite Works (Architecture)
+
+Rather than recombining external star-rating scores, ISOR Rewrite solves a physical inverse problem:
+
+> **What latent human skill level $\theta^*$ makes a stochastic model of fingers, wrists, bimanual coordination, visual reading, and neuromuscular fatigue achieve 96% ScoreV1 accuracy on this chart?**
 
 ```mermaid
 flowchart TD
-    MAP["Beatmap / Simfile (.osu · .sm · .ssc)"] --> LOAD["_load_parsed_chart<br/>Unified Chart Dict (4K Rice)<br/>O(N) Sequential Timing Cursor"]
-    LOAD --> VAL["validate_domain<br/>Notes ≥ 20 · Drain ≥ 5s · LN Ratio ≤ 0.18"]
-    VAL -->|Invalid / LN Dominant| ERR["Domain Error (Out of Scope)"]
-    VAL -->|Valid 4K Rice| FEAT["extract_features<br/>40+ Base Structural Metrics"]
+    IN["Beatmap + Rate"] --> ROUTE{"4K Rice/Hybrid?"}
+    ROUTE -- "7K or LN > 18%" --> LEG["Legacy Pipeline"]
 
-    FEAT --> SUNNY["analyze_primary_sr(mod, rate)<br/>Sunny SR + Vectorized Strains (Jbar, Pbar, Xbar, Abar)<br/>Isotonic Rate Clamp"]
-    FEAT --> MSD["calculate_msd(rate)<br/>MinaCalc C++ / Etterna MSD: 7 Skillsets + Overall<br/>Monotonic Native Anchors"]
-    FEAT --> CHOKE["Choke Point 10s Window<br/>Linear O(W + N) Two-Pointer Sliding Scan"]
-    FEAT --> BIO["strain.py<br/>7 Dual-Decay Streams + Shannon Entropy (Active Set Tracking)<br/>+ Sostenuto Density Stats"]
-    FEAT --> CLASS["Family Classifier<br/>Cosine Pattern Profiles + Bar Ratios"]
+    ROUTE -- "Yes" --> PARSE["D4 Canonical Parser"]
+    ROUTE -- "Parallel (UI only)" --> DISP["Optional MSD / QSR Badges"]
 
-    SUNNY --> TRIA["Triangulated Organic Base"]
-    MSD --> TRIA
-    CHOKE --> TRIA
-    CLASS --> TRIA
+    PARSE --> KIN["Kinematics Extractor (Rust / NumPy)"]
 
-    subgraph TRIA["Organic Convex Triangulation"]
-        ROUT["Skillset Routing<br/>(Jack / Speed / Stamina / Tech / General)"]
-        PROJ["Precomputed Ruler Projections<br/>DP_sr · DP_choke · DP_msd"]
-        W["Dynamic Weight System<br/>w_sr · w_choke · w_msd"]
-        CORR["Continuous Dampers & Alpha/Beta Anchors"]
-        ROUT --> PROJ --> W --> CORR
+    subgraph BACKBONES["Dual Psychophysical Backbones"]
+        direction LR
+        PHYS_A["Motor Physics"] --> ROOT_A["b50, z50"]
+        TCN["D4 Graph-TCN"] --> MOD["Note Deltas"]
+        MOD --> PHYS_B["TCN Motor Physics"]
+        PHYS_B --> ROOT_B["b_tcn, z_tcn"]
     end
 
-    BIO --> RIDGE["Dual-Band Ridge Corrector (ISOR-R)"]
-    TRIA --> RIDGE
-    RIDGE --> BLEND["C¹ Blended Base<br/>σ(4·(DP_org - 10)) Blend"]
+    KIN --> PHYS_A
+    KIN --> TCN
 
-    subgraph RIDGE["Regularized Ridge Meta-Layer (Pre-Cast Arrays)"]
-        HIGH["High Model: Tier 11–17 (λ=8, 98-D Features)"]
-        LOW["Low Model: Tier 1–10.5 (λ=32, 67 Augmented Packs)"]
-        GATE["Smooth Sigmoidal Transition Gate"]
-        HIGH --> GATE
-        LOW --> GATE
+    ROOT_A --> FEAT["405-D Event-Driven Features"]
+    ROOT_B --> FEAT
+
+    subgraph ENSEMBLE["4 Physics-Anchored Specialists"]
+        direction LR
+        S1["MonoCore GBDT (50%)"]
+        S2["MonoTail GBDT (5%)"]
+        S3["SharpLap Kernel (35%)"]
+        S4["ARD-Tail Kernel (10%)"]
     end
 
-    BLEND --> APEX["Apex Cosine Gate [18.8, 19.2]<br/>Adaptive Lift + Kappa Cap (20.99)"]
-    APEX --> MOE["E4 Smooth C¹ MoE + ISOR-Phys96<br/>Outer [8.5, 10.0, 16.5, 18.0] · Inner [12.6, 13.4, 15.0, 15.8]"]
-    MOE --> MONO["Rate Monotonicity Floor<br/>PAVA + Lower Native Anchor Clamping"]
-    MONO --> OUT["Final Continuous Dan Rating (DP Scale)"]
-    OUT --> REFORM["Reform Output: 20 Tiers + Sub-Tiers"]
-    OUT --> CEL["Celestial Output: 35 Slots (7 Tiers × 5 Ranks)"]
+    FEAT --> S1
+    FEAT --> S2
+    FEAT --> S3
+    FEAT --> S4
+
+    S1 --> BLEND["Weighted Blend (dan_raw)"]
+    S2 --> BLEND
+    S3 --> BLEND
+    S4 --> BLEND
+
+    BLEND --> DP["Dan Reform + Celestial (+0.5 DP)"]
+    PHYS_A --> GRAPH["Live Strain Graph"]
+    PHYS_A --> AXES["4-Axis Breakdown"]
 ```
 
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 4. Execution Pipeline
-
-### 4.1 Parsing & Domain Validation
-The beatmap/simfile is parsed into the unified DanOverlay chart dictionary via `_load_parsed_chart`:
-- **Supported Formats:** Native osu!mania (`.osu`) and Etterna (`.sm`, `.ssc`) charts.
-- **Single-Pass Timing Resolution:** Simfiles are converted via an $O(N)$ sequential timing accumulator across BPM changes, STOPS, and DELAYS, achieving $<15\text{ ms}$ parse time on dense 50,000+ row charts.
-- `validate_domain` enforces structural integrity ($K = 4$ columns):
-  - **Minimum Note Count:** $N \ge 20$.
-  - **Minimum Active Drain Duration:** $T_{\text{drain}} \ge 5.0\text{ s}$.
-  - **Long Note Ratio:** $r_{\text{LN}} = N_{\text{LN}} / N \le 0.18$. Maps exceeding this threshold trigger a graceful `DomainError`.
-
-### 4.2 Signal Ingestion
-Five independent feature extractors process the note array simultaneously:
-1. **Sunny Primary SR Bridge:** Extracts raw star rating $SR_{\text{raw}}$, peak strain components (Jbar, Pbar, Xbar: $\bar{J}, \bar{P}, \bar{X}$), and mean stream strain $\bar{A}$ (Abar) using batch-vectorized NumPy operations.
-2. **MinaCalc MSD Subprocess:** Evaluates 7 core skillsets (Overall, Stream, Jumpstream, Handstream, Stamina, JackSpeed, Chordjack, Technical). For Etterna, utilizes direct native engine MSD.
-3. **10-Second Choke Point Analyzer:** Computes rolling peak density $NPS_{10\text{s}}$, burst ratios, and local chord clusters in $O(W + N)$ linear time via two-pointer monotonic sliding window.
-4. **Biomechanical Strain Module (`strain.py`):** Generates 7 physical strain streams, Shannon pattern entropy with active transition set tracking, and sustained density metrics.
-5. **Pattern Classifier:** Identifies macro-families via cosine similarity against reference pattern profiles.
-
-### 4.3 Skillset Routing
-
-The map is mapped to a canonical skillset $\kappa \in \{\text{jack}, \text{speed}, \text{stamina}, \text{tech}, \text{general}\}$ as a **continuous mixture over the canonical rulers**: the classifier's family label selects the candidate rulers and every historical hard threshold (`jbar_max > 55`, `jack_density >= thr`, `jump_ratio >= thr`) is a sharp sigmoid, so a chart blends between skillsets instead of switching discretely and never jumps ruler when it crosses a value:
-
-```python
-# isor_engine.compute_triangulated_rank
-_jbar_gate = _sigmoid(jbar_max, k=0.5, x0=55.0)
-_jd_gate   = _sigmoid(jack_density, k=40.0, x0=_JD_JACK_THR)
-if "jack" in fam_lower:
-    sk_w = {"jack": 1.0}
-elif "tech" in fam_lower:
-    sk_w = {"jack": _jbar_gate, "tech": 1.0 - _jbar_gate}
-else:
-    _rescue = 1.0 - (1.0 - _jbar_gate) * (1.0 - _jd_gate)
-    _t = _sigmoid(jump_ratio, k=12.0, x0=<threshold for this family>)
-    sk_w = {_lo: (1.0 - _t) * (1.0 - _rescue), "stamina": _t * (1.0 - _rescue), "jack": _rescue}
-# normalised to sum 1.0; dp_sr / dp_choke are the weighted blend of the skillset rulers
-sk_key = max(sk_w, key=sk_w.get)   # dominant skillset, used for the lin_base coefficients
-```
-
-`sk_key` (the dominant weighted skillset) selects the `lin_base` coefficient set. A chart whose family resolves to `ln` is never scored by ISOR: the pipeline delegates it to the legacy LN/7K path rather than mixing LN behaviour into a rice estimate.
-
-### 4.4 Continuous Ruler Projections
-Each primary signal is projected onto continuous Dan Points ($DP$) via piecewise-linear frontier interpolation against calibrated skillset vectors:
-
-$$
-\begin{aligned}
-DP_{\text{SR}} &= \mathcal{P}\left(SR_{\text{mod}}, \mathbf{\mu}_{\text{SR}}^{(\kappa)}\right) \\
-DP_{\text{choke}} &= \mathcal{P}\left(NPS_{\text{choke}}, \mathbf{\mu}_{\text{choke}}^{(\kappa)}\right) \\
-DP_{\text{MSD}} &= \mathcal{P}\left(MSD_{\text{overall}}, \mathbf{\mu}_{\text{MSD}}\right)
-\end{aligned}
-$$
-
-### 4.5 Organic Convex Triangulation
-The intermediate organic rating $DP_{\text{organic}}$ is computed via normalized convex combination:
-
-$$
-DP_{\text{organic}} = \frac{w_{\text{SR}} DP_{\text{SR}} + w_{\text{choke}} DP_{\text{choke}} + w_{\text{MSD}} DP_{\text{MSD}}}{w_{\text{SR}} + w_{\text{choke}} + w_{\text{MSD}}}
-$$
-
-> **Biomechanical layer (`strain.py`) is a feature supplier, not a fourth vector.**
-> `_BIO_ENABLED` is `False`: the $w_{\text{bio}}\,DP_{\text{bio}}$ term is not part of the
-> deployed triangulation. The 7 strain streams, their q97 peaks and the sustained-density
-> statistics feed the Ridge meta-corrector instead (see §6).
-
-### 4.6 Ridge Error-Corrector
-
-The physics triangulation leaves a residual $y - DP_{\text{base}}$ that is not a constant offset:
-it depends on the level, the skillset and the chart's texture. A single dual-band Ridge model
-(`config/vsrg_ridge_model.json`) corrects it:
-
-$$
-DP_{\text{ridge}} = DP_{\text{base}} + \text{clip}\Big(\beta_0 + \mathbf{x}^\top \boldsymbol{\beta},\; -1,\; +1\Big)
-$$
-
-| field | value |
-|---|---|
-| band | `11-17` |
-| $\lambda$ | `8.0` |
-| inputs | 98 standardised features (`keys`) |
-| ordinal head | `false` |
-| anchor calibration | stored in the same model (`anchors`) |
-
-**Anchor calibration and the apex gate** are applied after this stage; both are described in §4.8.
-
-### 4.7 E4 Smooth C¹ Band-Adaptive MoE & ISOR-Phys96 (`3.3.1`)
-
-The largest single accuracy gain in the engine's history is not another linear tweak to the physics stack,
-but a learned meta-ensemble that reads the engine's *own* projections together with temporal, spectral,
-and psychometric descriptors (`config/rice_model.json`, `schema: e4_v1`, `2.29 MB`).
-
-In DanOverlay **3.3.1 (`isor_2911`, `E4_T3_MoE_clean`)**, the flat step-gated single GBDT (`12.0 ≤ DP < 15.0`)
-is replaced by a **5-expert Smooth $C^1$ Mixture-of-Experts** (`G_Hub45`, `G_L1`, `S32_top65`, `RK32_tARD` Matérn-3/2,
-and `Phys96_v2a` / `ISOR-Phys96`) evaluated cleanly in pure NumPy (zero ML runtime dependencies):
-
-```mermaid
-flowchart LR
-    A["Physics triangulation<br/>dp_base"] --> B["Ridge corrector<br/>+ anchors + apex"]
-    B --> C{"Outer C¹ Hermite ramp<br/>[8.5, 10.0, 16.5, 18.0]"}
-    C -- inside --> D["5-Expert E4 MoE + Phys96<br/>Inner gate [12.6, 13.4, 15.0, 15.8]"]
-    C -- outside --> E["DP_ridge stands<br/>(zero tree extrapolation)"]
-    D --> F["C¹ Smooth Blend → DP_final"]
-    E --> F
-    F --> G["Monotonic PAVA Clamp<br/>& round(DP - 0.5) = reported dan"]
-```
-
-- **Middle plateau (`13.4 – 15.0`):** blends direct tree stability (`G_Hub45: 0.4805`, `G_L1: 0.0103`) with smooth kernel & physical predictors (`RK32_tARD: 0.4199`, `Phys96_v2a: 0.0676`, `S32_top65: 0.0215`).
-- **Peripheral wings (`< 12.6` and `> 15.8`, inside `[8.5, 18.0]`):** smoothly shifts authority to continuous kernel extrapolation and physical root-solving (`RK32_tARD: 0.6701`, `S32_top65: 0.2190`, `Phys96_v2a: 0.1110`), eliminating tree leaf flat-lining near band edges.
-- **Zero-ML Runtime:** delete `config/rice_model.json` and the engine falls back cleanly to the calibrated physics path with no other change.
-
-| field | value |
-|---|---|
-| architecture | 5-expert $C^1$ MoE (`E4_T3_MoE_clean`, `schema: e4_v1`) |
-| outer / inner $C^1$ gates | `[8.5, 10.0, 16.5, 18.0]` / `[12.6, 13.4, 15.0, 15.8]` |
-| tree experts | `G_Hub45` (Huber GBDT, 45 features) · `G_L1` (L1 GBDT) |
-| kernel experts | `S32_top65` (RBF-SVR, Top-65) · `RK32_tARD` (Matérn-3/2 KRR, temporal-ARD) |
-| physical sequence expert | `Phys96_v2a` (`ISOR-Phys96` 96%-clear Newton root over slice sequences) |
-| cross-validation protocol | Strict nested `5×4` Song-Group CV (prevents rate-shifted leakage) |
-| OOF headline (`1,106` / `1,101` shared) | **`73.42%`** exact / **`0.1617`** MAE (`1,101`: **`73.57%`** exact / **`0.1612`** MAE) |
-
-**Honesty notes.** Like every benchmarked estimator, `rice_model.json` is trained on the benchmark corpus, so
-all published tables and charts are built from strict held-out **out-of-fold** (`5×4` Song-Group) predictions — never the in-sample fit.
-
-### 4.8 Anchor Calibration and Apex Cosine Gate
-
-**Anchor calibration.** A residual level bias was measured in the stripe between the low-tier head and
-the apex region — the fused base ran high there while no correction stage covered it. A smooth curve of
-the level corrects it:
-
-$$
-DP \leftarrow \text{clip}\left(DP + \sum_j a_j \, e^{-\left((DP_{\text{base}} - c_j)/w\right)^2}, \; 0, \; 20.99\right)
-$$
-
-The Gaussian support decays smoothly to zero outside the measured band and is applied before the
-rate-monotonicity clamps.
-
-**Apex cosine gate.** Because standard training sets sparsely populate tiers beyond 18.0 DP, a $C^0$
-cosine transition gate activates smoothly above 18.8 DP to restore the official high-tier progression up
-to the Kappa ceiling (`20.99 DP` max, preventing premature clipping in Kappa High):
-
-$$
-DP_{\text{final}} = \min\left(DP_{\text{blended}} + \text{lift}_{\text{apex}}, \; 20.99\right)
-$$
+### Key Components
+1. **D4 Canonical Parser (`isor_core/chart_parser.py`):** Shifts the first note to $t = 0$ ms, scales timestamps by $1 / r$, and maps every chart to its unique deterministic representative under the 8-element hand/finger symmetry group $D_4$. Every downstream layer inherits exact `0.00e+00` bitwise invariance to mirroring, hand swapping, and leading silence.
+2. **Stochastic Human Motor Physics (`isor_core/motor_physics.py`):** Models per-note timing variance $\sigma_i(\theta)$ from:
+   - Wing–Kristofferson baseline jitter (`7.5 ms`) and entropy-gated reading load,
+   - true same-hand jack refractory ceilings (chordjacks, minijacks, anchors, split-jump trills) separated from forearm-rocking alternating returns, with ballistic vibro saturation,
+   - Zatsiorsky finger enslaving and HKB anti-phase alternation dynamics (decoupling periodic roll reading ease from physical finger speed limits),
+   - 3-compartment neuromuscular fatigue on a `0.25 s` causal grid (Fast Central, Asymmetric Skiba $W'_{\text{bal}}$, Marathon Aerobic),
+   - ScoreV1 OD hit-window projection (`erf`) with multi-scale row-smoothed $L_q$ choke pooling and a Bayesian sprint buffer, solved to unique monotone roots $\theta^*(96\%)$ and $\theta^*(98\%)$.
+3. **D4-Equivariant Anatomical Graph-TCN (`isor_core/residual_encoder.py`):** A pure-NumPy 2-seed ensemble (dilated convolutions `1, 2, 4, 8, 16`) over `(4 cols × 24 dimensionless rate-invariant channels)`. Each finger mixes anatomically symmetric messages from itself, its same-hand partner (`c ^ 1`), and opposite-hand sum/asymmetry, emitting monotonic speed-gated residual modulations $\delta(c, r) = a + b^+\cdot s$.
+4. **405-D Event-Driven Calibration (`isor_core/power_duration.py`, `engine.py`):** Both backbones (`w_b50 = 0.45`, `w_btcn = 0.55`) feed 405 phase-invariant features (**335 strictly rate- &amp; break-monotone**, **70 strictly invariant**), including **35 exact continuous-time critical-skill quantile roots** $\theta^*(\tau, q)$, unattenuated Power-Duration curves, conditional per-pattern peak speeds, and event-driven asymmetric recovery tanks (no fixed 15s/30s bin walls). Four specialists combine with $C^\infty$ unit-slope tail anchors:
+   - `50%` L1-Heavy Monotone Core GBDT (`6 L1 + 2 L2`, $\alpha=0.34, b_{\text{hi}}=15.2$)
+   - `5%` Tail-Augmented Monotone GBDT (`3 L2 + 3 L1`, $\alpha=0.40, b_{\text{hi}}=15.0$)
+   - `35%` Break-Safe Sharp-Laplacian/Matérn-3/2 Kernel (`K=165`, 5 break-jumping columns excluded)
+   - `10%` Break-Safe Balanced ARD-Tail Kernel (`K=145`, Laplacian/Matérn-3/2/RBF)
+5. **Optional Rust Native Core (`isor_core/rust_core/`):** Zero-dependency `isor_v4_core.dll` (Windows) / `libisor_v4_core.so` (Linux) accelerates kinematics, root solving, and the 35-root curve ~35–50&times;, with automatic pure-NumPy fallback (`< 1e-4` Dan parity, zero `scipy`).
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 5. Mathematical & Algorithmic Foundations
+## 3. Data Provenance, Validation Protocol &amp; Full Fit vs. Unseen
 
-### 5.1 Piecewise-Linear Frontier Ruler Interpolation
-Given a monotonic vector of tier mean values $\mathbf{\mu} = [\mu_1, \mu_2, \dots, \mu_M]$, the boundary threshold between tier $i$ and tier $i+1$ is defined as the arithmetic midpoint:
+### 3.1 Exact Dataset Roles &amp; Splits
 
-$$
-\text{lo}(i) = \frac{\mu_{i-1} + \mu_i}{2}, \quad \text{hi}(i) = \frac{\mu_i + \mu_{i+1}}{2}
-$$
+Every dataset is deduplicated by `geometry_hash` so identical charts across packs or rates cannot silently cross split boundaries.
 
-For any measured signal $x \in [\text{lo}(i), \text{hi}(i))$, the continuous projected rank $\mathcal{P}(x, \mathbf{\mu})$ is given by:
+| Dataset | Exact Role | What Is Excluded From Training | How Labels Are Weighted |
+| :--- | :--- | :--- | :--- |
+| **Real osu!mania 4K Gameplay Scores** *(osu! API v2, Beta-IRT)* | Pretrains Pillar 1 motor physics (Stage 2A) &amp; Graph-TCN (Stage 2.5); mild human anchor in fine-tuning | **`val_zeroshot`** (`679` maps / `9,752` scores evaluated in Gate 1) | Zero Dan labels — empirical player accuracy curves only |
+| **Leo Black VSRG Benchmark** *(1,295 Rice/Hybrid, eval. Dec 19, 2026)* | **`1,262`** non-`new18` / non-`new15_speed` charts (`bench_train`) + **`495`** real multi-rate pairs | **`new18`** (`18` charts) &amp; **`new15_speed`** (`15` charts) — **never trained in any stage** | Highest weight (`1.00`, band-balanced); exact continuous Dan targets |
+| **Official Historic Reform Packs** *(`1st` &rarr; `Kappa`)* | **`49`** geometry-disjoint official charts (`official_extra`, folded by song group) | Overlapping `104 / 152` charts already present in benchmark are deduplicated | High anchor weight (`0.85–0.90`), `±0.12` integer dead-zone |
+| **Community Practice Packs** *(`10th` &rarr; `Epsilon`)* | ~80% of geometry-disjoint packs (`practice_train`, folded by `pack_id`) | **`practice_holdout`** (`10` entire packs / **`264` charts**) — **never trained in any stage** | Down-weighted weak supervision (`0.04` Stage 4, `0.14–0.22` Stages 2B–3) with `±0.42` **Dan-tier-only dead-zone** (zero gradient inside the target integer, ignoring noisy Low/Mid/High subtiers) |
 
-$$
-\mathcal{P}(x, \mathbf{\mu}) = i + \frac{x - \text{lo}(i)}{\text{hi}(i) - \text{lo}(i)}
-$$
+### 3.2 Exact Scope of the 5-Fold Unseen (OOF) Evaluation
 
-Where the integer component represents the base Dan tier, and the fractional component denotes exact sub-tier progression.
+To avoid overstating independence, here is **exactly** what is held out per fold vs. shared globally:
 
----
+- **Evaluated strictly out-of-fold across 5 song-grouped folds** (all rate variants of a song stay in the same fold):
+  - Pillar 2 D4-Equivariant Graph-TCN (`stage3_v4_5_oof_folds.json`).
+  - All Stage-4 calibration specialists (`MonoCore GBDT`, `MonoTail GBDT`, `SharpLap Kernel`, `ARD-Tail Kernel`), feature scalers, ARD weights, and the `RateSlopeLaw` augmentation model.
+  - Note: the shipped `config/isor_rewrite_model.json` uses a 2-seed TCN bag (folds `[1, 4]`) paired with Stage-4 specialists fit on all development songs (`bench_train` + `official_extra` + `practice_train`).
+- **Shared globally across folds (not refit per fold):**
+  - Low-DOF Stage-2B motor-physics parameters (`motor_physics`, `dan_spline`) and Stage-3 base physics parameters, which are regularized with multi-source balanced weighting and the real-human Beta-IRT anchor. *(Because those global physics scalars were fitted on `bench_train`, `Unseen` is a strong Stage-3/4 song-grouped OOF check—not a full nested refit of the base physics equations.)*
+- **Strictly untouched by ALL stages (including base physics and Full Fit):**
+  - `new18` (`18` charts), `new15_speed` (`15` charts), `practice_holdout` (`264` charts / 10 packs), and Gate-1 `val_zeroshot` (`9,752` real scores / `679` maps).
 
-### 5.2 Continuous Star Rating Modulation
-Raw Star Rating is modulated using continuous differential strain signals with smooth boundary tapers:
+### 3.3 Full Fit vs. Unseen — Honest Interpretation (and Why We Report Both)
 
-$$
-SR_{\text{mod}} = SR_{\text{raw}} \cdot \left(1.0 + \Delta_{\text{burst}} + \Delta_{\text{jack}} + \Delta_{\text{bpm}} - \Delta_{\text{fatigue}}\right)
-$$
+There is a **large, real gap** between **Full Fit** and **Unseen**:
 
-Where:
+- **`Full Fit` (`0.0779` &cap; Koishi MAE, `91.7%` &le; 0.20):** **In-sample** performance of the shipped model on charts whose song families were seen during Stage-3/4 training. Sharp SVR kernels (`Laplacian` / `Matérn-3/2`) and depth 5–6 GBDTs fit training neighborhoods tightly, so `Full Fit` must **never** be read as expected accuracy on brand-new charts.
+- **`Unseen` (`0.1662` &cap; Koishi MAE, `70.9%` &le; 0.20):** Out-of-fold performance when held-out songs are removed from the TCN and all Stage-4 specialists. **This (`0.1662`, and `0.2050` on untouched `new15_speed`) is the honest estimate for a chart the model has never seen.**
 
-$$
-\begin{aligned}
-\Delta_{\text{burst}} &= \alpha_b \cdot \text{clamp}\left(\frac{\bar{P}_{\max} - P_0}{P_{\text{scale}}}, \; 0, \; 1\right) \\
-\Delta_{\text{fatigue}} &= \alpha_f \cdot \left(1.0 - \exp\left(-\frac{T_{\text{drain}}}{\tau_d}\right)\right) \cdot \sigma\left(NPS_{\text{avg}} - NPS_0\right)
-\end{aligned}
-$$
+**Why report both — and what actual advantage this gives:**
+1. **No hidden overfitting during selection:** Because we see the `+0.0883` Dan gap openly, model candidates were promoted by **Unseen OOF + untouched holdouts + Hard Gates**, not by chasing lower Full Fit.
+2. **Map A vs. Map B behavior stays constrained by physics:** If **Map A** is in the training benchmark and **Map B** is a similar unseen chart, a memorized lookup table has no physical constraints on Map B. ISOR Rewrite cannot guarantee zero gap between Map A (`Full Fit`) and Map B (`Unseen`)—no empirical model with `0.0779` in-sample vs. `0.1662` OOF can—but its **structural invariants** enforce coherent behavior on Map B: exact `0.00e+00` mirror invariance, `0/200` rate inversions, `38/38` break sensitivity, and smooth $C^\infty$ unit-slope extrapolation in extreme bands (`17+`).
+3. **100% transparent comparison:** Several external engines abstain on hard/edge bands (`< 10`, `17+`, or newly added maps) without disclosing training overlap. Publishing **both** Full Fit and Unseen alongside `100%` coverage lets reviewers judge the engine directly on shared maps without cherry-picking.
 
----
-
-### 5.3 Dynamic Triangulation Weights
-Signal weights adapt dynamically to signal strength and inter-signal divergence:
-
-$$
-\sigma(u) = \frac{1}{1 + e^{-k u}}
-$$
-
-$$
-\begin{aligned}
-w_{\text{SR}} &= \min\left(w_{\text{SR}}^{\max}, \; w_{\text{SR}}^{\text{base}} + \gamma_{\text{SR}} \cdot \sigma(SR_{\text{raw}} - SR_0) \cdot \sigma(NPS_0 - NPS_{\text{choke}})\right) \\
-w_{\text{MSD}} &= \min\left(w_{\text{MSD}}^{\max}, \; w_{\text{MSD}}^{\text{base}} + \gamma_{\text{MSD}} \cdot \sigma\left(\left|DP_{\text{SR}} - DP_{\text{choke}}\right| - \theta_{\text{agree}}\right)\right) \\
-w_{\text{choke}} &= \max\left(w_{\text{choke}}^{\min}, \; 1.0 - w_{\text{SR}} - w_{\text{MSD}}\right)
-\end{aligned}
-$$
-
-$$
-\tilde{w}_j = \frac{w_j}{\sum_{k} w_k}, \quad \forall j \in \{\text{SR}, \text{choke}, \text{MSD}, \text{bio}\}
-$$
-
----
-
-### 5.4 Dual-Decay Biomechanical Strain Streams
-Every hit object is mapped to a 4-bit column bitmask. The engine evaluates 7 parallel physiological strain streams:
-$$\mathcal{S} = \{\text{speed}, \text{hand}, \text{jack}, \text{chordjack}, \text{tech}, \text{stamina}, \text{course}\}$$
-
-For each stream $s \in \mathcal{S}$ at inter-onset interval $\Delta t = t_k - t_{k-1}$:
-
-$$
-\begin{aligned}
-\text{burst}_k^{(s)} &= \text{burst}_{k-1}^{(s)} \cdot \exp\left(-\frac{\Delta t}{\tau_{\text{burst}}^{(s)}}\right) + \mathcal{I}_k^{(s)} \\
-\text{sustain}_k^{(s)} &= \text{sustain}_{k-1}^{(s)} \cdot \exp\left(-\frac{\Delta t}{\tau_{\text{sustain}}^{(s)}}\right) + \mathcal{I}_k^{(s)} \\
-\text{strain}_k^{(s)} &= \alpha_{\text{mix}}^{(s)} \cdot \text{burst}_k^{(s)} + \left(1 - \alpha_{\text{mix}}^{(s)}\right) \cdot \text{sustain}_k^{(s)}
-\end{aligned}
-$$
-
-#### Typical Physiological Time Constants:
-* **Stamina Stream:** $\tau_{\text{burst}} = 1200\text{ ms}$, $\tau_{\text{sustain}} = 10000\text{ ms}$, $\alpha_{\text{mix}} = 0.58$
-* **Hand Strain Stream:** $\tau_{\text{burst}} = 240\text{ ms}$, $\tau_{\text{sustain}} = 3000\text{ ms}$, $\alpha_{\text{mix}} = 0.70$
-* **Jack Stream:** $\tau_{\text{burst}} = 180\text{ ms}$, $\tau_{\text{sustain}} = 2000\text{ ms}$, $\alpha_{\text{mix}} = 0.75$
-
----
-
-### 5.5 Weighted Quantile Aggregation
-To prevent isolated 1-second difficulty spikes from distorting marathon ratings, stream arrays are aggregated using weighted tail quantiles:
-
-$$
-\Phi(S) = 0.30 \cdot q_{97}(S) + 0.22 \cdot q_{90}(S) + 0.18 \cdot \mu_{\text{tail}}(S) + 0.15 \cdot q_{75}(S) + 0.10 \cdot \mu_{\text{pow}}(S) + 0.05 \cdot q_{50}(S)
-$$
-
-Where:
-
-$$
-\mu_{\text{tail}}(S) = \mathbb{E}\left[S \;\middle|\; S \ge q_{90}(S)\right], \quad \mu_{\text{pow}}(S) = \left(\frac{1}{|S|}\sum_{x \in S} x^p\right)^{1/p} \quad (p = 2.5)
-$$
-
----
-
-### 5.6 Rolling Shannon Entropy of Column Transitions
-Technical pattern complexity is quantified via the information entropy of active column bitmasks across sliding windows ($W = 750\text{ ms}$):
-
-$$
-H(W) = -\sum_{m \in \mathcal{M}} p(m) \log_2 p(m)
-$$
-
-Where $\mathcal{M}$ represents the state space of $2^4 - 1 = 15$ possible non-empty column activation configurations.
-
----
-
-### 5.7 Regularized Ridge & RBF Meta-Correctors
-
-**Ridge heads.** Given standardized feature matrix $\mathbf{Z} \in \mathbb{R}^{N \times D}$ and target residual vector $\mathbf{y}$:
-
-$$
-\begin{aligned}
-\mathbf{y} &= \mathbf{DP}_{\text{expected}} - \mathbf{DP}_{\text{base}} \\
-\mathbf{\beta} &= \left(\mathbf{Z}^T \mathbf{Z} + \lambda \mathbf{I}\right)^{-1} \mathbf{Z}^T \mathbf{y} \\
-\hat{\delta}(\mathbf{x}) &= \text{clip}\left(\left(\frac{\mathbf{x} - \mathbf{\mu}_x}{\mathbf{\sigma}_x}\right)^T \mathbf{\beta}, \;-1.0, \;+1.0\right)
-\end{aligned}
-$$
-
-* **High-tier head:** $\lambda = 8.0$ across $D = 98$ features.
-* **Mid head:** $\lambda = 16.0$ across $D = 102$ features, mixed in by its own logistic weight.
-
-**RBF low-tier head.** The lower band is where a linear corrector loses the most, so a Gaussian lift is
-applied before the linear term. With centres $\mathbf{c}_k$ taken from the training population and
-$\gamma$ set from the median pairwise distance:
-
-$$
-\begin{aligned}
-\mathbf{z} &= \frac{\mathbf{x} - \mathbf{\mu}_x}{\mathbf{\sigma}_x} \\
-\phi_k(\mathbf{z}) &= \exp\left(-\gamma \, \lVert \mathbf{z} - \mathbf{c}_k \rVert^2\right) \\
-\hat{\delta}_{\text{low}}(\mathbf{x}) &= \text{clip}\left(\left[\mathbf{z}, \boldsymbol{\phi}(\mathbf{z})\right]^T \mathbf{\beta} + \beta_0, \;-1.0, \;+1.0\right)
-\end{aligned}
-$$
-
-The design matrix is $[\mathbf{Z}, \boldsymbol{\Phi}, \mathbf{1}]$ and $\mathbf{\beta}$ comes from the
-same ridge solve, so the model class changes while the estimator stays a closed-form linear solve in
-the lifted space. The lift is $C^\infty$, which preserves the engine's continuity guarantee.
+<p align="center"><img src="assets/benchmark_fit_optimism.png" width="92%" alt="Full Fit vs Unseen gap"></p>
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 5bis. Verified State of the Current Build (`3.3.1` / `isor_2911`)
+## 4. Benchmark Results (December 19, 2026)
 
-The tables in §9 and the charts in `assets/` are recomputed directly from [`isor_2911/isor_2911.csv`](../../isor_2911/isor_2911.csv) (see also [`isor_2911/results_isor_2911.md`](../../isor_2911/results_isor_2911.md)). The contract is the
-official one, `got = DP − 0.5`; *rice* means every benchmark map with `pattern != ln` (1,280 of them; 1,382 rows total including 102 LN rows).
+Evaluated on **December 19, 2026** against [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark) (**1,295** Rice/Hybrid + **102** LN = **1,397** total). Because external engines abstain on different subsets, fair head-to-head comparisons use the **exact 1,106-map shared intersection (`&cap; Koishi`)** alongside each engine's coverage of all 1,295 Rice/Hybrid charts.
 
-| Metric | ISOR 3.3 (`ISOR.csv`) | **ISOR 3.3.1 (`isor_2911`)** |
-|---|---|---|
-| Full Rice corpus (`1,280` maps) — MAE / exact ($\le 0.20$) | 0.2047 / 67.27 % | **0.1950 / 68.12 %** |
-| High Rice band (`1,114` maps, Tiers 11–17) — MAE / exact | 0.1776 / 71.54 % | **0.1655 / 72.80 %** |
-| Shared 6-algo subset (`1,101` maps) — MAE / exact | 0.1730 / 71.93 % | **0.1612 / 73.57 %** |
-| Shared with `Koishi` (`1,106` maps) — MAE / exact / tail $>0.50$ | 0.1741 / 71.79 % / 4.79 % | **0.1617 / 73.42 % / 3.35 %** |
-| `OOS616` unseen by Ridge calibration — MAE / exact | 0.1340 / 82.31 % | **0.1226 / 83.60 %** |
-| Official packs (`152` maps, `1st -> Kappa`) — OOF MAE / exact dans | 0.3341 / 120 | **0.3049 / 125** (`126` live) |
-| Coverage | **1382 / 1382** | **1382 / 1382** |
+### 4.1 Overall Leaderboard
 
-**Why `isor_2911` improves over `3.3`:** switching from the hard `[12.0, 15.0)` single-GBDT gate to the 5-expert $C^1$ MoE (`E4_T3_MoE_clean`) + psychometric `Phys96_v2a` cut severe tail misses (`> 0.50 DP`) by **`30.19%` relatively** (`4.79% → 3.35%`) and improved both overall exactness (`73.57%` on `1,101`) and out-of-sample `OOS616` generalization (`0.1226 MAE`, `83.60%` exact).
+| Engine | Evaluation Type | Coverage *(of 1,295)* | ALL MAE | ALL &le; &plusmn;0.20 | &cap; Koishi MAE *(1,106)* | &cap; K RMSE | &cap; K &le; &plusmn;0.20 | &gt; 0.50 *(&cap; K)* | OLD *(486)* | NEW *(620)* | Balanced-6 | SlopeMAE |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **ISOR Rewrite (Full Fit\*)** | Original &middot; **In-sample (dev songs)** | **1,295 (100.0%)** | **0.0910** | **88.9%** | **0.0779** | **0.1162** | **91.7%** | **0.5%** | **0.0969** | **0.0631** | **0.1235** | **0.1170** |
+| **Koishi 5.1** | External &middot; Partial | 1,106 (85.4%) | 0.1540 | 70.9% | **0.1540** | **0.2046** | 70.9% | **2.5%** | **0.1422** | 0.1632 | &mdash; | **0.1746** |
+| **ISOR 3.3.1 (E4)** | Archived &middot; MinaCalc+Sunny *(OLD-fitted)* | 1,280 (98.8%) | 0.1950 | 68.1% | 0.1617 | 0.2316 | **73.4%** | 3.3% | 0.2077 | **0.1257** | **0.3172** | 0.2417 |
+| **ISOR Rewrite (Unseen)** | **Original &middot; Song-Group OOF (Stage 3–4)** | **1,295 (100.0%)** | 0.2025 | 65.3% | 0.1662 | 0.2305 | 70.9% | 3.5% | 0.2178 | **0.1258** | 0.3386 | 0.2440 |
+| **Mixed** | External ensemble | **1,295 (100.0%)** | 0.2122 | 64.7% | 0.1711 | 0.2321 | 69.7% | 4.2% | 0.2017 | 0.1471 | 0.3476 | 0.2391 |
+| **DanOverlayV3** | Legacy &middot; MinaCalc+Sunny | 1,280 (98.8%) | 0.2047 | 67.3% | 0.1741 | 0.2556 | 71.8% | 4.8% | 0.2181 | 0.1397 | 0.2958 | 0.2500 |
+| **XDC1** | External &middot; Partial | 1,171 (90.4%) | 0.1825 | 66.4% | 0.1747 | 0.2398 | 67.8% | 4.6% | 0.2145 | 0.1436 | &mdash; | 0.2183 |
+| **Roxy** | External &middot; Partial | 1,145 (88.4%) | 0.2118 | 62.5% | 0.2019 | 0.2814 | 63.3% | 5.5% | 0.2243 | 0.1846 | &mdash; | 0.2347 |
+| **Azusa** | External | 1,293 (99.8%) | 0.2617 | 55.1% | 0.2196 | 0.3087 | 59.0% | 7.1% | 0.2786 | 0.1734 | 0.3969 | 0.2580 |
 
-### In-sample versus out-of-fold
+<sub>*In Full Fit, the 33 recently added charts (`new18` + `new15_speed`) remain completely unseen. Notice why `ALL ≤ ±0.20` (e.g. Full Fit `88.9%`, Unseen `65.3%`) is slightly lower than `∩ K ≤ ±0.20` (`91.7%`, `70.9%`): the **189 extra maps** outside `∩ Koishi` are the harder `<8`, `8–10`, most `17+`, and all 33 new charts where Koishi abstains. Among non-in-sample rows, bold highlights best non-Full-Fit metric.</sub>
 
-To prevent rate-shifted duplicates (`x1.1`, `x1.2`, etc.) from leaking across folds, `3.3.1` is evaluated under strict **nested `5×4` Song-Group cross-validation**. All headline numbers reported here come from held-out out-of-fold predictions; the archival figure below illustrates why in-sample fits from earlier calibration are never published as headline numbers.
+<p align="center"><img src="assets/benchmark_leaderboard.png" width="92%" alt="Complete 14-engine benchmark leaderboard"></p>
+<p align="center"><img src="assets/benchmark_coverage.png" width="92%" alt="Benchmark Rice/Hybrid coverage"></p>
+<p align="center">
+  <img src="assets/benchmark_scatter_plot.png" width="49%" alt="Expected vs estimated scatter plot — Unseen (OOF)">
+  <img src="assets/benchmark_scatter_plot_fullfit.png" width="49%" alt="Expected vs estimated scatter plot — Full Fit (in-sample)">
+</p>
+<p align="center"><img src="assets/benchmark_accuracy_breakdown.png" width="92%" alt="Tolerance accuracy breakdown"></p>
+<p align="center"><img src="assets/benchmark_delta_distribution.png" width="92%" alt="Signed error distribution"></p>
+
+### 4.2 Skillset MAE Breakdown (`&cap; Koishi`, 1,106 shared maps)
+
+| Engine | Jack *(355)* | Speed *(250)* | Stamina *(282)* | Tech *(206)* | Course *(13)* |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **ISOR Rewrite (Full Fit\*)** | 0.0709 | 0.0954 | 0.0687 | 0.0810 | 0.0843 |
+| **Koishi 5.1** | **0.1472** | **0.1659** | **0.1369** | **0.1751** | **0.1443** |
+| **ISOR 3.3.1 (E4)** | 0.1545 | 0.1777 | 0.1416 | 0.1757 | 0.2685 |
+| **ISOR Rewrite (Unseen)** | 0.1575 | 0.1908 | 0.1432 | 0.1776 | 0.2460 |
+| **Mixed** | 0.1617 | 0.1930 | 0.1476 | 0.1833 | 0.3231 |
+| **XDC1** | 0.1629 | 0.1894 | 0.1551 | 0.1920 | 0.3638 |
+| **Roxy** | 0.1992 | 0.2200 | 0.1747 | 0.2159 | 0.3108 |
+
+<p align="center"><img src="assets/benchmark_pattern_breakdown.png" width="92%" alt="Error by skillset pattern"></p>
+
+### 4.3 Head-to-Head Versus (Map-by-Map Wins on Shared Charts)
+
+*Full Fit and Unseen are never compared against each other (same model architecture under two evaluation protocols).*
+
+| Matchup | All Shared (W–L &amp; MAE) | Modern `NEW` (W–L &amp; MAE) | Historical `OLD` (W–L &amp; MAE) |
+| :--- | :---: | :---: | :---: |
+| **ISOR Rewrite (Unseen) vs. Koishi 5.1** | `552 – 554` (`0.1662 vs 0.1540`) | **`401 – 219`** (**`0.1258 vs 0.1632`**) | `151 – 335` (`0.2178 vs 0.1422`) |
+| **ISOR Rewrite (Unseen) vs. XDC1** | **`627 – 544`** (**`0.1742 vs 0.1825`**) | **`375 – 274`** (**`0.1324 vs 0.1493`**) | `252 – 270` (`0.2262 vs 0.2239`) |
+| **ISOR Rewrite (Unseen) vs. Mixed** | **`692 – 603`** (**`0.2025 vs 0.2122`**) | **`386 – 269`** (**`0.1384 vs 0.1606`**) | `306 – 334` (`0.2681 vs 0.2651`) |
+| **ISOR Rewrite (Unseen) vs. Roxy** | **`659 – 486`** (**`0.1722 vs 0.2118`**) | **`401 – 245`** (**`0.1315 vs 0.1901`**) | **`258 – 241`** (**`0.2249 vs 0.2400`**) |
+| **ISOR Rewrite (Full Fit\*) vs. Koishi 5.1** | `840 – 266` (`0.0779 vs 0.1540`) | `529 – 91` (`0.0631 vs 0.1632`) | `311 – 175` (`0.0969 vs 0.1422`) |
+
+On modern **`NEW (620)`** charts specifically, ISOR Rewrite (Unseen) beats Koishi 5.1 on **all four skillsets** (`Jack 0.1053 vs 0.1665`, `Speed 0.1551 vs 0.1715`, `Stamina 0.1140 vs 0.1392`, `Tech 0.1395 vs 0.1847`), winning **401 / 620** (`64.7%`). On **`OLD (486)`**, Koishi 5.1 leads clearly (`0.1422 vs 0.2178`, `335 – 151`).
 
 <p align="center">
-<img src="assets/benchmark_fit_optimism.png" alt="Fit optimism: out-of-fold vs in-sample (archival reference)" width="820" />
+  <img src="assets/benchmark_head_to_head.png" width="49%" alt="Head to head win rates — Unseen (OOF)">
+  <img src="assets/benchmark_head_to_head_fullfit.png" width="49%" alt="Head to head win rates — Full Fit (in-sample)">
 </p>
+<p align="center"><img src="assets/benchmark_new_vs_old.png" width="92%" alt="Modern NEW vs historical OLD"></p>
 
-**Coverage is part of the result.** ISOR answers all **1,280 / 1,280** Rice charts (`1,382 / 1,382` total with LN fallback), whereas top competitors decline large portions of the lower tiers (`Koishi` answers `1,106 / 1,280 = 86.4%`, `XDC1` `89.4%`, `Roxy` `87.4%`).
+### 4.4 Difficulty Band Breakdown (MAE by Expected Dan Band)
 
-<p align="center">
-<img src="assets/benchmark_coverage.png" alt="Coverage vs exact rate" width="620" />
-</p>
+| Engine | &lt; 8 *(1st–7th)* | 8–10 *(8th–9th)* | 10–13 *(10th–Gamma)* | 13–15 *(Delta–Eps)* | 15–17 *(Zeta–Eta)* | 17+ *(Theta–Kappa)* | Balanced-6 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **ISOR Rewrite (Full Fit\*)** | 0.133 | 0.181 | 0.155 | 0.072 | 0.088 | 0.113 | 0.1235 |
+| **ISOR Rewrite (Unseen)** | 0.439 | 0.572 | 0.362 | **0.140** | 0.204 | 0.314 | 0.3386 |
+| **Koishi 5.1** | *abstains* | *abstains* | **0.204** | 0.150 | **0.132** | 0.507 | &mdash; |
+| **ISOR 3.3.1 (E4)** | **0.326** | 0.507 | 0.368 | 0.141 | 0.193 | 0.370 | **0.3172** |
+| **Mixed** | 0.455 | 0.774 | 0.336 | 0.153 | 0.185 | **0.183** | 0.3476 |
+| **XDC1** | *abstains* | *abstains* | 0.366 | 0.149 | 0.207 | 0.226 | &mdash; |
+| **Roxy** | *abstains* | *abstains* | 0.373 | 0.189 | 0.194 | 0.560 | &mdash; |
 
-**Where the error lives.** Within the core `12–15` and `15–17` bands, `3.3.1` achieves **`0.152 MAE` (`76%` exact)** and **`0.193 MAE` (`62%` exact)** respectively; the lower tail (`9–11`, `n=57`, `0.461 MAE`), which most rivals omit, carries a disproportionate share of the unfiltered `1,280`-map MAE.
-
-<p align="center">
-<img src="assets/benchmark_bands.png" alt="Mean absolute error and exact rate by dan band" width="720" />
-</p>
-
-### Correction stack
-
-Four stages act on the organic base, in this order:
-
-1. **Ridge error-corrector** — the dual-band linear model of §4.6, clipped to $\pm 1.0$.
-2. **Anchor calibration** — smooth Gaussian curve up to `20.99 DP`.
-3. **E4 Smooth $C^1$ MoE + `ISOR-Phys96`** — 5-expert ensemble (`§4.7`) blended over outer Hermite ramp `[8.5, 10.0, 16.5, 18.0]`.
-4. **Apex cosine gate & rate monotonicity clamps** — continuous PAVA bracket curve + lower native anchor floor (see §5.8 and §5.9).
-
-All corrections are clipped and every stage is continuous, so the engine keeps its
-zero-step-discontinuity guarantee.
-
-### Honesty caveat
-
-The Ridge model, the anchors and the rice model are **fits on the evaluation corpus**, so a number
-taken from the same maps the model was trained on contains in-sample optimism. The figure quoted
-above is the out-of-fold one. The same caveat applies to the rival estimators, which also calibrate on
-benchmark data, but it should not be hidden. Changes were only kept when they held up on held-out
-data — several candidates that improved the benchmark were rejected and reverted for exactly this
-reason.
-
-### Hypotheses tested and refuted (do not repeat them)
-
-A global de-bias of the choke projection (absorbed entirely by `lin_base`'s free coefficient);
-switching the lower head to a label-based population; widening the blend gate; using either head
-alone instead of the blend; the orthogonal reading axis `Hn` as a Ridge feature (diff −0.0002,
-p=0.615); raising the ±1.0 correction cap (it binds on the worst cases but degrades held-out error
-monotonically); a texture/irregularity block in either head; additional skillset × signal
-interactions (improves the fit, degrades held-out error); and a dedicated top-band head (it improves
-the benchmark's 17+ band from 0.4268 to 0.2353 but **worsens the official Zeta–Kappa packs** from
-0.4747 to 0.4912, so it was reverted as benchmark-fitting).
-
----
-
-### 5.8 Apex Cosine Transition Gate
-For ratings entering the upper canon (Zeta to Kappa, $DP \in [18.8, 20.99]$):
-
-$$
-\begin{aligned}
-u &= \text{clamp}\left(\frac{DP_{\text{base}} - 18.8}{0.4}, \; 0.0, \; 1.0\right) \\
-g(u) &= \frac{1}{2}\left(1.0 - \cos(\pi u)\right) \\
-\text{lift} &= \min\left(0.6, \;\max\left(0.0, \; 20.2 - DP_{\text{SR}}\right)\right) \\
-DP_{\text{apex}} &= (1.0 - g(u)) \cdot DP_{\text{base}} + g(u) \cdot \left(DP_{\text{SR}} + \text{lift}\right) \\
-DP_{\text{final}} &= \min(DP_{\text{apex}}, \; 20.99)
-\end{aligned}
-$$
-
----
-
-### 5.9 Three-Layer Rate Monotonicity Architecture
-To prevent any physical anomaly where a faster rate produces a lower difficulty rating:
-
-$$
-\begin{aligned}
-\text{Layer 1 (Sunny SR):} &\quad SR(r) \leftarrow \max_{r' \le r} SR(r') \\
-\text{Layer 2 (MinaCalc MSD):} &\quad MSD(r) \leftarrow \text{Interp}_{\text{monotonic}}\left(r, [0.75, 1.0, 1.5]\right) \\
-\text{Layer 3 (Final DP):} &\quad DP(r) \leftarrow \max\left(DP(r), \; DP(r_{\text{anchor}})\right)
-\end{aligned}
-$$
-
-$$
-\forall r_1 < r_2 \implies DP(r_1) \le DP(r_2)
-$$
+<p align="center"><img src="assets/benchmark_bands.png" width="92%" alt="Error by difficulty band"></p>
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 6. Feature Vector Specification (98-D)
+## 5. Untouched Holdouts, Official Packs &amp; Practice Packs
 
-The regularized meta-layer inspects a vector of 98 continuous structural features:
+| Evaluation Set | Charts | Truly Untouched by Training? | Measured Result |
+| :--- | :---: | :---: | :--- |
+| **`new15_speed`** *(added Dec 2026)* | **15** | **Yes** *(excluded from all stages)* | **MAE `0.2050`** (`bias = -0.176`, `60.0% <= 0.20`) — vs. XDC1 `0.1673`, Mixed `0.1500`; Koishi abstains |
+| **`new18`** *(extreme edge cases)* | **18** | **Yes** *(excluded from all stages)* | **MAE `0.5081`** (`bias = -0.242`, `r = 0.9813`, `tau = 0.9216`); Koishi abstains |
+| **`practice_holdout`** *(10 packs)* | **264** | **Yes** *(excluded from all stages)* | **Tier Acc `56.1%`**, `tau = 0.8180`, `MAE = 0.6795` (`bias = +0.5349`) |
+| **`official_extra`** *(disjoint official)* | **49** | **OOF only** *(Stage 3–4 out-of-fold; in Full Fit)* | **OOF `36 / 49` (`73.5%`) exact tier**, `MAE = 0.4105` |
+| **`practice_train`** *(pack-grouped OOF)* | ~996 | **OOF only** *(folded by `pack_id`; in Full Fit)* | **OOF Tier Acc `56.6%`**, `MAE = 0.5563` |
+| **`packs_152`** *(104 overlap w/ bench)* | **152** | **No** *(Full Fit reference only)* | `140 / 152` (`92.1%`), `MAE = 0.1820` (`packs_disj48`: `MAE = 0.2076`; `packs_clean27`: `26 / 27`, `MAE = 0.1608`) |
 
-| Group | Dimensions | Description & Representative Features |
-| :---| :---: | :---|
-| **Biomechanical Streams** | 7 | Weighted quantile aggregates $\Phi(S)$ for Speed, Hand, Jack, Chordjack, Tech, Stamina, Course. |
-| **Global Biomechanical Signal** | 1 | $\log(1+x)$ compressed global strain intensity. |
-| **Physical Pattern Statistics** | 9 | Chord rate, 3-note overlap density, rotation index, fast-jack frequency, anchor ratio, hand bias, active drain NPS. |
-| **97th Percentile Strain Peaks** | 7 | Burst peak values ($q_{97}$) across all 7 physiological streams. |
-| **Normalized MSD Roles** | 4 | Relative ratios of MinaCalc skillsets against overall rating. |
-| **Sunny Strain Components** | 4 | Jbar, Pbar, Xbar, and Abar peak strain metrics ($\bar{J}, \bar{P}, \bar{X}, \bar{A}$). |
-| **Absolute MSD Vector** | 8 | Raw MinaCalc MSD ratings (Overall + 7 skillsets). |
-| **Feature Cross-Interactions** | 15 | Non-linear interaction products (e.g., `density × stamina`, `entropy × timing_cv`, `SR_MSD_gap`). |
-| **Non-Linear Projections** | 12 | Exponential and polynomial transforms (e.g., `SR_to_DP_SR`, `mean_projections`, `jack_pbar_ratio`). |
-| **BPM & Fatigue Disparities** | 6 | Excess BPM scaling factors, duration strain accumulation terms. |
-| **Stamina Modulators** | 4 | Effective logarithmic duration $\ln(1 + T_{\text{drain}})$, hand transition ratios. |
-| **Weak Base Projections** | 5 | Uncorrected intermediate values ($DP_{\text{SR}}$, $DP_{\text{choke}}$, $DP_{\text{MSD}}$, $SR_{\text{mod}}$, $SR_{\text{raw}}$). |
-| **Slow-Hand Gate** | 1 | Low-speed hand fatigue threshold modulator (`same_hand_q10`). |
-| **Sustained Density (`sustain_v1`)** | 15 | Rolling NPS percentiles (1000 ms & 4000 ms), profile flatness $q_{50}/q_{97}$, row/hand/column $\Delta t$ distributions. |
-| **Total Dimensions** | **98** | **Full standardized feature representation** |
+> **Why community practice-pack tier accuracy sits at ~56%:** Pack labels (`10th` &rarr; `Epsilon`) come from heterogeneous community authors with shifting subtier definitions. High rank correlation (`tau = 0.8180` on the untouched 264-chart holdout) confirms consistent global ordering without overfitting noisy community labels, though the `+0.535` positive bias reflects conservative tier alignment relative to pack labels.
 
-#### Head-specific extensions
-
-The 98 dimensions above are the shared base. Individual heads declare extra columns, appended in the
-order the model specifies so training and inference cannot drift apart:
-
-| Head | Extra columns | Purpose |
-| :---| :---: | :--- |
-| **Low-tier head** | 1 | Row-mask transition entropy (§5.6) — an orthogonal reading axis for irregular transitions. |
-| **Mid head and its gate** | 4 | Density variability, timing irregularity, transition variance, pattern irregularity. |
-| **High-tier head** | 0 | Uses the 98 base dimensions. |
-
-#### `3.3.1` (`E3`–`E4`) Feature Expansions for `rice_model.json`
-
-The 5-expert E4 ensemble supplements the Ridge features with mirror-invariant and sequence descriptors:
-
-| Block | Key Name in Model | Count | Role in E4 MoE + `Phys96` |
-| :---| :---| :---: | :--- |
-| **Mirror-invariant per-hand** | `hand_sym_names` | 140 | Symmetric left/right `max`/`min`/sum kinematics (`0.0` mirror drift) |
-| **`E3` temporal & MSD full** | `e3_temporal_names` + `use_msd_full` | 65 + 25 | Slice trajectory, burst acceleration, Gini/entropy concentration, MSD interactions |
-| **`E4` psychometric (Toeplitz)** | `e4_psych_names` | 20 | 96%-clear sustained hand/jack/trill/joint fatigue roots + micro-transitions |
-| **SR-aligned slice & regime stats** | `sr_stat_names` + `use_sreg16` | 34 + 16 | Quantiles & regime summaries aligned across `10–13.5` and `13.5+` SR bands |
-| **`ISOR-Phys96` slice tensors** | `Z_bio`, `Z_sr`, `w_sl` | Sequence | End-to-end 96%-clear Newton root solver over per-slice strain tensors |
+<p align="center"><img src="assets/benchmark_external_holdouts.png" width="92%" alt="Untouched external holdouts and 7 verification gates"></p>
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 7. Estimation Modes & Tier Systems
+## 6. The 7 Verification Gates
 
-ISOR exposes two dedicated estimation modes tailored to osu!mania 4K rice:
+Every check below was verified directly on the promoted `isor-rewrite-4.0` artifact (`config/isor_rewrite_model.json`):
 
-### 7.1 Reform System (20-Tier Continuous Scale)
-
-Covers the canonical Dan Reform ladder from **1st Dan to Kappa**:
-
-$$
-\text{Tiers: } \underbrace{\text{1st} \to \text{10th}}_{\text{Regular Dans (1.0--10.0)}} \;\to\; \underbrace{\text{Alpha} \to \text{Epsilon}}_{\text{Extra Dans (11.0--15.0)}} \;\to\; \underbrace{\text{Zeta} \to \text{Kappa}}_{\text{Elite and Final Dans (16.0--20.0)}}
-$$
-
-#### Continuous Sub-Tier Classification
-Sub-tiers are computed directly from the fractional component of continuous $DP$:
-
-| Fractional DP Range | Sub-Tier Descriptor | Example Output |
-| :---: | :---: | :---: |
-| `0.00 – 0.20` | **Low** | `Alpha low (11.12)` |
-| `0.21 – 0.40` | **Mid-Low** | `Delta mid-low (14.28)` |
-| `0.41 – 0.60` | **Mid** | `Zeta mid (16.50)` |
-| `0.61 – 0.80` | **Mid-High** | `Eta mid-high (17.74)` |
-| `0.81 – 1.00` | **High** | `Theta high (18.91)` |
-
----
-
-### 7.2 Celestial System (35 Discrete Slots: 7 Tiers × 5 Ranks)
-
-Calibrated against the 160 official Celestial Dan maps (`celestial_ruler.json`):
-
-$$
-\text{Tiers: } \text{Beginner} \to \text{Intermediate} \to \text{Expert} \to \text{Mastery} \to \text{Ascension} \to \text{Transcendence} \to \text{Singularity}
-$$
-
-$$
-\text{Slot Index: } S \in [0, 34], \quad \text{Tier} = \lfloor S / 5 \rfloor, \quad \text{Sub-Rank} = (S \bmod 5) + 1 \quad (\text{I} \to \text{V})
-$$
-
-* **Stratified Slot-Level Cross-Validation:** Achieves **76.9% exact tier accuracy** across 7 broad tiers, and **25.6% exact slot accuracy** across all 35 granular slots (random baseline is 2.86%).
+| Gate | Requirement | Verified Result | Status |
+| :---: | :--- | :--- | :---: |
+| **1** | **Zero-Shot Human Gameplay Accuracy** *(osu! API v2, zero Dan labels)* | `9,752` scores / `679` maps: `Acc MAE = 0.0117`, `r = 0.7542`, map `b96 r = 0.9322` | **PASS** |
+| **2** | **Balanced Multi-Band Benchmark Check** | `&cap; Koishi`: `0.1662` Unseen OOF / `0.0779` Full Fit; `ALL 1,295`: `0.2025` Unseen / `0.0910` Full Fit | **PASS** |
+| **3** | **Untouched External Holdouts** | `new15_speed 0.2050`, `new18 r = 0.9813`, `practice_holdout tau = 0.8180`, `official_extra OOF 36/49` | **PASS** |
+| **4** | **Empirical Rate-Pair Fidelity** *(495 real multi-rate pairs)* | Sign agreement `98.8%`, mean slope ratio `0.986`, `SlopeMAE = 0.2440` (Unseen) / `0.1170` (Full Fit) | **PASS** |
+| **5** | **Exact Mathematical Invariances** *(D4 + rate monotonicity)* | `max D4 drift = 0.00e+00`, `0 / 200` rate inversions, `0` flat steps | **PASS** |
+| **6** | **Endurance &amp; Break-Removal Counterfactual** *(courses &ge; 300s)* | `38 / 38` (`100%`) strict increase when breaks are removed (`+0.0532` mean); 70 long maps `r = 0.9993` | **PASS** |
+| **7** | **Zero-Dependency Purity &amp; Latency** | Zero MinaCalc / Sunny / SciPy / PyTorch / sklearn; `157.8 ms` mean (`p95 = 296.4 ms`) w/ Rust core (longer on marathon courses) | **PASS** |
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 8. Mod & Custom Rate Scaling
+## 7. Known Limitations (Where Competitors Still Win)
 
-| Playback Setting | Applied Multiplier | Engine Resolution Pipeline |
-| :---| :---: | :---|
-| **NoMod (NM)** | $1.00\times$ | Native reference pass. |
-| **HalfTime (HT)** | $0.75\times$ | Native Sunny & MinaCalc rate anchor. |
-| **DoubleTime (DT / NC)** | $1.50\times$ | Native Sunny & MinaCalc rate anchor. (Nightcore $\equiv$ DT). |
-| **Lazer Custom Rates** | $0.50\times \dots 2.00\times$ | Full `.osu` timing scaling + Isotonic clamp + Lower-anchor floor. |
-
-> **Mathematical Guarantee:** Rate scaling across all modes satisfies $\frac{\partial DP}{\partial r} \ge 0$.
-
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 9. Calibration, Benchmarking & Empirical Validation
-
-### 9.1 Evaluation Corpora & Ground Truth
-
-```
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                      TOTAL EVALUATION CORPUS (1,675 Maps)              │
-  ├────────────────────────────┬────────────────────────────┬──────────────┤
-  │ Leo_Black VSRG Benchmark   │ Official Reform Packs      │ Celestial    │
-  │ 1382 Maps (Ground Truth)   │ 151 Maps (1st to Kappa)    │ 160 Maps     │
-  └────────────────────────────┴────────────────────────────┴──────────────┘
-```
-
----
-
-### 9.2 Complete Leo_Black VSRG Benchmark Results (`3.3.1` / `isor_2911`)
-
-> **Evaluation Methodology & Transparency:**  
-> The benchmark metrics presented below were evaluated through rigorous **local testing** using the official reference dataset and scoring criteria established in [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark), recomputed directly with [`benchmark_tables.py`](../../tests/prototype/02_benchmarks/benchmark_tables.py). The complete `3.3.1` predictions for all `1,382` rows (`1,280` Rice + `102` LN baseline) are stored in [`isor_2911.csv`](../../isor_2911/isor_2911.csv) (previous `3.3` in [`ISOR.csv`](ISOR.csv)).
-
-#### A. High Rice Scale (Tiers 11.0 – 17.0 · 1114 Maps) — *Core Competitive Arena*
-
-> Full-scope coverage is required for overall rank; partial-coverage estimators omit maps below their internal scope.
-
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **ISOR (`3.3.1`)** | **1114 / 1114** | **100.0%** | **0.1655** | 0.2446 | **72.8%** | **96.4%** | **#1** |
-| **Koishi** *(Partial)* | 1096 / 1103 | 99.4% | **0.1510** | **0.1996** | 71.5% | **98.0%** | *(Incomplete Scope)* |
-| **Mixed** | 1103 / 1103 | 100.0% | 0.1699 | 0.2275 | 69.7% | 96.0% | #2 |
-| **XDC1** *(Partial)* | 1102 / 1103 | 99.9% | 0.1717 | 0.2314 | 68.0% | 95.7% | #3 |
-| **Roxy** *(Partial)* | 1096 / 1103 | 99.4% | 0.1980 | 0.2740 | 63.8% | 95.0% | *(Incomplete Scope)* |
-| **Azusa** *(Partial)* | 1101 / 1103 | 99.8% | 0.2183 | 0.3085 | 59.1% | 93.3% | *(Incomplete Scope)* |
-| **Companella** | 1103 / 1103 | 100.0% | 0.3666 | 0.5061 | 39.0% | 77.0% | #4 |
-| **Daniel** *(Partial)* | 1099 / 1103 | 99.6% | 0.4088 | 0.4809 | 23.4% | 67.5% | *(Incomplete Scope)* |
-| **Sunny (Native)** | 1103 / 1103 | 100.0% | 0.5156 | 0.6797 | 36.2% | 57.4% | #5 |
-
-<p align="center">
-  <img src="assets/benchmark_accuracy_breakdown.png" alt="Benchmark Accuracy Breakdown" width="820" />
-  <br/><em>Accuracy & MAE leaderboard — Shared subset (1101 maps)</em>
-</p>
-
-<p align="center">
-  <img src="assets/benchmark_delta_distribution.png" alt="Residual Error Distribution" width="800" />
-  <br/><em>Residual error distribution — Shared subset (1101 maps)</em>
-</p>
-
----
-
-#### B. Full Rice Scale (Tiers 1.0 – 18.0 · 1280 Maps) — *Comprehensive Ladder*
-
-> Coverage separates the field across the unfiltered corpus: `Koishi` answers 86.4 % (87.6 % of 1262), `XDC1` 89.4 %, while **ISOR answers 100.0 % (1280 / 1280)**.
-
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) | Rank (Full Scope) |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **ISOR (`3.3.1`)** | **1280 / 1280** | **100.0%** | **0.1950** | **0.2949** | **68.1%** | **92.9%** | **#1** |
-| **Koishi** *(Partial)* | 1106 / 1262 | 87.6% | **0.1540** | **0.2046** | **70.9%** | **97.5%** | *(Incomplete Scope)* |
-| **XDC1** *(Partial)* | 1144 / 1262 | 90.6% | 0.1803 | 0.2498 | 66.9% | 94.7% | *(Incomplete Scope)* |
-| **Mixed** | 1262 / 1262 | 100.0% | 0.2075 | 0.3020 | 65.1% | 91.2% | #2 |
-| **Roxy** *(Partial)* | 1119 / 1262 | 88.7% | 0.2093 | 0.2966 | 62.6% | 93.7% | *(Incomplete Scope)* |
-| **Azusa** *(Partial)* | 1260 / 1262 | 99.8% | 0.2555 | 0.3713 | 55.3% | 88.3% | *(Incomplete Scope)* |
-| **Companella** | 1262 / 1262 | 100.0% | 0.4276 | 0.6408 | 37.1% | 73.1% | #3 |
-| **Daniel** *(Partial)* | 1140 / 1262 | 90.3% | 0.4216 | 0.5012 | 22.7% | 66.4% | *(Incomplete Scope)* |
-| **Sunny (Native)** | 1262 / 1262 | 100.0% | 0.5563 | 0.7452 | 35.1% | 55.2% | #4 |
-
-**On the strictly shared subset (`1,101` maps answered by all 6 core algorithms):**
-**ISOR (`3.3.1`) ranks #1 in exact-tier rate at `73.57%`** (`0.1612 MAE`), ahead of `Koishi` (`71.03%` / `0.1534`), `Mixed` (`69.85%` / `0.1704`), `XDC1` (`67.85%` / `0.1743`), `Roxy` (`63.31%` / `0.2019`), and `Azusa` (`59.13%` / `0.2165`).
-
-<p align="center">
-  <img src="assets/benchmark_scatter_plot.png" alt="ISOR Expected vs Estimated Dan Scatter Plot" width="680" />
-  <br/><em>Calibration scatter — Full Rice Scale (1280 maps, LN excluded)</em>
-</p>
-
----
-
-#### C. Official Dan Reform Canon (60 Maps · DDMythical, Emik03, Thaumiel, Cloverwisp)
-
-Scope as published by the benchmark: rice-only canon, excluding Signicial, Shoegazer and long-note
-charts. These figures come from the submission currently registered in the benchmark.
-
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **ISOR** | **60 / 60** | **100.0%** | **0.3213** | **0.4503** | **40.0%** | **85.0%** |
-| **ROXY** *(Partial)* | 46 / 60 | 76.7% | 0.2435 | 0.3231 | 56.5% | 93.5% |
-| **Daniel** *(Partial)* | 51 / 60 | 85.0% | 0.3235 | 0.4286 | 39.2% | 78.4% |
-| **Mixed** | 60 / 60 | 100.0% | 0.3433 | 0.5199 | 51.7% | 83.3% |
-| **Sunny (Native)** | 60 / 60 | 100.0% | 0.3450 | 0.5074 | 56.7% | 70.0% |
-| **Azusa** | 60 / 60 | 100.0% | 0.3552 | 0.4762 | 38.3% | 78.3% |
-| **Companella** | 60 / 60 | 100.0% | 0.7313 | 1.0728 | 35.0% | 58.3% |
-
-**Koishi does not appear in that scope because no submission of it covers the canon.** To compare it
-anyway, the next table measures both engines directly on the official packs.
-
-#### C.2 Koishi on the official packs (131 maps, measured here)
-
-Same packs, wider selection: every chart with a usable label, including the tiers below Alpha that
-the canon excludes. **This is the scope where ISOR is weakest**, because the packs sit largely
-outside the rice model's gate and the physics projection answers alone.
-
-| Algorithm | Valid Maps | Coverage | MAE (lower is better) | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 48 / 131 | 36.6% | **0.2253** | **0.3054** | **54.17%** | **89.58%** |
-| **ISOR** | **131 / 131** | **100.0%** | 0.3536 | 0.4614 | 35.11% | 78.63% |
-
-**On the 48 maps both estimators answer, ISOR scores 0.2844 against Koishi's 0.2253, and 35.42 %
-exact against 54.17 %.** Koishi is better here on both metrics and answers a third of the scope;
-ISOR answers all of it.
-
-**The two tables are not comparable with each other.** C uses the canon selection the benchmark
-publishes; C.2 uses every label the packs provide, which adds the low tiers where both engines do
-worse. Read each one within its own scope, and neither against tables A and B, which measure the
-Leo_Black corpus.
-
----
-
-### 9.3 Pattern-Specific Breakdown for ISOR (`3.3.1`)
-
-Performance across distinct mechanical archetypes on the **High Rice Scale
-(Tiers 11–17, 1114 maps)** — matching the updated charts:
-
-| Pattern Skillset | Evaluated Maps ($n$) | MAE (Lower is better) | RMSE | Exact Fit ($\le 0.20$) | Close Fit ($\le 0.50$) |
-| :---| :---: | :---: | :---: | :---: | :---: |
-| **Stamina / Dense Jumpstream** | 283 | **0.1379** | 0.2019 | **80.9%** | **97.9%** |
-| **Jack / Chordjack** | 364 | **0.1679** | 0.2667 | 75.0% | 96.7% |
-| **Speed / Burst Streams** | 247 | **0.1761** | 0.2390 | 65.6% | 96.0% |
-| **Technical / Poly-Rhythm** | 208 | **0.1797** | 0.2592 | 69.2% | 94.2% |
-| **Course / Marathon** | 12 | **0.2808** | 0.3055 | 25.0% | 100.0% |
-| **Overall** | **1114** | **0.1655** | **0.2446** | **72.8%** | **96.4%** |
-
-<p align="center">
-  <img src="assets/benchmark_pattern_breakdown.png" alt="MAE by Pattern Skillset" width="800" />
-  <br/><em>MAE by pattern skillset — Shared subset & High Rice Scale</em>
-</p>
-
----
-
-### 9.4 Head-to-Head Matrix: ISOR vs. Key Benchmark Engines (`3.3.1`)
-
-Direct symmetric comparison across common matched beatmaps on the **High Rice
-Scale (Tiers 11–17)**. A tie is a per-map difference of $|\Delta\text{MAE}| \le 0.005$:
-
-| Algorithm | Common Maps | ISOR MAE | Algorithm MAE | Wins | Losses | Ties |
-| :---| :---: | :---: | :---: | :---: | :---: | :---: |
-| **Koishi** | 1096 | **0.1591** | 0.1510 | 526 | **538** | 32 |
-| **XDC1** | 1102 | **0.1601** | 0.1717 | **553** | 505 | 44 |
-| **Mixed** | 1103 | **0.1602** | 0.1699 | **589** | 478 | 36 |
-| **Roxy** | 1096 | **0.1589** | 0.1980 | **647** | 407 | 42 |
-| **Azusa** | 1101 | **0.1599** | 0.2183 | **655** | 400 | 46 |
-| **Companella** | 1103 | **0.1602** | 0.3666 | **816** | 264 | 23 |
-| **Daniel** | 1099 | **0.1595** | 0.4088 | **901** | 187 | 11 |
-| **Sunny** | 1103 | **0.1602** | 0.5156 | **868** | 229 | 6 |
-
-**ISOR (`3.3.1`) wins seven of the eight pairwise matchups** on the 11–17 band (`XDC1` `553–505`, `Mixed` `589–478`, `Roxy` `647–407`, `Azusa` `655–400`, `Companella`, `Daniel`, and `Sunny`) and closes to near-parity against `Koishi` (`526–538`, with `ISOR` leading clearly on `NEW 620` at `0.1257` vs `0.1632` MAE).
-
-<p align="center">
-  <img src="assets/benchmark_head_to_head.png" alt="Head to Head Win Matrix" width="800" />
-  <br/><em>Head-to-head win rates — Full Rice matched pairs</em>
-</p>
-
-* **Official Packs (`152` maps, `1st -> Kappa`):** **125 / 152** exact Dan OOF (**`0.3049 MAE`**), **126 / 152** (`0.3060 MAE`) in live inference.
+Stating weaknesses plainly avoids overpromising:
+- **Overall `&cap; Koishi` &amp; `OLD (486)` Unseen:** Koishi 5.1 still leads `OLD` (`0.1422 vs 0.2178`), overall `&cap; Koishi` MAE (`0.1540 vs 0.1662`), `RMSE` (`0.2046 vs 0.2305`), and `SlopeMAE` (`0.1746 vs 0.2440`).
+- **Low Bands (`< 10`):** Sparse training data leads to elevated Unseen error (`< 8`: `0.439`, `8–10`: `0.572`), even though full coverage is preserved where Koishi/XDC1/Roxy abstain.
+- **Untouched `new15_speed`:** ISOR Rewrite (`0.2050`, `bias = -0.176`) currently trails `XDC1` (`0.1673`) and `Mixed` (`0.1500`) on these 15 new speed charts.
+- **Sparse-Jack Edge Cases (`new18`):** High rank correlation (`r = 0.9813`) but elevated absolute error (`0.5081`, `bias = -0.242`).
+- **Full Fit vs. Unseen Gap:** A `0.0883` Dan gap remains between in-sample `Full Fit` (`0.0779`) and `Unseen` (`0.1662`); always use `Unseen` when judging generalization to unseen charts.
+- **Base Physics Sharing in CV:** As noted in Section 3.2, Stage-2B/3 base physics parameters were shared globally across the 5 folds rather than refit inside each fold.
 
 <br>
 
 <img src="../../docs/assets/ticks.png" height="9" alt="">
 
-## 10. Repository & Module Structure
+## 8. Runtime Contract, Scale Alignment &amp; Module Structure
+
+### Directory Layout
 
 ```text
 src/08_isor_engine/
-├── __init__.py               # Package declaration & public API exports
-├── isor_engine.py            # Primary pipeline: Triangulation, Ridge meta-layer, Gates
-├── strain.py                 # Biomechanical strain engine: 7 streams, Entropy, Quantiles
-├── ISOR.csv                  # Benchmark predictions (1382 maps, official CSV)
-└── ISOR.md                   # Complete technical documentation (this file)
+├── __init__.py                   # Public package exports (analyze_beatmap_isor, warmup, ...)
+├── isor_engine.py                # Public DanOverlay facade, +0.5 DP scale mapping & singleton loader
+├── README.md                     # This document
+├── assets/                       # Regenerated Dec 19, 2026 benchmark charts (13 PNGs)
+└── isor_core/
+    ├── __init__.py
+    ├── chart_parser.py           # Fast 4K .osu parser + exact D4 8-symmetry canonicalization
+    ├── motor_physics.py          # Pillar 1: stochastic human motor-control physics (zero SciPy)
+    ├── residual_encoder.py       # Pillar 2: D4-equivariant per-column Graph-TCN (pure NumPy)
+    ├── power_duration.py         # 405-D event-driven spectrum + monotone GBDT & kernel evaluators
+    ├── engine.py                 # Unified ISOR Rewrite engine + native strain_graph builder
+    ├── native_bridge.py          # Cross-platform Rust cdylib loader (dev / PyInstaller / tools/bin)
+    ├── isor_v4_core.dll          # Prebuilt Windows x64 zero-dependency Rust native core
+    └── rust_core/                # Rust source (Cargo.toml, Cargo.lock, src/lib.rs) for Linux builds
 
 config/
-├── vsrg_ridge_model.json     # Calibrated Ridge weights (High λ=8, Low λ=32, 98 features)
-└── celestial_ruler.json      # Monotonic Celestial 35-slot frontier rulers
+└── isor_rewrite_model.json       # Frozen production weights (version: "isor-rewrite-4.0")
+
+archive/isor_3_3_1_e4/            # Preserved previous ISOR 3.3.1 (E4) code & models
 ```
 
-> **Zero Duplication:** ISOR directly interfaces with existing core modules (`parser`, `validator`, `feature_extractor`, `classifier`, `primary_sr_bridge`, `minacalc_bridge`).
+### Scale Alignment Contract (`DP_SCALE_OFFSET = +0.5`)
+- Internally, ISOR Rewrite outputs `dan` on the **Benchmark Reform Dan numeric scale**, where `14.0` is **Mid Delta** (`[13.5, 14.5)` = Delta).
+- DanOverlay's UI skins and `config/celestial_ruler.json` use the **+0.5 DP ladder scale**, where `14.50` is **Mid Delta** (`[14.00, 15.00)` = Delta, clamped to `[1.00, 20.99]`).
+- `isor_engine.analyze_beatmap_isor(...)` applies `dp = round(min(20.99, max(1.00, dan + 0.5)), 2)` for UI labels, sublevel quintiles (`Low` / `Mid-Low` / `Mid` / `Mid-High` / `High`), and `celestial_estimator.estimate_from_isor_dp(dp)`, while preserving the exact `dan` value under `debug["isor"]["dan_raw"]`.
 
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 11. Architectural Guarantees
-
-1. **Zero Piecewise Step Cliffs:** All internal functions and transitions are $C^0$/$C^1$ smooth.
-2. **Strict Frontier Monotonicity:** Rulers enforced via PAVA; rate progression clamped isotonically.
-3. **Domain-Restricted Meta-Layer:** Ridge corrections strictly gated by $r_{\text{LN}} \le 0.18$ and bound within $[-1.0, +1.0]$.
-4. **Deterministic Reproducibility:** identical inputs produce identical outputs. The engine is **not** claimed to be bit-exact across platforms (floating-point libm differences and the `msd.exe` subprocess make that unprovable); what *is* guaranteed by construction is that a given rate always resolves to the same value regardless of the order in which rates were queried.
-5. **No Regressions on Out-of-Sample Sets:** Generalization confirmed via external practice and official packs.
-
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 12. Known Limitations & Scope Constraints
-
-* **Strictly 4K Rice:** Long-note dominant beatmaps and non-4K keymodes are rejected by domain validation.
-* **Residual Physical Variance Floor:** On the 11–17 tier band, bias is $\approx 0$ with residual variance $\sigma \approx 0.25 - 0.31$, representing the empirical theoretical limit of 4K notechart signals.
-* **Lower-Band Dispersion:** below tier 11 the residual error is dispersion rather than bias, so level calibration cannot reduce it; further gains there require additional labelled charts, not a different model.
-* **Sparse Upper Canon:** the tiers above 16 are represented by very few labelled charts, and the official packs contain almost none above the Zeta band. Any correction fitted there rests on thin evidence and should be read as provisional.
-* **Correction Cap:** each head and the total correction are clipped to $\pm 1.0$ Dan. A small number of charts require a larger correction; raising the cap was measured to degrade held-out accuracy, so the limit is deliberate.
-* **Sub-0.75× Rate Plateau:** Rates below $0.75\times$ are plateaued against the lower native anchor to preserve monotonicity.
-* **Celestial Intra-Tier Overlap:** Human consensus in Celestial packs exhibits real overlap across adjacent slots, bounding maximum 35-slot exact accuracy near $\approx 26\%$.
-
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 13. Overlay Integration & Runtime Dispatch
-
-### 13.1 Python Runtime Import
-```python
-import sys
-from pathlib import Path
-
-# Add src/08_isor_engine directory to sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parent / "08_isor_engine"))
-
-import isor_engine
-
-# Execution
-result = isor_engine.analyze_beatmap_isor(
-    osu_path="path/to/beatmap.osu",
-    mod="NM",
-    rate=1.0
-)
-
-print(f"Calculated Rating: {result['dan_label']} ({result['dp']:.2f} DP)")
-```
-
-### 13.2 Standalone PyInstaller Bundling
-Both `config/vsrg_ridge_model.json` and `config/celestial_ruler.json` are bundled as read-only assets in the frozen PyInstaller distribution. `resource_path.py` resolves runtime configuration paths transparently.
-
-<br>
-
-<img src="../../docs/assets/ticks.png" height="9" alt="">
-
-## 14. Acknowledgements & Credits
-
-- **ROXY ([Algorithm Specification](https://github.com/LeoBlackMT/osumania_map_analyser/blob/main/docs/roxy_algorithm.md) | [Source Code](https://github.com/LeoBlackMT/osumania_map_analyser/blob/main/ManiaMapAnalyser%20by%20Leo_Black/js/estimator/roxyEstimator.js)) by Leo_Black (MIT)** — Primary inspiration for the biomechanical strain modeling (dual burst/sustain decay, pattern entropy, and physiological strain streams), as well as providing the reference VSRG DanEstimation Benchmark corpus used for ground-truth validation.
-
-<p align="center"><img src="../../docs/assets/hairline.png" width="100%" height="3" alt=""></p>
-
-<p align="center"><sub><a href="../../README.md">Back to DanOverlay</a> · <a href="https://dan-overlay.pages.dev/try.html">Test ISOR in your browser</a></sub></p>
+### Integration &amp; Packaging
+- **Pipeline dispatch:** `src/pipeline.py` routes 4K Rice/Hybrid (`ln_ratio <= 0.18`) directly to `isor_engine.analyze_beatmap_isor`, runs `display_scores` concurrently solely for optional MSD/QSR UI display badges, and delegates 7K and LN (`ln_ratio > 0.18`) charts cleanly to the Legacy pipeline.
+- **Warmup:** `AnalysisCoordinator._warmup()` invokes `isor_engine.warmup()` on a background thread at startup.
+- **Environment overrides:** `ISOR_MODEL_PATH`, `ISOR_NATIVE_LIB_PATH`, `ISOR_DISABLE_RUST=1`.
+- **Builds:** Both `build.bat` (Windows PyInstaller) and `build_linux.sh` (Linux PyInstaller + Cargo build of `libisor_v4_core.so`) bundle `config/isor_rewrite_model.json`, `isor_core.*`, and the native Rust core while keeping `--exclude-module scipy` and `--exclude-module sklearn`.

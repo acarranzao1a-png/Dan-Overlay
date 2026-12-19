@@ -96,6 +96,14 @@ if not exist "src\01_overlay_ui\web\ui-12\index.html" (
     echo [ERROR] Missing web\ui-12\index.html
     exit /b 1
 )
+if not exist "src\01_overlay_ui\web\ui-13\index.html" (
+    echo [ERROR] Missing web\ui-13\index.html
+    exit /b 1
+)
+if not exist "src\01_overlay_ui\web\ui-14\index.html" (
+    echo [ERROR] Missing web\ui-14\index.html
+    exit /b 1
+)
 if not exist "src\01_overlay_ui\web_compat\shim.js" (
     echo [ERROR] Missing src\01_overlay_ui\web_compat\shim.js
     exit /b 1
@@ -132,10 +140,6 @@ if not exist "config\ln_course_profiles.json" (
     echo [ERROR] Missing config\ln_course_profiles.json
     exit /b 1
 )
-if not exist "config\vsrg_ridge_model.json" (
-    echo [ERROR] Missing config\vsrg_ridge_model.json
-    exit /b 1
-)
 if not exist "config\celestial_ruler.json" (
     echo [ERROR] Missing config\celestial_ruler.json
     exit /b 1
@@ -148,16 +152,20 @@ if not exist "config\classifier_model.json" (
     echo [ERROR] Missing config\classifier_model.json
     exit /b 1
 )
-if not exist "config\rice_model.json" (
-    echo [ERROR] Missing config\rice_model.json
+if not exist "config\isor_rewrite_model.json" (
+    echo [ERROR] Missing config\isor_rewrite_model.json
     exit /b 1
 )
 if not exist "src\08_isor_engine\isor_engine.py" (
     echo [ERROR] Missing src\08_isor_engine\isor_engine.py
     exit /b 1
 )
-if not exist "src\08_isor_engine\strain.py" (
-    echo [ERROR] Missing src\08_isor_engine\strain.py
+if not exist "src\08_isor_engine\isor_core\engine.py" (
+    echo [ERROR] Missing src\08_isor_engine\isor_core\engine.py
+    exit /b 1
+)
+if not exist "src\08_isor_engine\isor_core\isor_v4_core.dll" (
+    echo [ERROR] Missing src\08_isor_engine\isor_core\isor_v4_core.dll
     exit /b 1
 )
 if not exist "src\02_runtime_bridge\etterna\etterna_source.py" (
@@ -274,6 +282,7 @@ set "DATA=%DATA% --add-data "%CD%\config;config""
 set "DATA=%DATA% --add-data "%CD%\src\02_runtime_bridge\etterna\bridges;bridges""
 set "DATA=%DATA% --add-data "%CD%\src\02_runtime_bridge\etterna\bridges;src\02_runtime_bridge\etterna\bridges""
 set "DATA=%DATA% --add-binary "%CD%\tools\bin\msd.exe;.""
+set "DATA=%DATA% --add-binary "%CD%\src\08_isor_engine\isor_core\isor_v4_core.dll;isor_core""
 if exist "tools\bin\msd527.exe" set "DATA=%DATA% --add-binary "%CD%\tools\bin\msd527.exe;.""
 if exist "tools\bin\qsr" set "DATA=%DATA% --add-data "%CD%\tools\bin\qsr;qsr""
 if not "%FFMPEG_BIN%"=="" set "DATA=%DATA% --add-binary "%FFMPEG_BIN%;.""
@@ -304,12 +313,14 @@ set "HIDDEN=%HIDDEN% --hidden-import analysis_coordinator"
 set "HIDDEN=%HIDDEN% --hidden-import bridge"
 set "HIDDEN=%HIDDEN% --hidden-import audio_service"
 set "HIDDEN=%HIDDEN% --hidden-import audio_visualizer"
+set "HIDDEN=%HIDDEN% --hidden-import course_data"
 set "HIDDEN=%HIDDEN% --hidden-import chart_export"
 set "HIDDEN=%HIDDEN% --hidden-import overlay_host"
 rem Local web server (OBS / tosu / browser) and no-window mode
 set "HIDDEN=%HIDDEN% --hidden-import web_server"
 set "HIDDEN=%HIDDEN% --hidden-import headless_host"
 set "HIDDEN=%HIDDEN% --hidden-import platform_compat"
+set "HIDDEN=%HIDDEN% --hidden-import error_report"
 set "HIDDEN=%HIDDEN% --hidden-import webview"
 set "HIDDEN=%HIDDEN% --hidden-import requests"
 set "HIDDEN=%HIDDEN% --hidden-import websocket"
@@ -336,11 +347,18 @@ set "HIDDEN=%HIDDEN% --hidden-import celestial_estimator"
 set "HIDDEN=%HIDDEN% --hidden-import signicial_estimator"
 set "HIDDEN=%HIDDEN% --hidden-import shoegazer_estimator"
 set "HIDDEN=%HIDDEN% --hidden-import ln_course_estimator"
+set "HIDDEN=%HIDDEN% --hidden-import display_scores"
 rem resource_path
 set "HIDDEN=%HIDDEN% --hidden-import resource_path"
-rem ISOR engine
+rem ISOR Rewrite engine
 set "HIDDEN=%HIDDEN% --hidden-import isor_engine"
-set "HIDDEN=%HIDDEN% --hidden-import strain"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.engine"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.chart_parser"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.motor_physics"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.residual_encoder"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.power_duration"
+set "HIDDEN=%HIDDEN% --hidden-import isor_core.native_bridge"
 rem Etterna bridge
 set "HIDDEN=%HIDDEN% --hidden-import etterna"
 set "HIDDEN=%HIDDEN% --hidden-import etterna.sm_parser"

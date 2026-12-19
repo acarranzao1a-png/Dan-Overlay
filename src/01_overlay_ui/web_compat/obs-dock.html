@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>DanOverlay</title>
+<style>
+/* The OBS menu as a dock inside OBS: Docks > Custom Browser Docks */
+:root {
+  --a: #ff6a3d; --base: #050a18; --on: #150c08; --ink: #f6efe8; --ok: #3cd483; --err: #ff5a5a;
+  --dim: #a9a7ac; --line: #262b38; --up2: #1a1f2d;
+}
+* { box-sizing: border-box; margin: 0; }
+body { padding: 16px; background: var(--base); color: var(--ink); font: 400 15px/1.45 Archivo, "Segoe UI", "Noto Sans", system-ui, sans-serif; }
+.err { margin-bottom: 18px; padding: 12px 14px; border-left: 4px solid var(--err); background: var(--up2); font-size: .875rem; overflow-wrap: anywhere; }
+.err button { margin: 8px 12px 0 0; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--a); cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="err" id="report" hidden></div>
+<div id="menu"></div>
+<script src="obs-menu.js"></script>
+<script src="report.js"></script>
+<script>ObsMenu.mount(document.getElementById("menu")); ErrorReport.watch(document.getElementById("report"));</script>
+</body>
+</html>

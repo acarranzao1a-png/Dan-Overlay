@@ -1,17 +1,36 @@
 """
-ISOR -- Isotonic Strain Organic Residual.
+ISOR Rewrite -- Psychophysical-Generative Dan Estimation Engine for DanOverlay 4.0.
 
-Alternate dan-estimation engine for DanOverlay (osu!mania 4K rice).
-Triangulates three continuous human-aligned difficulty vectors
-(dp_sr, dp_choke, dp_msd), refines them with an isotonic-trained ridge
-corrector (dual-band, benchmark-calibrated), and rescues the official
-dan-ladder top scale with a continuous gate. Rate-aware and monotonic
-in rate (isotonic SR clamp + native-anchor DP floor, ported from the
-legacy pipeline). The user can switch between this engine and the
-legacy one in the overlay settings; nothing is replaced.
+Original first-principles 4K osu!mania Rice/Hybrid estimator combining:
+  - Stochastic human motor-control physics (jack refractory ceiling, HKB phase
+    dynamics, Zatsiorsky finger enslaving, 3-compartment neuromuscular fatigue,
+    ScoreV1 OD hit-window projection).
+  - D4-equivariant per-column anatomical Graph-TCN (pure NumPy).
+  - Event-driven phase-invariant multi-specialist calibrators (pure NumPy).
 
-Runtime files: isor_engine.py, strain.py (this folder);
-config/vsrg_ridge_model.json + config/celestial_ruler.json (models).
+Runtime files:
+  - isor_engine.py                  (public facade consumed by src/pipeline.py)
+  - isor_core/                      (pure-NumPy modules + optional Rust native core)
+  - config/isor_rewrite_model.json  (frozen model parameters)
 """
+from .isor_engine import (
+    DAN_DISPLAY,
+    DAN_ORDER,
+    DP_SCALE_OFFSET,
+    SUBLEVEL_QUINTILES,
+    analyze_beatmap_isor,
+    get_engine,
+    load_model,
+    warmup,
+)
 
-__all__ = ["isor_engine", "strain"]
+__all__ = [
+    "DAN_DISPLAY",
+    "DAN_ORDER",
+    "DP_SCALE_OFFSET",
+    "SUBLEVEL_QUINTILES",
+    "analyze_beatmap_isor",
+    "get_engine",
+    "load_model",
+    "warmup",
+]

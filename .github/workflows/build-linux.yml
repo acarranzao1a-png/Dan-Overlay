@@ -62,8 +62,10 @@ jobs:
 
       - name: Newest glibc symbol required (must be <= 2.35)
         run: |
-          for f in tools/bin/linux-x64/msd tools/bin/linux-x64/msd527; do
-            echo "$f: $(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+          for f in tools/bin/linux-x64/msd tools/bin/linux-x64/msd527 tools/bin/linux-x64/libisor_v4_core.so; do
+            if [ -f "$f" ]; then
+              echo "$f: $(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"
+            fi
           done
 
       - uses: actions/upload-artifact@v4

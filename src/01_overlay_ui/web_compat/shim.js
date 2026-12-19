@@ -13,6 +13,7 @@
  *   ?transparent=1     no page / map background
  *   ?transparent=text  text only (the skins' panels and glows removed too)
  *   ?scale=locked      handled by stage.html (fixed aspect, more resolution)
+ *   ?obs=1             the /obs page: follows the OBS menu (panel or OBS dock)
  */
 (function () {
   "use strict";
@@ -25,7 +26,7 @@
   var FRAMED = params.get("frame") === "1" && window.parent !== window;
 
   var SKIN_PAGES = { "1": "/index.html" };
-  for (var n = 2; n <= 12; n++) SKIN_PAGES[String(n)] = "/ui-" + n + "/index.html";
+  for (var n = 2; n <= 14; n++) SKIN_PAGES[String(n)] = "/ui-" + n + "/index.html";
 
   function call(name, args) {
     return fetch("/api/call/" + encodeURIComponent(name), {
@@ -82,6 +83,7 @@
     load_settings: function () { return call("load_settings"); },
     save_settings: function (json) { return call("save_settings", [json]); },
     get_skin_dimensions: function () { return call("get_skin_dimensions"); },
+    want_spectrum: function () { return call("want_spectrum"); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },
     save_chart: function (b64, name) { return call("save_chart", [b64, name]); },
@@ -178,7 +180,7 @@
         if (wantExp !== isExp && typeof _cycleLayout === "function") {
           _cycleLayout();
         }
-      } else if (sid === "10" || sid === "11" || sid === "12") {
+      } else if (sid === "10" || sid === "11" || sid === "12" || sid === "13" || sid === "14") {
         var hud = document.querySelector(".proposal-hud");
         if (!hud) return;
         var wantHudExp = LAYOUT_ARG === "expanded";
@@ -325,6 +327,14 @@
   function deliver(payload) {
     if (payload && payload.type === "stage_updated") {
       toStage({ compat: "stage_updated", skin: payload.skin, spec: payload.spec });
+      return;
+    }
+    if (payload && payload.type === "obs_updated") {
+      // the OBS menu changed: the /obs page opens again with the new choices
+      if (params.get("obs") === "1") {
+        try { localStorage.setItem("danOverlay_skipIntro", "1"); } catch (_) { }
+        (FRAMED ? window.parent : window).location.replace("/obs");
+      }
       return;
     }
     if (payload && payload.type === "settings_updated" && payload.settings && FOLLOW) {

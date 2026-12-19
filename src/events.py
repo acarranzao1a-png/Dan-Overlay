@@ -17,6 +17,9 @@ ANALYSIS_STARTED = "analysis_started"    # {"md5": str}
 ANALYSIS_COMPLETE = "analysis_complete"  # AnalysisResult
 ANALYSIS_ERROR = "analysis_error"        # {"md5": str, "error": str}
 AUDIO_BANDS = "audio_bands"              # {"bands": list[float], "active": bool}
+SPECTRUM_WANTED = "spectrum_wanted"      # {}  a page draws the 128-band spectrum (heartbeat)
+AUDIO_ENVELOPE = "audio_envelope"        # {"md5", "step_ms", "low": list[int]}  loudness of the low end, whole song
+COURSE_DATA = "course_data"              # {"md5": str, "available": bool, ...}  chart timeline (Course skin)
 NOTIFICATION = "notification"            # {"message": str}
 OVERLAY_STATE = "overlay_state"          # {"state": str, "message": str}
 

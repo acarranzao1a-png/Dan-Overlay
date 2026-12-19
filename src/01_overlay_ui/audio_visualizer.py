@@ -55,6 +55,20 @@ FFT_FPS        = 30    # 30fps push keeps IPC overhead low; JS rAF lerp interpol
 LOOKAHEAD_MS   = 33    # match 30fps cadence (~33ms/frame)
 _INV_I16       = np.float32(1.0 / 32768.0)
 
+# ── Spectrum, as the website's player draws it (try-vis.js) ─────────────
+# 128 bands spaced like hearing from 30 Hz up; the low ones (below 400 Hz)
+# from a long window, which tells low notes apart, the rest from a short one.
+# The site reads two Web Audio analysers (fftSize 4096 and 2048 at 48 kHz,
+# Blackman window, no smoothing); the same windows in time at 22.05 kHz are
+# 2048 and 1024 samples.  Values are dB, like getFloatFrequencyData().
+SPEC_N         = 128
+SPEC_F0        = 30.0
+SPEC_F1        = min(16000.0, SAMPLE_RATE / 2 * 0.98)
+SPEC_SPLIT     = 400.0
+SPEC_LONG      = 2048
+SPEC_SHORT     = 1024
+SPEC_FLOOR_DB  = -160.0
+
 # RMS silence gate: chunks below this level are treated as silence.
 # Calibrated for 16-bit audio normalised to [-1, 1].  Music is typically
 # 0.05–0.5 RMS; digital silence is < 0.0005.
@@ -90,6 +104,34 @@ class AudioVisualizer:
             self._band_slices.append((lo, hi))
         self._hanning_cache: dict[int, np.ndarray] = {}
         self._padded = np.zeros(FFT_N, dtype=np.float32)
+
+        # Spectrum tables (website bands) and Blackman windows, built once
+        self._spec_win: dict[int, np.ndarray] = {}
+        for n in (SPEC_LONG, SPEC_SHORT):
+            i = np.arange(n, dtype=np.float64)
+            # Web Audio's Blackman window (alpha 0.16, period N)
+            self._spec_win[n] = (0.42 - 0.5 * np.cos(2 * np.pi * i / n)
+                                 + 0.08 * np.cos(4 * np.pi * i / n)).astype(np.float32)
+        self._spec_bands: list[tuple] = []
+        ratio = SPEC_F1 / SPEC_F0
+        for i in range(SPEC_N):
+            lo = SPEC_F0 * ratio ** (i / SPEC_N)
+            hi = SPEC_F0 * ratio ** ((i + 1) / SPEC_N)
+            mid = (lo * hi) ** 0.5
+            n = SPEC_LONG if hi < SPEC_SPLIT else SPEC_SHORT
+            bins = n // 2
+            bw = SAMPLE_RATE / n
+            a, z = lo / bw, hi / bw
+            if z - a < 1.2:
+                # narrower than a bin: read between the two nearest bins
+                p = min(bins - 2, mid / bw)
+                k = int(p)
+                self._spec_bands.append((n, 0, k, p - k))
+            else:
+                # wider: its loudest bin
+                k0 = int(np.ceil(a))
+                k1 = min(int(np.floor(z)), bins - 1)
+                self._spec_bands.append((n, 1, k0, max(k0, k1)))
 
         # Set to False on first failed evaluate_js (window closed/disposed)
         # so we stop pushing immediately and suppress further pywebview errors.
@@ -293,6 +335,65 @@ class AudioVisualizer:
             return [0.0] * NUM_BANDS
         inv_mx = amp_scale / mx
         return [round(min(1.0, b * inv_mx), 3) for b in bands]
+
+    def _compute_spectrum(self, time_ms: float) -> list[int] | None:
+        """128 dB values (whole dB) of the audio around time_ms.
+
+        The windows are centred on time_ms: the whole song is in memory, so
+        the spectrum can describe the instant itself instead of the last
+        93 ms before it (a causal window shows the bass ~46 ms late).
+        """
+        with self._lock:
+            samples = self._samples
+        if samples is None:
+            return None
+        centre = int((time_ms / 1000.0) * SAMPLE_RATE)
+        total = len(samples)
+        if centre <= 0 or centre >= total:
+            return None
+        db = {}
+        for n in (SPEC_LONG, SPEC_SHORT):
+            a = centre - n // 2
+            seg = samples[max(0, a):min(total, a + n)]
+            buf = np.zeros(n, dtype=np.float32)
+            off = max(0, -a)
+            buf[off:off + len(seg)] = seg * _INV_I16
+            mag = np.abs(np.fft.rfft(buf * self._spec_win[n]))[: n // 2] * (1.0 / n)
+            np.maximum(mag, 1e-12, out=mag)
+            # Python lists: 128 small reads are far cheaper than numpy slices
+            db[n] = np.maximum(20.0 * np.log10(mag), SPEC_FLOOR_DB).tolist()
+        out = []
+        for n, kind, k, v in self._spec_bands:
+            x = db[n]
+            if kind == 0:
+                val = x[k] * (1.0 - v) + x[k + 1] * v
+            else:
+                val = max(x[k:v + 1])
+            out.append(int(round(val)))
+        return out
+
+    def low_envelope(self, step_ms: int = 100) -> list[int] | None:
+        """Low end (30-160 Hz) of the whole loaded song, one value per step_ms,
+        0-1000 next to its loudest.  Lets the Course skin know beforehand which
+        parts are calm; about 0.1 s of work for an 8 minute song."""
+        with self._lock:
+            samples = self._samples
+        if samples is None or len(samples) < SPEC_LONG:
+            return None
+        n, hop = SPEC_LONG, int(SAMPLE_RATE * step_ms / 1000)
+        bw = SAMPLE_RATE / n
+        a, z = int(np.ceil(30 / bw)), int(160 / bw) + 1
+        win = self._spec_win[n]
+        starts = np.arange(0, len(samples) - n + 1, hop)
+        out = np.empty(len(starts), dtype=np.float32)
+        for i in range(0, len(starts), 512):
+            idx = starts[i:i + 512, None] + np.arange(n)[None, :]
+            out[i:i + 512] = np.abs(np.fft.rfft(samples[idx] * _INV_I16 * win, axis=1)[:, a:z]).sum(axis=1)
+        # centred windows: value k describes k * step_ms
+        pad = int(round(n / 2 / hop))
+        out = np.concatenate([np.full(pad, out[0], dtype=np.float32), out])
+        top = float(out.max())
+        return [0] * len(out) if top <= 0 else np.rint(out / top * 1000).astype(int).tolist()
 
     # ── push to JS ───────────────────────────────────────────────────
     def _push(self, window, bands: list[float] | None, active: bool,

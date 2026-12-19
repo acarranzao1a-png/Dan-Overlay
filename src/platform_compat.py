@@ -26,6 +26,9 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
+APP_VERSION = "4.0"
+
+
 def platform_tag() -> str:
     import platform
     machine = platform.machine().lower()
@@ -131,6 +134,7 @@ _PREF_DEFAULTS = {
     "start": "window" if IS_WINDOWS else "background",   # "window" | "background" | "window_only"
     "open_panel": True,      # open the setup page when started without a window
     "welcomed": False,       # the setup page was shown once
+    "obs": {},               # what the /obs page shows: {skin, layout, background, scale}
     "stage_sizes": {},       # per-skin interactive browser/Interact dimensions: {skin: {mode, w, h}}
 }
 
@@ -152,7 +156,33 @@ def load_prefs() -> dict:
         prefs["start"] = _PREF_DEFAULTS["start"]
     if not isinstance(prefs.get("stage_sizes"), dict):
         prefs["stage_sizes"] = {}
+    if not isinstance(prefs.get("obs"), dict):
+        prefs["obs"] = {}
     return prefs
+
+
+OBS_CHOICES = {
+    "background": ("transparent", "text", "map"),
+    "layout": ("default", "expanded", "simplified", "compact"),
+    "scale": ("free", "locked", "fill"),
+}
+
+
+def obs_options() -> dict:
+    """The OBS menu's choices, always complete and valid."""
+    saved = load_prefs()["obs"]
+    skin = str(saved.get("skin") or "app")
+    out = {"skin": skin if skin.isdigit() else "app"}
+    for key, choices in OBS_CHOICES.items():
+        out[key] = saved.get(key) if saved.get(key) in choices else choices[0]
+    return out
+
+
+def set_obs_options(changes: dict) -> dict:
+    merged = {**obs_options(), **{k: v for k, v in dict(changes or {}).items()
+                                  if k == "skin" or k in OBS_CHOICES}}
+    save_prefs(obs={k: str(v) for k, v in merged.items()})
+    return obs_options()
 
 
 def save_prefs(**changes) -> dict:

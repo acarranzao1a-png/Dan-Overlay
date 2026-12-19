@@ -1,0 +1,418 @@
+/* ==========================================================================
+   UI-14: COURSE  (DanOverlay 4.0)
+
+   A calculator that turns into a Dan ~ REFORM ~ marathon tracker.
+
+   Normal     the estimated dan with its emblem (sublevel marks on it), the
+              map, MSD / SR / BPM / length and the note density as you play.
+   Marathon   when the selected chart is a Reform marathon (course_data.py):
+              live accuracy of the stage being played, the level it is played
+              at, the clear ruler (96 / 97 / 98 / 100), the stage's density,
+              the four stages; between stages that stage's result; at the end
+              a results splash with every stage.
+
+   Sizes (the card; the window adds 6 px of padding on every side), the same
+   for normal maps and marathons, so the box never changes with the map:
+     compact            560 x 176
+     wide (L)           560 x 308
+
+   skin.js sets --a (accent) and --stops (gradient) for the current dan and
+   drives everything that moves.  Blur and brightness of the map background
+   come from Settings > Visual (--cfg-blur, --cfg-brightness).
+   ========================================================================== */
+
+:root {
+  --a: #ff6a3d;
+  --stops: #19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78;
+  --navy: #050a18;
+  --ink: #eef2fa;
+  --dim: #8592ad;
+  --mute: #4f5b75;
+  --line: rgba(255, 255, 255, 0.08);
+  --fail: #ff5a6a;
+  --disp: 'Archivo', 'Arial Black', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', system-ui, sans-serif;
+  --text: 'Archivo', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', system-ui, sans-serif;
+  --greek: 'Segoe UI', 'Noto Sans', 'DejaVu Sans', 'Arial', sans-serif;
+  --mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', 'DejaVu Sans Mono', monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body { width: 100%; height: 100%; }
+body {
+  background-color: transparent !important;
+  color: var(--ink);
+  font-family: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+body.green-screen { background-color: #00ff00 !important; }
+#overlay { width: 100%; height: 100%; padding: 6px; background: transparent; }
+
+/* ── Card ─────────────────────────────────────────────────────────────── */
+.cx-hud {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 12px;
+  background: var(--navy);
+}
+.cx-hud::after {                       /* hairline frame */
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.cx-k { font: 800 9px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); text-transform: uppercase; white-space: nowrap; }
+
+/* the dan's gradient on text, drifting slowly back and forth */
+.cx-grad {
+  background: linear-gradient(90deg, var(--stops));
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cxDrift 5.5s ease-in-out infinite alternate;
+}
+@keyframes cxDrift { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+.cx-shimmer {
+  background: linear-gradient(90deg, var(--mute) 0%, var(--ink) 45%, var(--mute) 90%);
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cxShim 1s linear infinite;
+}
+@keyframes cxShim { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+/* ── Background: the map, blurred; a scrim keeps the text readable ────── */
+.cx-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.cx-art { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
+.cx-art #danBg {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(var(--cfg-blur, 12px)) brightness(var(--cfg-brightness, 0.82)) saturate(1.1);
+  opacity: 0;
+  transition: opacity 0.5s ease, filter 0.25s ease;
+}
+body.green-screen .cx-art,
+body.green-screen .cx-light { display: none; }
+.cx-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(5, 10, 24, 0.80), rgba(5, 10, 24, 0.56) 46%, rgba(5, 10, 24, 0.76));
+}
+.cx-hud[data-view="course"] .cx-scrim { background: radial-gradient(80% 75% at 50% 45%, rgba(5, 10, 24, 0.70), rgba(5, 10, 24, 0.84)); }
+.cx-tint {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(110% 80% at 0% 0%, color-mix(in srgb, var(--a) 18%, transparent), transparent 62%),
+    radial-gradient(80% 60% at 100% 100%, color-mix(in srgb, var(--a) 7%, transparent), transparent 70%);
+}
+.cx-hud[data-view="course"] .cx-tint { background: radial-gradient(70% 55% at 50% 38%, color-mix(in srgb, var(--a) 13%, transparent), transparent 70%); }
+
+/* the light of the background pulse: a zoom alone cannot be seen on a dark or
+   blurred picture.  It comes from the borders, so the text keeps its contrast */
+.cx-light {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(74% 92% at 50% 50%, transparent 30%, color-mix(in srgb, var(--a) 62%, #fff) 135%);
+  will-change: opacity;
+}
+
+/* ── Layers: the normal view and the marathon view share the card ───── */
+.cx-layer { position: absolute; inset: 0; z-index: 1; transition: opacity 0.4s ease; }
+.cx-hud[data-view="course"] .cx-nm,
+.cx-hud[data-view="normal"] .cx-cs { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.4s ease, visibility 0s linear 0.4s; }
+
+/* ── Emblem: glow and rings for the pulse, sublevel marks on it ──────── */
+.cx-embwrap { position: relative; display: grid; place-items: center; width: var(--e); height: var(--e); }
+.cx-embwrap > * { grid-area: 1 / 1; }
+.cx-glow, .cx-ring { position: absolute; inset: 0; margin: auto; pointer-events: none; }
+.cx-glow {
+  width: calc(var(--e) * 1.8);
+  height: calc(var(--e) * 1.8);
+  border-radius: 50%;
+  opacity: 0.26;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--a) 55%, transparent), transparent);
+  will-change: opacity, transform;
+}
+.cx-ring { width: var(--e); height: var(--e); border-radius: 50%; border: 2px solid var(--a); opacity: 0; }
+.cx-emb { position: relative; width: var(--e); height: var(--e); display: grid; place-items: center; will-change: transform; }
+.cx-emb img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
+.cx-hud.is-computing #nm-emb img,
+.cx-hud.is-computing #nm-emb .cx-etxt { filter: blur(1.2px) saturate(0.7) brightness(1.15); opacity: 0.85; }
+.cx-hud.is-computing #nm-emb .cx-marks { opacity: 0; }
+
+/* text emblem (Celestial, Signicial, Shoegazer, LN, 7K): gradient inside a heavy outline */
+.cx-etxt {
+  display: grid;
+  place-items: center;
+  font-family: var(--disp);
+  font-weight: 900;
+  font-stretch: 110%;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  font-size: calc(var(--e) * 0.70);
+}
+.cx-etxt > span { grid-area: 1 / 1; }
+.cx-etxt .o { color: #000; -webkit-text-stroke: calc(var(--e) * 0.085) #000; }
+.cx-etxt .f { background: linear-gradient(160deg, var(--stops)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.cx-etxt[data-len="2"] { font-size: calc(var(--e) * 0.56); }
+.cx-etxt[data-len="3"] { font-size: calc(var(--e) * 0.42); }
+.cx-etxt[data-len="4"] { font-size: calc(var(--e) * 0.33); }
+.cx-etxt[data-len="5"], .cx-etxt[data-len="6"] { font-size: calc(var(--e) * 0.27); }
+.cx-etxt.gk { font-family: var(--greek); font-weight: 800; }
+
+/* sublevel marks: LOW −−, MID-LOW −, MID none, MID-HIGH +, HIGH ++ (the
+   emblem's own effect: a shine, the red smear of η θ ι, κ's RGB glitch) */
+.cx-marks { position: absolute; top: -4%; right: -18%; transform: skewX(-12deg); pointer-events: none; transition: opacity 0.3s ease; }
+.cx-ink {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--e) * 0.07);
+  filter: drop-shadow(1.4px 0 0 #08060e) drop-shadow(-1.4px 0 0 #08060e) drop-shadow(0 1.4px 0 #08060e)
+          drop-shadow(0 -1.4px 0 #08060e) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+}
+.cx-m { display: block; width: calc(var(--e) * 0.22); height: calc(var(--e) * 0.22); background: linear-gradient(90deg, var(--stops)); }
+.cx-m.plus { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
+.cx-m.minus { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); filter: saturate(0.6) brightness(0.8); }
+.cx-emb[data-fx="shine"] .cx-m { background-size: 300% 100%; animation: cxShine 2.8s linear infinite; }
+.cx-emb[data-fx="rgb"] .cx-marks { filter: drop-shadow(2px 0 0 rgba(255, 40, 90, 0.75)) drop-shadow(-2px 0 0 rgba(40, 240, 255, 0.75)); animation: cxRgb 2.6s steps(1) infinite; }
+.cx-emb[data-fx="smear"] .cx-marks { filter: drop-shadow(3px 0 1.5px rgba(255, 40, 30, 0.55)) drop-shadow(-2px 0 2px rgba(120, 0, 0, 0.6)); animation: cxSmear 3.2s steps(1) infinite; }
+@keyframes cxShine { from { background-position: 0 0; } to { background-position: 300% 0; } }
+@keyframes cxRgb {
+  0%, 86%, 100% { transform: skewX(-12deg); clip-path: none; }
+  88% { transform: skewX(-12deg) translateX(3px); clip-path: inset(0 0 45% 0); }
+  92% { transform: skewX(-12deg) translateX(-2px); clip-path: inset(40% 0 0 0); }
+}
+@keyframes cxSmear {
+  0%, 90%, 100% { transform: skewX(-12deg); opacity: 1; }
+  92% { transform: skewX(-12deg) translateX(-4px); opacity: 0.55; }
+  95% { transform: skewX(-12deg) translateX(2px); }
+}
+
+/* enter / leave */
+.cx-out { opacity: 0 !important; transform: translateY(-5px); transition: opacity 0.16s ease, transform 0.16s ease; }
+.cx-rise { animation: cxRise 0.5s var(--ease) both; }
+@keyframes cxRise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ── Normal view ──────────────────────────────────────────────────────── */
+/* Compact (560 x 176): emblem | dan + map | stats, the density underneath */
+.cx-nm {
+  padding: 14px 16px 10px;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 112px;
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr) 30px;
+  grid-template-areas:
+    "emb .   stats"
+    "emb id  stats"
+    "emb map stats"
+    "emb .   stats"
+    "graph graph graph";
+  column-gap: 16px;
+}
+.cx-nm .cx-embwrap { grid-area: emb; --e: 84px; justify-self: start; align-self: center; margin-left: 2px; }
+.nm-id { grid-area: id; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.nm-map { grid-area: map; min-width: 0; margin-top: 5px; }
+.nm-dan { font: 900 34px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.01em; align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; }
+.nm-dan[data-len="m"] { font-size: 27px; }
+.nm-dan[data-len="l"] { font-size: 21px; }
+.nm-sub { display: flex; gap: 10px; align-items: baseline; }
+.nm-sub b { font: 800 12px var(--disp); font-stretch: 118%; color: var(--a); letter-spacing: 0.06em; }
+.nm-dp { font: 800 11px var(--mono); color: var(--dim); }
+.nm-title { font: 800 13px/1.2 var(--disp); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nm-meta { display: flex; font: 600 11px var(--text); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.nm-artist { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; }
+.nm-dot { flex: none; margin: 0 0.35em; }
+/* the difficulty is always readable whole: a long one runs in a loop */
+.nm-diff { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); opacity: 0.8; }
+.nm-run { display: inline-flex; gap: 2.6em; }
+.nm-diff.scroll {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 12px), transparent);
+}
+.nm-diff.scroll .nm-run { animation: cxRun var(--dur, 8s) linear infinite; will-change: transform; }
+@keyframes cxRun { to { transform: translateX(calc(-1 * var(--dist, 100px))); } }
+.nm-stats { grid-area: stats; display: grid; align-content: center; gap: 5px; border-left: 1px solid var(--line); padding-left: 12px; min-width: 0; }
+.nm-stats div { display: flex; justify-content: space-between; align-items: baseline; }
+.nm-stats b { font: 800 13px var(--mono); }
+.nm-graph { grid-area: graph; width: 100%; height: 30px; display: block; margin-top: 6px; }
+
+/* Wide (L, 560 x 308): the map on top, emblem | dan | stats in the middle,
+   all centred on one axis; a tall density graph underneath */
+.cx-hud.expanded .cx-nm {
+  padding: 18px 22px 16px;
+  column-gap: 14px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) 84px;
+  grid-template-areas:
+    "map map map"
+    "emb id  stats"
+    "graph graph graph";
+}
+.cx-hud.expanded .cx-nm .cx-embwrap { --e: 100px; justify-self: center; margin: 0; }
+.cx-hud.expanded .nm-map { text-align: center; margin: 0 0 4px; }
+.cx-hud.expanded .nm-title { font-size: 15px; }
+.cx-hud.expanded .nm-meta { font-size: 11.5px; margin-top: 2px; justify-content: center; }
+.cx-hud.expanded .nm-id { align-self: center; align-items: center; text-align: center; gap: 5px; }
+.cx-hud.expanded .nm-dan { align-self: center; font-size: 46px; }
+.cx-hud.expanded .nm-dan[data-len="m"] { font-size: 36px; }
+.cx-hud.expanded .nm-dan[data-len="l"] { font-size: 27px; }
+.cx-hud.expanded .nm-sub { justify-content: center; }
+.cx-hud.expanded .nm-sub b { font-size: 13px; }
+.cx-hud.expanded .nm-stats { justify-self: center; align-self: center; border-left: 0; padding-left: 0; width: 132px; gap: 6px; }
+.cx-hud.expanded .nm-stats b { font-size: 14px; }
+.cx-hud.expanded .nm-graph { height: 84px; margin-top: 12px; }
+
+/* density graph off (Settings > Visual) or no chart data (Etterna): the rest
+   sits centred between equal margins, in both sizes */
+html[data-graph="off"] .nm-graph,
+.cx-hud.no-chart .nm-graph { display: none; }
+html[data-graph="off"] .cx-hud:not(.expanded) .cx-nm,
+.cx-hud.no-chart:not(.expanded) .cx-nm {
+  padding: 14px 16px;
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-areas: "emb . stats" "emb id stats" "emb map stats" "emb . stats";
+}
+html[data-graph="off"] .cx-hud.expanded .cx-nm,
+.cx-hud.no-chart.expanded .cx-nm {
+  padding: 18px 22px;
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-areas: ". . ." "map map map" "emb id stats" ". . .";
+}
+html[data-graph="off"] .cx-hud.expanded .nm-map,
+.cx-hud.no-chart.expanded .nm-map { margin-bottom: 18px; }
+
+/* ── Marathon view: one centred column, a three-part main row ─────────── */
+.cx-cs { padding: 10px 18px; display: flex; flex-direction: column; }
+.cs-a { height: 14px; display: flex; justify-content: center; align-items: baseline; gap: 12px; }
+.cs-title { font: 900 12.5px/1 var(--disp); font-stretch: 125%; letter-spacing: 0.05em; white-space: nowrap; }
+.cs-b { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; margin-top: 4px; transition: opacity 0.18s ease, transform 0.18s ease; }
+.cs-b.cx-out { transform: translateY(4px); }
+.cs-b .cx-embwrap { --e: 52px; justify-self: center; }
+.cs-mid { text-align: center; min-width: 220px; }
+.cs-acc { font: 900 34px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.cs-acc small { font-size: 15px; color: var(--dim); margin-left: 2px; }
+.cs-perf { font: 800 10px/1 var(--disp); font-stretch: 118%; letter-spacing: 0.12em; margin-top: 5px; color: var(--ink); white-space: nowrap; }
+.cs-right { justify-self: center; text-align: center; }
+.cs-verdict { font: 900 13px/1.1 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; min-height: 15px; white-space: nowrap; }
+.cs-verdict.bad { color: var(--fail); }
+.cs-verdict.none { color: var(--mute); }
+.cs-right .cx-k { margin-top: 5px; font-size: 8px; }
+
+.cs-ruler { position: relative; height: 16px; margin-top: 4px; }
+.cs-ruler .track { position: absolute; left: 0; right: 0; top: 4px; height: 3px; background: rgba(255, 255, 255, 0.08); }
+.cs-ruler .fill { position: absolute; left: 0; top: 4px; height: 3px; width: 0; background: linear-gradient(90deg, var(--stops)); }
+.cs-ruler .fill.under { background: var(--fail); }
+.cs-ruler .tk { position: absolute; top: 1px; height: 7px; width: 1px; background: rgba(255, 255, 255, 0.3); }
+.cs-ruler .tl { position: absolute; top: 10px; transform: translateX(-50%); font: 800 7px var(--mono); letter-spacing: 0.1em; color: var(--mute); transition: color 0.3s; }
+.cs-ruler .tl.hit { color: var(--ink); }
+.cs-ruler .mk { position: absolute; top: -1px; width: 2px; height: 11px; background: #fff; box-shadow: 0 0 8px #fff; transform: translateX(-1px); opacity: 0; }
+
+.cs-graph { position: relative; height: 26px; margin-top: 4px; }
+.cs-graph canvas { display: block; width: 100%; height: 100%; transition: opacity 0.2s ease; }
+
+.cs-stages { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 12px; margin-top: 5px; }
+.sg .bar { display: block; height: 2px; background: rgba(255, 255, 255, 0.09); position: relative; overflow: hidden; }
+.sg .bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, var(--stops)); }
+.sg .t { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; font: 800 9px var(--mono); color: var(--mute); white-space: nowrap; }
+.sg .t i { font-style: normal; font-size: 8px; letter-spacing: 0.1em; }
+.sg.live .t { color: var(--ink); }
+.sg.live .n::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--a); margin-right: 5px; vertical-align: 1px; animation: cxBlink 1.2s ease-in-out infinite; }
+@keyframes cxBlink { 50% { opacity: 0.25; } }
+.sg.done .t { color: var(--ink); }
+.sg.done.clear i { color: var(--a); }
+.sg.done.fail .t, .sg.done.fail i { color: var(--fail); }
+.sg.done.fail .bar b { background: var(--fail); }
+
+/* wide marathon layout (L): the same rows with room to breathe */
+.cx-hud.expanded .cx-cs { padding: 16px 22px 14px; }
+.cx-hud.expanded .cs-a { height: 34px; display: block; text-align: center; }
+.cx-hud.expanded .cs-title { font-size: 18px; display: inline-block; }
+.cx-hud.expanded .cs-a .cx-k { margin-top: 7px; }
+.cx-hud.expanded .cs-b { height: 92px; margin-top: 8px; }
+.cx-hud.expanded .cs-b .cx-embwrap { --e: 70px; }
+.cx-hud.expanded .cs-acc { font-size: 46px; }
+.cx-hud.expanded .cs-acc small { font-size: 20px; }
+.cx-hud.expanded .cs-perf { font-size: 11px; margin-top: 8px; }
+.cx-hud.expanded .cs-verdict { font-size: 15px; min-height: 17px; }
+.cx-hud.expanded .cs-right .cx-k { margin-top: 7px; font-size: 9px; }
+.cx-hud.expanded .cs-ruler { height: 22px; margin-top: 10px; }
+.cx-hud.expanded .cs-ruler .tk { height: 9px; }
+.cx-hud.expanded .cs-ruler .tl { top: 14px; font-size: 7.5px; }
+.cx-hud.expanded .cs-graph { height: 62px; margin-top: 8px; }
+.cx-hud.expanded .cs-stages { margin-top: 10px; gap: 14px; }
+.cx-hud.expanded .sg .t { margin-top: 6px; font-size: 10px; }
+
+/* ── Results splash: overall on the left, every stage on the right ────── */
+.cx-fin {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr 1.06fr;
+  column-gap: 6px;
+  align-items: center;
+  padding: 14px 22px;
+  background: rgba(5, 10, 24, 0.9);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+.cx-fin.show { opacity: 1; }
+.fin-l { display: flex; align-items: center; gap: 22px; justify-self: center; }
+.cx-fin .cx-embwrap { --e: 64px; }
+.fin-acc { font: 900 36px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; margin-top: 5px; }
+.fin-acc small { font-size: 16px; color: var(--dim); margin-left: 2px; }
+.fin-v { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.fin-v b { font: 900 13px/1 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; }
+.fin-v b.bad { color: var(--fail); }
+.fin-v span { font: 800 8px/1 var(--mono); letter-spacing: 0.08em; color: var(--dim); white-space: nowrap; }
+.fin-r { display: grid; gap: 7px; border-left: 1px solid var(--line); padding-left: 14px; min-width: 0; }
+.fr { display: grid; grid-template-columns: 16px 50px 58px 20px minmax(0, 1fr); align-items: center; gap: 5px; font: 800 11px var(--mono); opacity: 0; transform: translateX(8px); }
+.cx-fin.show .fr { animation: cxSlide 0.45s var(--ease) forwards; }
+@keyframes cxSlide { to { opacity: 1; transform: none; } }
+.fr .s { color: var(--dim); font-size: 9px; }
+.fr .c { font-size: 8.5px; letter-spacing: 0.06em; white-space: nowrap; }
+.fr .c.ok { color: var(--a); }
+.fr .c.bad { color: var(--fail); }
+.fr .cx-emb { --e: 20px; }
+.fr .cx-emb .cx-marks { display: none; }
+.fr .pl { font-size: 8px; letter-spacing: 0.04em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-hud.expanded .cx-fin { grid-template-columns: 1fr; align-content: center; gap: 20px; padding: 20px 24px; }
+.cx-hud.expanded .cx-fin .cx-embwrap { --e: 80px; }
+.cx-hud.expanded .fin-acc { font-size: 44px; }
+.cx-hud.expanded .fin-r { grid-template-columns: repeat(var(--n, 4), 1fr); gap: 12px; border-left: 0; padding: 16px 0 0; border-top: 1px solid var(--line); }
+.cx-hud.expanded .fr { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 13px; text-align: center; transform: translateY(8px); }
+.cx-hud.expanded .fr .cx-emb { --e: 30px; order: -1; margin-bottom: 2px; }
+.cx-hud.expanded .fr .s { order: -2; }
+
+/* pauses: forbidden in Dan courses, shown in red wherever they count */
+.pz { color: var(--fail); }
+.pz.blink { animation: cxBlink 0.9s ease-in-out infinite; }
+.sg .t i.pz { color: var(--fail); margin-left: 3px; }
+.fr .s { position: relative; }
+.fr .s b.pz { position: absolute; left: 12px; top: -5px; font-size: 7px; letter-spacing: 0; }
+.fin-v #fin-z { color: var(--dim); }
+.fin-v #fin-z.pz { color: var(--fail); }
+
+/* the marathon view has its own results; the generic finish splash stays out */
+html[data-course="on"] #progressWrap,
+html[data-course="on"] #pausedOverlay { display: none !important; }   /* it shows pauses itself */
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-hud * { animation: none !important; transition: none !important; }
+}

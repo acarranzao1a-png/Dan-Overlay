@@ -61,6 +61,7 @@ tools/qsr/obj/
 # Linux build (build_linux.sh)
 /.venv-linux/
 tools/msd/target/
+src/08_isor_engine/isor_core/rust_core/target/
 # Linux binaries are built by build_linux.sh (or the GitHub workflow) on the
 # machine that packages them: a binary built on a newer glibc would not run on
 # older distributions, and the self-contained QSR is ~70 MB.

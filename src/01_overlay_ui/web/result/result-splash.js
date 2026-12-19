@@ -1,0 +1,191 @@
+/* Result splash of Pulse (ui-13) and Course (ui-14) for normal maps.  (The
+ * marathons of Course have their own, with every stage.)
+ *
+ *   map's dan  |  PASS / CLEAR / OVER CLEAR / HARD CLEAR / PERFECT  |  played at
+ *
+ * "Played at" is the dan the accuracy is worth on this map (DanLevels.playedAt):
+ * a Zeta HIGH with 93 % was played at Epsilon MID-LOW, with 98 % at Theta LOW.  It only appears here,
+ * at the end.  Only Reform has that scale: the other modes, Etterna's grades, a
+ * failed map and anything under MIN_ACC show the result alone.
+ *
+ *   const splash = ResultSplash.create(hud)
+ *   splash.show({ acc, failed, grade, map })   grade: { text, color } (Etterna)
+ *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
+ *   splash.update(acc)   the results screen corrected the accuracy
+ *   splash.leave()       the player left the results screen
+ *   splash.hide()        another play or another map
+ */
+(function (root) {
+  "use strict";
+  const HOLD_MS = 10000, LEAVE_MS = 5000;      // on screen; at least, if the player leaves
+  const MIN_ACC = 90;                          // below it a level would say nothing
+  const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+  const TIERS = [
+    [100, "PERFECT", "perfect", 3], [98, "HARD CLEAR", "hard", 2], [97, "OVER CLEAR", "over", 1],
+    [96, "CLEAR", "clear", 1], [-1, "PASS", "pass", 0]];
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function create(hud) {
+    const L = root.DanLevels;
+    const canAnimate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const el = document.createElement("div");
+    el.className = "rs";
+    el.setAttribute("aria-hidden", "true");
+    const side = (cls, k) => `<div class="rs-side ${cls}"><span class="rs-k">${k}</span>` +
+      `<div class="rs-embwrap"><span class="rs-glow"></span><span class="rs-ring"></span><span class="rs-ring"></span><div class="rs-emb"></div></div>` +
+      `<b class="rs-dan"></b><span class="rs-sub"></span></div>`;
+    el.innerHTML = `<div class="rs-flash"></div>${side("rs-map", "MAP")}` +
+      `<div class="rs-mid"><div class="rs-word"></div><div class="rs-acc"></div><div class="rs-bits"></div></div>` +
+      `${side("rs-you", "PLAYED AT")}`;
+    hud.appendChild(el);
+    const $ = (s) => el.querySelector(s);
+    const mapEl = $(".rs-map"), you = $(".rs-you"), word = $(".rs-word"), accEl = $(".rs-acc"), bits = $(".rs-bits"), flash = $(".rs-flash");
+    let timers = [], shownAt = 0, cur = null, run = 0;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+
+    function paint(box, spec) {
+      box.style.setProperty("--a", spec.look.a);
+      box.style.setProperty("--stops", spec.look.stops);
+      const kinds = spec.q >= 0 ? L.QUINT[spec.q][2] : [];
+      const e = box.querySelector(".rs-emb");
+      e.dataset.fx = spec.look.fx || "shine";
+      const t = String(spec.text || "?").trim() || "?";
+      e.innerHTML = (spec.img ? `<img src="${spec.img}" alt="">`
+        : `<span class="rs-etxt" data-len="${Math.min(6, Array.from(t).length)}"><span class="o">${esc(t)}</span><span class="f">${esc(t)}</span></span>`) +
+        (kinds.length ? `<span class="rs-marks">${kinds.map((k) => `<i class="${k}"></i>`).join("")}</span>` : "");
+      const dan = box.querySelector(".rs-dan");
+      dan.textContent = spec.title || "";
+      dan.dataset.len = Array.from(spec.title || "").length > 9 ? "l" : "";
+      box.querySelector(".rs-sub").textContent = spec.sub || "";
+    }
+    const reform = (i, q) => ({ img: L.image(i), look: L.LOOK[i], q, title: i < 10 ? `${L.DAN[i].toUpperCase()} DAN` : L.DAN[i].toUpperCase(), sub: q >= 0 ? L.QUINT[q][1] : "" });
+
+    function land(box, strong) {
+      if (!canAnimate) return;
+      box.querySelector(".rs-emb").animate([
+        { transform: "scale(1.7)", filter: "blur(8px) brightness(2.6)", opacity: 0 },
+        { transform: "scale(.9)", filter: "blur(0) brightness(1.7)", opacity: 1, offset: 0.5 },
+        { transform: "scale(1.04)", filter: "brightness(1.15)", offset: 0.75 },
+        { transform: "none", filter: "none", opacity: 1 }], { duration: 680, easing: "ease-out" });
+      if (!strong) return;
+      box.querySelector(".rs-glow").animate([{ opacity: 1, transform: "scale(1.7)" }, { opacity: 0.3, transform: "none" }], { duration: 950, easing: EASE });
+      box.querySelectorAll(".rs-ring").forEach((r, i) => r.animate([{ opacity: 0.9, transform: "scale(.55)" }, { opacity: 0, transform: `scale(${2 + i * 0.6})` }],
+        { duration: 700 + i * 120, delay: 40 + i * 110, easing: EASE, fill: "backwards" }));
+    }
+    // slanted ticks burst out of the word: more of them the better the result
+    function burst(power) {
+      bits.textContent = "";
+      if (!canAnimate || !power) return;
+      const n = 8 * power + 4, w = el.clientWidth;
+      for (let i = 0; i < n; i++) {
+        const b = document.createElement("i"), ang = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+        const x = Math.cos(ang) * w * (0.14 + Math.random() * 0.12), y = Math.sin(ang) * w * (0.06 + Math.random() * 0.08);
+        b.style.setProperty("--p", `${Math.round((i / n) * 100)}%`);
+        bits.appendChild(b);
+        b.animate([{ opacity: 1, transform: "skewX(-20deg) scale(.5)" },
+          { opacity: 1, transform: `translate(${x * 0.75}px, ${y * 0.75}px) skewX(-20deg)`, offset: 0.55 },
+          { opacity: 0, transform: `translate(${x}px, ${y + 12}px) skewX(-20deg) scale(.4)` }],
+          { duration: 760 + Math.random() * 260, easing: "ease-out", fill: "both" });
+      }
+    }
+    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%</small>`; };
+    function countAcc(to, id) {
+      if (!canAnimate) { writeAcc(to); return; }
+      const t0 = performance.now(), from = Math.max(0, to - 12);
+      const tick = (t) => {
+        if (id !== run) return;
+        const f = Math.min(1, Math.max(0, (t - t0) / 900));
+        writeAcc(from + (cur.acc - from) * (1 - Math.pow(1 - f, 3)));
+        if (f < 1) requestAnimationFrame(tick);
+      };
+      writeAcc(from);
+      requestAnimationFrame(tick);
+    }
+    const levelOf = (r) => (r.map && r.map.reform && r.map.dp > 0 && !r.failed && !r.grade && r.acc >= MIN_ACC ? L.playedAt(r.map.dp, r.acc) : null);
+    const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS.find((t) => r.acc >= t[0]));
+    function writeWord(r) {
+      const t = tierOf(r);
+      el.dataset.tier = t[2];
+      if (r.grade) el.style.setProperty("--t", r.grade.color); else el.style.removeProperty("--t");
+      word.textContent = t[1];
+      word.dataset.len = t[1].length > 7 ? "l" : "";
+      return t;
+    }
+
+    function show(r) {
+      hide();
+      const id = ++run, t = ((cur = r), writeWord(r)), lv = levelOf(r);
+      shownAt = performance.now();
+      const known = !!(r.map && r.map.look && r.map.title);
+      mapEl.hidden = !known;
+      you.hidden = !lv;
+      el.classList.toggle("solo", !lv);
+      accEl.hidden = !(r.acc > 0);
+      if (known) paint(mapEl, r.map);
+      el.classList.add("show");
+      el.removeAttribute("aria-hidden");
+      if (canAnimate) {
+        word.animate(r.failed
+          ? [{ opacity: 0, transform: "translateX(-9px)" }, { opacity: 1, transform: "translateX(8px)", offset: 0.25 }, { transform: "translateX(-5px)", offset: 0.5 }, { transform: "translateX(3px)", offset: 0.75 }, { transform: "none" }]
+          : [{ opacity: 0, transform: "scale(1.7)", filter: "blur(10px) brightness(2.2)" }, { opacity: 1, transform: "scale(.96)", filter: "blur(0) brightness(1.5)", offset: 0.55 }, { opacity: 1, transform: "none", filter: "none" }],
+          { duration: 560, delay: 160, easing: "ease-out", fill: "backwards" });
+        flash.animate([{ opacity: 0 }, { opacity: 0.35 + 0.2 * t[3], offset: 0.3 }, { opacity: 0 }], { duration: 1100, delay: 320, easing: "ease-out" });
+      }
+      later(() => burst(t[3]), 420);
+      if (r.acc > 0) countAcc(r.acc, id);
+      if (known) land(mapEl, false);
+      if (lv) travel(r, lv, id);
+      later(hide, HOLD_MS);
+    }
+    // the right emblem starts at the map's dan and climbs (or falls), dan by
+    // dan, to the one it was played at
+    function travel(r, lv, id) {
+      const from = L.level(r.map.dp).i, dir = Math.sign(lv.i - from), steps = Math.abs(lv.i - from);
+      you.classList.add("moving");
+      paint(you, reform(from, -1));
+      const end = () => {
+        if (id !== run) return;
+        const now = levelOf(cur) || lv;
+        you.classList.remove("moving");
+        paint(you, reform(now.i, now.q));
+        land(you, true);
+      };
+      if (!canAnimate || !steps) { later(end, canAnimate ? 900 : 0); return; }
+      for (let k = 1; k < steps; k++) later(() => { if (id === run) paint(you, reform(from + dir * k, -1)); }, 900 + k * 130);
+      later(end, 900 + steps * 130);
+    }
+
+    function update(acc) {
+      if (!cur || !(acc > 0) || Math.abs(acc - cur.acc) < 0.005 || cur.failed || cur.grade) return;
+      const late = performance.now() - shownAt > 1000, had = !you.hidden;
+      cur.acc = acc;
+      writeWord(cur);
+      accEl.hidden = false;
+      if (late) writeAcc(acc);
+      const lv = levelOf(cur);
+      you.hidden = !lv;
+      el.classList.toggle("solo", !lv);
+      if (lv && !had) travel(cur, lv, run);
+      else if (lv && !you.classList.contains("moving")) paint(you, reform(lv.i, lv.q));
+    }
+    function hide() {
+      timers.forEach(clearTimeout);
+      timers = [];
+      run++;
+      cur = null;
+      you.classList.remove("moving");
+      el.classList.remove("show");
+      el.setAttribute("aria-hidden", "true");
+    }
+    let leaving = 0;
+    function leave() {
+      if (!cur || leaving === run) return;
+      leaving = run;
+      later(hide, Math.max(0, shownAt + LEAVE_MS - performance.now()));
+    }
+    return { show, update, leave, hide };
+  }
+  // tosu and the bridges send the accuracy as 0-1 or as 0-100
+  const percent = (a) => { const v = Number(a); return Number.isFinite(v) && v > 0 ? (v <= 1 ? v * 100 : Math.min(100, v)) : 0; };
+  root.ResultSplash = { create, percent };
+})(window);

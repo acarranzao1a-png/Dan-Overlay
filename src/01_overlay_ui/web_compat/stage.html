@@ -230,7 +230,9 @@
   function canonical(dims) {
     var entry = dims && dims.skins && dims.skins[skin];
     var layouts = (entry && entry.layouts) || {};
-    var pick = layouts.collapsed || layouts.complete || layouts["default"] || layouts.compact;
+    // ?layout= asks for another format of the skin: its size is the one to fit
+    var want = (params.get("layout") || "").toLowerCase();
+    var pick = layouts[want] || layouts.collapsed || layouts.complete || layouts["default"] || layouts.compact;
     if (!pick) { var k = Object.keys(layouts)[0]; pick = k && layouts[k]; }
     return pick && pick.viewport ? pick.viewport : null;
   }

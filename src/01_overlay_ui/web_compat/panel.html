@@ -229,6 +229,8 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
 .where { margin-bottom: 26px; padding: 16px 18px; border-left: 4px solid var(--a); background: linear-gradient(90deg, color-mix(in oklab, var(--a) 10%, transparent), transparent 80%); }
 .where .hint { margin: 0; }
 
+.report { border-left-color: var(--err); background: color-mix(in oklab, var(--err) 10%, var(--base)); overflow-wrap: anywhere; }
+.report button { margin: 8px 20px 0 0; font-weight: 700; color: var(--a); }
 /* Choices: rows between hairlines, a slanted mark that fills like a key */
 .opts { display: grid; margin: 10px 0 0; }
 .opt {
@@ -313,6 +315,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
 <main>
   <section class="hero">
     <div class="wrap">
+      <div class="where report" id="report" hidden></div>
       <p class="eyebrow"><i class="tk" aria-hidden="true"></i>Control panel</p>
       <h1><span>Put it on stream<em>.</em></span></h1>
       <p class="sub">Everything you need to show DanOverlay in <b>OBS</b> or in <b>tosu</b>. Leave DanOverlay running and the overlay updates by itself.</p>
@@ -330,9 +333,13 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       <header class="sh">
         <i class="tk" aria-hidden="true"></i>
         <h2>OBS, or any browser</h2>
-        <p class="lead">One address. It follows the skin you have on, with a <b>transparent background</b>.</p>
+        <p class="lead">One address. What it shows is up to this menu, and it changes <b>live</b> in OBS.</p>
       </header>
       <div>
+        <div class="where" id="noServer" hidden>
+          <p class="hint"><b>OBS will not find DanOverlay next time.</b> It is set to open only the window. Turn the OBS / tosu server on under <a href="#startup">Startup</a>.</p>
+        </div>
+        <div id="obsMenu" style="margin-bottom:34px"></div>
         <div class="url">
           <input id="url" type="text" readonly aria-label="OBS Browser Source URL">
           <button id="copy" type="button" class="btn"><span>Copy</span></button>
@@ -342,6 +349,12 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
           <li><b>Paste the address</b><span>The one above, as it is.</span></li>
           <li><b>Set it to 800 × 450</b><span>That size fits every skin.</span></li>
         </ol>
+        <p class="group">The same menu inside OBS</p>
+        <p class="hint" style="margin:8px 0 14px">In OBS: <b>Docks → Custom Browser Docks</b>. Write any name, paste this address and press Apply.</p>
+        <div class="url">
+          <input id="dockUrl" type="text" readonly aria-label="OBS dock URL">
+          <button id="copyDock" type="button" class="btn btn-g"><span>Copy</span></button>
+        </div>
       </div>
     </div>
   </section>
@@ -437,6 +450,8 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   </div>
 </footer>
 
+<script src="obs-menu.js"></script>
+<script src="report.js"></script>
 <script>
 (function () {
   "use strict";
@@ -497,15 +512,21 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     ticks.forEach(function (t) { t.classList.add("in"); });
   }
 
-  // OBS URL (clean single URL + Copy)
-  $("url").value = origin + "/?transparent=1";
-  $("copy").onclick = function () {
-    var text = $("url").value;
-    var sp = $("copy").querySelector("span");
-    var done = function () { sp.textContent = "Copied"; setTimeout(function () { sp.textContent = "Copy"; }, 1400); };
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { $("url").select(); document.execCommand("copy"); done(); });
-    else { $("url").select(); document.execCommand("copy"); done(); }
-  };
+  // OBS: one address, and the menu that says what it shows (obs-menu.js)
+  function copyButton(button, field) {
+    $(button).onclick = function () {
+      var sp = $(button).querySelector("span");
+      var done = function () { sp.textContent = "Copied"; setTimeout(function () { sp.textContent = "Copy"; }, 1400); };
+      var old = function () { $(field).select(); document.execCommand("copy"); done(); };
+      if (navigator.clipboard) navigator.clipboard.writeText($(field).value).then(done, old); else old();
+    };
+  }
+  $("url").value = origin + "/obs";
+  $("dockUrl").value = origin + "/__compat/obs-dock.html";
+  copyButton("copy", "url");
+  copyButton("copyDock", "dockUrl");
+  ObsMenu.mount($("obsMenu"));
+  ErrorReport.watch($("report"));
 
   // tosu
   function showTosu(t) {
@@ -544,6 +565,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   // Startup
   function applySetup(s) {
     $("startChoice").hidden = !s.windows;
+    $("noServer").hidden = s.start !== "window_only";
     document.querySelectorAll("input[name=start]").forEach(function (r) {
       var checked = r.value === s.start;
       r.checked = checked;

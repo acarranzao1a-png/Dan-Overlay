@@ -424,7 +424,7 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
 
 
 def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = ""):
-    """Execution path for the ISOR engine (Isotonic Strain Organic Residual)."""
+    """Execution path for the ISOR Rewrite engine (4K Rice/Hybrid)."""
     from validator import validate_domain
     from isor_engine import analyze_beatmap_isor
     from feature_extractor import extract_features
@@ -444,20 +444,13 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     if strict_domain and not domain.get("valid", True):
         return _error_payload("domain_out_of_range")
 
-    # If 7K, or LN-bearing beyond the rice scope (LN ratio > 0.18), use the
-    # specialized 7K/LN legacy logic.  ISOR is strictly 4K rice; scoring
-    # hybrid rice+LN maps with it overshoots.
+    # If 7K, or LN-bearing beyond the Rice/Hybrid scope (LN ratio > 0.18),
+    # delegate to the specialized 7K / LN legacy pipeline.
     _ln_route = str(domain.get("ln_route", "rice") or "rice")
     _ln_ratio = float(domain.get("ln_ratio", 0.0) or 0.0)
     if domain.get("is_7k") or _ln_ratio > 0.18:
         res = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate)
         if isinstance(res, dict):
-            # Honest attribution: the number below was produced by the LEGACY
-            # engine, not by ISOR.  Stamping these delegated results as "isor"
-            # made users attribute legacy LN/7K behaviour to ISOR (a reported
-            # bug: "ISOR overshoots hybrid LN maps" while ISOR never scored
-            # them).  `engine` now names the engine that actually computed the
-            # value; the request is preserved separately for the UI/debug.
             res["engine"] = "legacy"
             res["engine_requested"] = "isor"
             res["isor_delegated_reason"] = (
@@ -465,7 +458,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             )
         return res
 
-    # 4K Rice beatmap: run ISOR (overlap external display_scores binaries with ISOR!)
+    # 4K Rice/Hybrid beatmap: run ISOR Rewrite concurrently with display-only MSD/QSR.
     _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
     _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
 
@@ -492,22 +485,30 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             except OSError:
                 pass
 
+    # Display-only difficulty numbers (already computed concurrently with ISOR Rewrite).
+    try:
+        _display = display_future.result()
+    except Exception:  # noqa: BLE001
+        _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
+
     features = raw_isor.get("features") or extract_features(parsed)
     msd_res = raw_isor.get("msd") or {}
+    if not msd_res and isinstance(_display.get("display_msd"), dict):
+        msd_res = _display["display_msd"]
     sunny_strains = raw_isor.get("sunny_strains") or {}
     raw_sr = float(raw_isor.get("raw_sr", 0.0) or 0.0)
     family = str(raw_isor.get("family", "hybrid") or "hybrid")
 
-    # Build MSD skillset dict for roles/ui
+    # Build display MSD skillset dict for UI badges & chart export
     _overall_msd = float(msd_res.get("overall", 0.0) or 0.0) if isinstance(msd_res, dict) else 0.0
     _skillsets = {}
     if isinstance(msd_res, dict):
         for k in ("stream", "jumpstream", "handstream", "stamina", "jackspeed", "chordjack", "technical"):
-            if k in msd_res:
+            if k in msd_res and msd_res[k] is not None:
                 _skillsets[k] = float(msd_res[k])
 
-    # Rate adjusted map stats
-    _raw_bpm = float(features.get("bpm", 0.0) or 0.0)
+    # Rate adjusted map stats from the base parsed chart
+    _raw_bpm = float(parsed.get("bpm", 0.0) or 0.0)
     _raw_min = float(parsed.get("bpm_min", _raw_bpm) or _raw_bpm)
     _raw_max = float(parsed.get("bpm_max", _raw_bpm) or _raw_bpm)
     _raw_common = float(parsed.get("bpm_common", _raw_bpm) or _raw_bpm)
@@ -520,7 +521,6 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     signicial_res = None
     shoegazer_res = None
 
-    # Sunny debug structure
     debug = {
         "sr_result": {
             "jbar_max": float(sunny_strains.get("jbar_max", 0.0) or 0.0),
@@ -529,27 +529,22 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             "abar_mean": float(sunny_strains.get("abar_mean", 0.0) or 0.0),
         },
         "isor": {
-            "weights": raw_isor.get("weights", {}),
-            "dp_sr": raw_isor.get("dp_sr"),
-            "dp_choke": raw_isor.get("dp_choke"),
-            "dp_msd": raw_isor.get("dp_msd"),
-            "dp_bio": raw_isor.get("dp_bio"),
-            "bio_numeric": raw_isor.get("bio_numeric"),
-            "sk_key": raw_isor.get("sk_key"),
-            "ridge_correction": raw_isor.get("ridge_correction", 0.0),
-            "modulated_sr": raw_isor.get("modulated_sr"),
+            "version": raw_isor.get("engine_version", "isor-rewrite-4.0"),
+            "dan_raw": raw_isor.get("dan"),
+            "dan_98": raw_isor.get("dan_98"),
+            "theta_96": raw_isor.get("theta_96"),
+            "theta_98": raw_isor.get("theta_98"),
+            "discrimination": raw_isor.get("discrimination"),
+            "chart_class": raw_isor.get("chart_class"),
+            "breakdown": raw_isor.get("breakdown", {}),
+            "latency_ms": raw_isor.get("latency_ms"),
+            "native_rust": raw_isor.get("native_rust", False),
         }
     }
 
     _drain_s = float(domain.get("drain_time_s", 0.0) or 0.0)
     _note_count = int(domain.get("note_count", 0) or 0)
     _avg_nps = (_note_count / _drain_s) if _drain_s > 0 else 0.0
-
-    # Display-only difficulty numbers (already computed concurrently with ISOR above).
-    try:
-        _display = display_future.result()
-    except Exception:  # noqa: BLE001
-        _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
 
     return {
         "display_metric": _display.get("display_metric"),
@@ -564,7 +559,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
         "sr": raw_sr,
         "family": family,
         "mod": mod or "NM",
-        "corrections": [f"isor_ridge:{raw_isor.get('ridge_correction', 0.0):+.3f}"] if raw_isor.get("ridge_correction") else [],
+        "corrections": [],
         "nps": round(_avg_nps, 1),
         "peak_nps": float(features.get("nps_p90", 0.0) or 0.0),
         "nps_curve": features.get("nps_curve", []),
@@ -658,6 +653,17 @@ def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None,
                     _v_hi = float(_res_hi.get(_f, 0.0) or 0.0)
                     _interp_result[_f] = round(max(0.0, _v_lo + _t * (_v_hi - _v_lo)), 2)
 
+                # The BPM is exact at any rate; interpolating the rounded BPM of
+                # the two anchors could be off by one.
+                try:
+                    _chart = _load_parsed_chart(osu_path, difficulty=difficulty)
+                    for _f in ("bpm", "bpm_min", "bpm_max", "bpm_common"):
+                        _v = float(_chart.get(_f) or _chart.get("bpm") or 0.0)
+                        if _v > 0:
+                            _interp_result[_f] = round(_v * _r, 1) if _f == "bpm" else int(round(_v * _r))
+                except Exception:  # noqa: BLE001 - keep the interpolated values
+                    pass
+
                 _dp_val = round(max(0.5, _res_lo.get("dp", 0.0) + _t * (_res_hi.get("dp", 0.0) - _res_lo.get("dp", 0.0))), 2)
                 _interp_result["dp"] = _dp_val
                 _label, _short = dp_to_label(_dp_val)
@@ -714,7 +720,8 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
         _mtime,
         mod,
         bool(strict_domain),
-        round(float(rate) if rate is not None else 1.0, 4),
+        # None means the mod's own rate, which is not 1.0x for DT/HT
+        round(float(rate), 4) if rate is not None else None,
         str(engine).lower(),
     )
     _hit = _impl_cache.get(_key)
