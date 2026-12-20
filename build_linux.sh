@@ -4,11 +4,13 @@
 # The overlay runs as a small local server; the skins are shown by OBS
 # (Browser source), by tosu (tosu_overlay/DanOverlay) or by any browser.
 #
-#   ./build_linux.sh              build dist/DanOverlay-<version>-linux-x64
-#   ./build_linux.sh --no-qsr     build without QSR (QSR is display-only)
+#   ./build_linux.sh                  build dist/DanOverlay-<version>-linux-x64
+#   ./build_linux.sh --no-qsr         build without QSR (QSR is display-only)
 #   ./build_linux.sh --qsr-self-contained
-#                                 bundle a self-contained QSR (+~70 MB, needs the
-#                                 .NET 8 SDK to build, no .NET needed to run)
+#                                     bundle a self-contained QSR (+~70 MB, needs the
+#                                     .NET 8 SDK to build, no .NET needed to run)
+#   FFMPEG_BIN=/path/to/ffmpeg ./build_linux.sh
+#                                     bundle a static ffmpeg binary (no system ffmpeg needed)
 #
 # QSR by default: the portable qsr.dll, used when the user has a .NET 8
 # runtime, exactly like the Windows build.
@@ -27,7 +29,9 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 ROOT="$(pwd)"
 
-APP_VERSION="4.0"
+# The version lives in src/platform_compat.py: the updater compares it with the release tag.
+APP_VERSION="$(sed -n 's/^APP_VERSION = "\(.*\)".*/\1/p' src/platform_compat.py)"
+[[ -n "$APP_VERSION" ]] || { echo "APP_VERSION not found in src/platform_compat.py"; exit 1; }
 TAG="linux-$(uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')"
 NAME="DanOverlay-${APP_VERSION}-${TAG}"
 BIN_DIR="tools/bin/${TAG}"
@@ -84,6 +88,25 @@ if [[ -f "$BIN_DIR/libisor_v4_core.so" ]]; then
   ISOR_NATIVE_ARGS+=(--add-binary "$ROOT/$BIN_DIR/libisor_v4_core.so:isor_core")
 fi
 
+FFMPEG_ARGS=()
+BUNDLED_FFMPEG="${FFMPEG_BIN:-}"
+if [[ -z "$BUNDLED_FFMPEG" && -f "$BIN_DIR/ffmpeg" ]]; then
+  BUNDLED_FFMPEG="$BIN_DIR/ffmpeg"
+fi
+if [[ -n "$BUNDLED_FFMPEG" && -f "$BUNDLED_FFMPEG" ]]; then
+  chmod 755 "$BUNDLED_FFMPEG" 2>/dev/null || true
+  echo "== Bundling static ffmpeg: $BUNDLED_FFMPEG"
+  FFMPEG_ARGS+=(--add-binary "$BUNDLED_FFMPEG:.")
+  FFMPEG_NOTE="ffmpeg is bundled inside this build (no system install required)."
+else
+  FFMPEG_NOTE="Optional: install ffmpeg from your distribution for the audio visualizer."
+fi
+
+QSR_NOTE="Optional: install a .NET 8 runtime for Quaver Skill Rating (QSR)."
+if [[ "$WITH_QSR" == 1 && "$QSR_SELF_CONTAINED" == 1 ]]; then
+  QSR_NOTE="Quaver Skill Rating (.NET 8) is bundled inside this build (no .NET install required)."
+fi
+
 QSR_ARGS=()
 if [[ "$WITH_QSR" == 1 ]]; then
   if [[ "$QSR_SELF_CONTAINED" == 1 ]]; then
@@ -97,6 +120,7 @@ if [[ "$WITH_QSR" == 1 ]]; then
   fi
   if [[ "$QSR_SELF_CONTAINED" == 1 && -x "$BIN_DIR/qsr/qsr" ]]; then
     # Self-contained Linux build: runs without .NET installed.
+    chmod 755 "$BIN_DIR/qsr/qsr" 2>/dev/null || true
     QSR_ARGS+=(--add-binary "$ROOT/$BIN_DIR/qsr/qsr:qsr")
   else
     # Only the portable .NET files (no Windows qsr.exe): used through an
@@ -124,6 +148,7 @@ SEP=":"
   --add-binary "$ROOT/$BIN_DIR/msd${SEP}." \
   --add-binary "$ROOT/$BIN_DIR/msd527${SEP}." \
   "${ISOR_NATIVE_ARGS[@]}" \
+  "${FFMPEG_ARGS[@]}" \
   "${QSR_ARGS[@]}" \
   --paths "$ROOT/src" --paths "$ROOT/src/01_overlay_ui" --paths "$ROOT/src/02_runtime_bridge" \
   --paths "$ROOT/src/02_runtime_bridge/etterna" --paths "$ROOT/src/03_engine_reference" \
@@ -133,7 +158,7 @@ SEP=":"
   --hidden-import analysis_coordinator --hidden-import bridge --hidden-import audio_service \
   --hidden-import chart_export --hidden-import web_server --hidden-import headless_host \
   --hidden-import audio_visualizer --hidden-import course_data \
-  --hidden-import platform_compat --hidden-import error_report --hidden-import parser --hidden-import validator \
+  --hidden-import platform_compat --hidden-import error_report --hidden-import updater --hidden-import parser --hidden-import validator \
   --hidden-import feature_extractor --hidden-import primary_sr_bridge --hidden-import classifier \
   --hidden-import rhythm_profile --hidden-import rank_engine --hidden-import minacalc_estimator \
   --hidden-import minacalc_bridge --hidden-import celestial_estimator \
@@ -175,8 +200,9 @@ DanOverlay ${APP_VERSION} for Linux
      make it one click from then on.
 3. To stop it, use "Stop DanOverlay" on that page.
 
-Needs tosu running (https://tosu.app) for osu!. Optional: ffmpeg (audio
-visualizer) and a .NET 8 runtime (Quaver rating), both from your distribution.
+Needs tosu running (https://tosu.app) for osu!.
+${FFMPEG_NOTE}
+${QSR_NOTE}
 EOF
 tar -C "$STAGE" -czf "dist/${NAME}.tar.gz" DanOverlay
 rm -rf -- "$STAGE"

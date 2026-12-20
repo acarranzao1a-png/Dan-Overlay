@@ -27,6 +27,7 @@ _applied = False
 
 
 APP_VERSION = "4.0"
+GITHUB_REPO = "acarranzao1a-png/Dan-Overlay"
 
 
 def platform_tag() -> str:
@@ -136,6 +137,9 @@ _PREF_DEFAULTS = {
     "welcomed": False,       # the setup page was shown once
     "obs": {},               # what the /obs page shows: {skin, layout, background, scale}
     "stage_sizes": {},       # per-skin interactive browser/Interact dimensions: {skin: {mode, w, h}}
+    "update_auto_check": True,           # check GitHub Releases silently on startup
+    "update_include_prereleases": False, # also check GitHub prereleases (Preview / Beta)
+    "update_skipped_version": "",        # version tag the user chose to skip
 }
 
 
@@ -269,8 +273,6 @@ def _icon_png() -> str:
         base = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) \
             else Path(__file__).resolve().parent / "01_overlay_ui"
         ico = base / "web" / "logo.ico"
-        if not ico.is_file():
-            ico = base / "web" / "graph.ico"
         dest.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(ico) as im:
             im.save(dest, format="PNG")

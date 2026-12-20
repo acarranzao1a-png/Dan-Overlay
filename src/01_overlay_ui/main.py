@@ -226,9 +226,114 @@ def _exit_clean(code: int = 0):
     os._exit(int(code))
 
 
+_INSTANCE_MUTEX = None
+
+
+def _focus_existing_window() -> bool:
+    """Try to bring an already-running DanOverlay desktop window to the foreground."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+
+        user32 = ctypes.windll.user32
+        found = [0]
+        EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+        @EnumWindowsProc
+        def _cb(hwnd, _lp):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            title = buf.value or ""
+            if title.startswith("DanOverlay ") and "by 8DOUL" in title:
+                found[0] = hwnd
+                return False
+            return True
+
+        user32.EnumWindows(_cb, 0)
+        if found[0]:
+            SW_RESTORE = 9
+            user32.ShowWindow(wt.HWND(found[0]), SW_RESTORE)
+            user32.SetForegroundWindow(wt.HWND(found[0]))
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _show_running_copy(args) -> None:
+    """Opened twice: bring the copy that is running, instead of doing nothing."""
+    if _focus_existing_window():
+        return
+    # it runs without a window: its setup page is the way in
+    try:
+        import urllib.request
+        import webbrowser
+        base = "http://127.0.0.1:%s" % args.port
+        urllib.request.urlopen(base + "/api/status", timeout=2).close()
+        if not args.autostart:
+            webbrowser.open(base + "/__compat/panel.html")
+    except Exception:  # noqa: BLE001
+        _show_error_dialog("DanOverlay", "DanOverlay is already running.\n\n"
+                           "If you do not see it, close it in the Task Manager and open it again.")
+
+
+def _acquire_single_instance(args, after_update: bool = False) -> bool:
+    """Prevent accidental duplicate DanOverlay windows when double-clicked twice.
+
+    Skipped when DANOVERLAY_ALLOW_MULTI=1 or when running on a non-default port.
+    """
+    global _INSTANCE_MUTEX
+    if os.environ.get("DANOVERLAY_ALLOW_MULTI", "").strip() == "1":
+        return True
+    if getattr(args, "port", 24051) != 24051:
+        return True
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+            import time
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateMutexW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.LPCWSTR]
+            k32.CreateMutexW.restype = wt.HANDLE
+            ERROR_ALREADY_EXISTS = 183
+
+            deadline = time.monotonic() + (10.0 if after_update else 0.0)
+            while True:
+                handle = k32.CreateMutexW(None, False, "Local\\DanOverlay_SingleInstance_v1")
+                err = ctypes.get_last_error()
+                if not handle:
+                    return True
+                if err != ERROR_ALREADY_EXISTS:
+                    _INSTANCE_MUTEX = handle
+                    return True
+                k32.CloseHandle(handle)
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(0.15)
+        except Exception:
+            return True
+    return True
+
+
 def main():
     try:
         args = _parse_args(sys.argv[1:])
+        after_update = False
+        try:
+            import updater
+            after_update = updater.wait_for_previous_copy()
+        except Exception:  # noqa: BLE001
+            updater = None
+        if not _acquire_single_instance(args, after_update):
+            _show_running_copy(args)
+            _exit_clean(0)
+        if updater is not None:
+            updater.cleanup_stale_update_files(delay_s=20.0)
         prefs = _prefs()
         if not _want_window(args, prefs):
             _exit_clean(_run_headless(args, _open_setup_page(args, prefs, headless=True)))

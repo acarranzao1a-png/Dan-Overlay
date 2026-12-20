@@ -3822,6 +3822,16 @@ function applyFromPythonBridge(payload) {
       return;
     }
 
+    if (payload.type === "update_available") {
+      _onUpdatePayload(payload.update, true);
+      return;
+    }
+
+    if (payload.type === "update_status") {
+      _onUpdatePayload(payload.update, false);
+      return;
+    }
+
     if (payload.type === "settings_updated") {
       _loadSettings().then(() => {
         _applySettings();
@@ -4351,6 +4361,475 @@ function _showErrorReport(p) {
   document.body.appendChild(box);
   setTimeout(() => box.remove(), 45000);
 }
+
+// ── Auto-updater UI (shared across all 14 skins) ─────────────────────────
+let _updateStateCache = null;
+let _updWaiting = null;          // found while playing: shown when the play ends
+
+function _formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return "";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+  return n + " B";
+}
+
+function _ensureUpdaterStyles() {
+  if (document.getElementById("danUpdaterStyles")) return;
+  const st = document.createElement("style");
+  st.id = "danUpdaterStyles";
+  st.textContent = `
+    .upd-box { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.10); font-size: 12px; line-height: 1.45; color: #e8ecf8; }
+    .upd-box.is-avail { border-color: rgba(255,106,61,0.55); background: rgba(255,106,61,0.09); }
+    .upd-box.is-ok { border-color: rgba(60,212,131,0.40); background: rgba(60,212,131,0.07); }
+    .upd-box.is-err { border-color: rgba(255,90,90,0.48); background: rgba(255,90,90,0.09); }
+    .upd-status-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+    .upd-meta { font-size: 11px; color: rgba(232,236,248,0.68); margin-top: 3px; }
+    .upd-notes { margin-top: 7px; padding: 7px 9px; max-height: 92px; overflow-y: auto; border-radius: 6px; background: rgba(0,0,0,0.28); font-size: 11px; white-space: pre-wrap; color: rgba(232,236,248,0.82); }
+    .upd-bar-wrap { margin-top: 8px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .upd-bar-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #19bdf0, #ff6a3d); transition: width 150ms linear; }
+    .upd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+    .upd-btn { padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: #f6f7fb; font: 600 11.5px/1.2 'Segoe UI',system-ui,sans-serif; cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+    .upd-btn:hover:not(:disabled) { background: rgba(255,255,255,0.16); border-color: rgba(255,255,255,0.32); }
+    .upd-btn:disabled { opacity: 0.48; cursor: default; }
+    .upd-btn-primary { background: #ff6a3d; border-color: #ff6a3d; color: #160c08; font-weight: 700; }
+    .upd-btn-primary:hover:not(:disabled) { background: #ff825c; border-color: #ff825c; }
+    .upd-btn-ghost { background: transparent; border-color: transparent; color: rgba(232,236,248,0.72); }
+    .upd-btn-ghost:hover:not(:disabled) { color: #ffffff; background: rgba(255,255,255,0.07); }
+    /* The update screen fills the window as it is, in any skin and size: the
+       window never changes (it may be captured by OBS).  Less room, less said. */
+    .upd-prompt-backdrop { position: fixed; inset: 0; z-index: 99999; container-type: size; background: #060b19; font-family: Archivo, 'Segoe UI', 'Noto Sans', system-ui, sans-serif; color: #f6f7fb; text-shadow: none; }
+    .upd-prompt-backdrop::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, #19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78); }
+    .upd-prompt-card { box-sizing: border-box; width: 100%; height: 100%; padding: 16px 24px; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; overflow: hidden auto; text-align: center; animation: updIn .35s cubic-bezier(.16,1,.3,1) both; }
+    @keyframes updIn { from { opacity: 0; transform: translateY(8px); } }
+    .upd-prompt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 12px; min-width: 0; }
+    .upd-prompt-title { font-size: 22px; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; }
+    .upd-prompt-badge { font-size: 12px; font-weight: 700; color: #ff8a5e; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .upd-prompt-sub { max-width: 52ch; font-size: 13px; line-height: 1.4; color: #b4bdd2; }
+    .upd-prompt-card .upd-notes { box-sizing: border-box; width: min(520px, 100%); max-height: 30cqh; margin: 0; padding: 9px 12px; text-align: left; font-size: 12px; }
+    .upd-prompt-card .upd-bar-wrap { flex: none; width: min(420px, 100%); margin: 0; }
+    .upd-prompt-card .upd-actions { margin: 0; justify-content: center; }
+    .upd-prompt-card .upd-btn { padding: 9px 16px; font-size: 13px; white-space: nowrap; }
+    @container (max-height: 290px) { .upd-prompt-card .upd-notes { display: none !important; } }
+    @container (max-height: 200px) {
+      .upd-prompt-card { gap: 9px; padding: 12px 18px; }
+      .upd-prompt-title { font-size: 18px; } .upd-prompt-sub { font-size: 12px; }
+      .upd-prompt-card .upd-btn { padding: 6px 13px; font-size: 12px; }
+    }
+    @container (max-height: 135px) { .upd-prompt-card.is-asking .upd-prompt-sub { display: none; } }
+    @container (max-height: 88px) {
+      .upd-prompt-card { flex-direction: row; justify-content: space-between; gap: 12px; padding: 3px 12px 0; overflow: hidden; }
+      .upd-prompt-head { flex-wrap: nowrap; gap: 8px; } .upd-prompt-title { font-size: 14px; } .upd-prompt-badge { font-size: 11px; }
+      .upd-prompt-sub { display: none; } .upd-prompt-card:not(.is-asking) .upd-prompt-sub { display: block; flex: 1; font-size: 11px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .upd-prompt-card .upd-actions { flex-wrap: nowrap; gap: 6px; } .upd-prompt-card .upd-btn { padding: 4px 10px; font-size: 11px; }
+      .upd-prompt-card .upd-bar-wrap { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 3px; border-radius: 0; }
+      .upd-prompt-card [data-act='skip'] { display: none !important; }
+    }
+    @container (max-width: 400px) {
+      .upd-prompt-card { padding-inline: 10px; } .upd-prompt-title { font-size: 15px; }
+      .upd-prompt-card .upd-btn { padding: 6px 10px; font-size: 11px; }
+    }
+    @container (max-width: 400px) and (max-height: 120px) { .upd-prompt-card [data-act='skip'] { display: none !important; } }
+    @container (max-width: 400px) and (max-height: 88px) { .upd-prompt-badge { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .upd-prompt-card { animation: none; } }
+  `;
+  document.head.appendChild(st);
+}
+
+function _ensureUpdateCfgSection() {
+  const overlay = document.getElementById("cfgOverlay");
+  if (!overlay || document.getElementById("cfgUpdateSection")) return;
+  const body = overlay.querySelector(".cfg-body");
+  if (!body) return;
+  _ensureUpdaterStyles();
+
+  const sec = document.createElement("section");
+  sec.id = "cfgUpdateSection";
+  sec.innerHTML =
+    '<p class="cfg-section-title">Updates</p>' +
+    '<div class="cfg-row">' +
+      '<label class="cfg-label">Installed version</label>' +
+      '<div style="display:flex;align-items:center;gap:8px">' +
+        '<span id="cfgUpdateCurrentVer" style="font-size:12px;font-weight:700;opacity:.88">v4.0</span>' +
+        '<button class="cfg-btn cfg-cancel" id="cfgUpdateCheckBtn" type="button">Check for updates</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="cfg-row">' +
+      '<label class="cfg-label" for="cfgUpdateAutoChk">Check on startup</label>' +
+      '<label class="cfg-toggle">' +
+        '<input type="checkbox" id="cfgUpdateAutoChk" checked>' +
+        '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span>' +
+      '</label>' +
+    '</div>' +
+    '<div class="cfg-row">' +
+      '<label class="cfg-label" for="cfgUpdatePreChk">Include Preview / Beta</label>' +
+      '<label class="cfg-toggle">' +
+        '<input type="checkbox" id="cfgUpdatePreChk">' +
+        '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span>' +
+      '</label>' +
+    '</div>' +
+    '<div class="upd-box" id="cfgUpdateBox" style="display:none">' +
+      '<div class="upd-status-line">' +
+        '<span id="cfgUpdateMsg"></span>' +
+        '<span id="cfgUpdateSize" style="font-size:11px;opacity:.75"></span>' +
+      '</div>' +
+      '<div class="upd-notes" id="cfgUpdateNotes" style="display:none"></div>' +
+      '<div class="upd-bar-wrap" id="cfgUpdateBarWrap" style="display:none"><div class="upd-bar-fill" id="cfgUpdateBarFill"></div></div>' +
+      '<div class="upd-actions" id="cfgUpdateActions" style="display:none">' +
+        '<button class="upd-btn upd-btn-primary" id="cfgUpdateInstallBtn" type="button">Update &amp; Restart</button>' +
+        '<button class="upd-btn" id="cfgUpdateCancelBtn" type="button" style="display:none">Cancel</button>' +
+        '<button class="upd-btn upd-btn-ghost" id="cfgUpdateOpenBtn" type="button">Release Notes</button>' +
+      '</div>' +
+    '</div>';
+
+  // Insert right before Help section if present, else append
+  const helpBtn = document.getElementById("cfgTutorialBtn");
+  const helpSec = helpBtn ? helpBtn.closest("section") : null;
+  if (helpSec && helpSec.parentElement === body) {
+    body.insertBefore(sec, helpSec);
+  } else {
+    body.appendChild(sec);
+  }
+
+  document.getElementById("cfgUpdateCheckBtn")?.addEventListener("click", async () => {
+    const api = await _waitForPywebviewMethod("check_for_updates", 1000);
+    if (!api) {
+      showToast("Updater unavailable in standalone preview", 2000);
+      return;
+    }
+    const btn = document.getElementById("cfgUpdateCheckBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+    try {
+      const res = await api(true);
+      if (res) _onUpdatePayload(res, false);
+    } catch (_) {
+      showToast("Could not check for updates", 2200);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Check for updates"; }
+    }
+  });
+
+  document.getElementById("cfgUpdateAutoChk")?.addEventListener("change", async (e) => {
+    const api = await _waitForPywebviewMethod("set_update_prefs", 1000);
+    if (api) {
+      try {
+        const res = await api({ auto_check: !!e.target.checked });
+        if (res) _onUpdatePayload(res, false);
+      } catch (_) { }
+    }
+  });
+
+  document.getElementById("cfgUpdatePreChk")?.addEventListener("change", async (e) => {
+    const api = await _waitForPywebviewMethod("set_update_prefs", 1000);
+    if (api) {
+      try {
+        const res = await api({ include_prereleases: !!e.target.checked });
+        if (res) _onUpdatePayload(res, false);
+      } catch (_) { }
+    }
+  });
+
+  document.getElementById("cfgUpdateInstallBtn")?.addEventListener("click", async () => {
+    const api = await _waitForPywebviewMethod("start_update_download", 1000);
+    if (!api) return;
+    try {
+      const res = await api();
+      if (res) _onUpdatePayload(res, false);
+    } catch (_) { }
+  });
+
+  document.getElementById("cfgUpdateCancelBtn")?.addEventListener("click", async () => {
+    const api = await _waitForPywebviewMethod("cancel_update_download", 1000);
+    if (!api) return;
+    try {
+      const res = await api();
+      if (res) _onUpdatePayload(res, false);
+    } catch (_) { }
+  });
+
+  document.getElementById("cfgUpdateOpenBtn")?.addEventListener("click", async () => {
+    const api = await _waitForPywebviewMethod("open_release_page", 1000);
+    const url = _updateStateCache?.release_url || "";
+    if (api) {
+      try { await api(url); return; } catch (_) { }
+    }
+    if (url) window.open(url, "_blank", "noopener");
+  });
+}
+
+function _renderUpdateCfgSection(u) {
+  if (!u) return;
+  _ensureUpdateCfgSection();
+  const verEl = document.getElementById("cfgUpdateCurrentVer");
+  const autoChk = document.getElementById("cfgUpdateAutoChk");
+  const preChk = document.getElementById("cfgUpdatePreChk");
+  const checkBtn = document.getElementById("cfgUpdateCheckBtn");
+  const box = document.getElementById("cfgUpdateBox");
+  const msgEl = document.getElementById("cfgUpdateMsg");
+  const sizeEl = document.getElementById("cfgUpdateSize");
+  const notesEl = document.getElementById("cfgUpdateNotes");
+  const barWrap = document.getElementById("cfgUpdateBarWrap");
+  const barFill = document.getElementById("cfgUpdateBarFill");
+  const actionsEl = document.getElementById("cfgUpdateActions");
+  const installBtn = document.getElementById("cfgUpdateInstallBtn");
+  const cancelBtn = document.getElementById("cfgUpdateCancelBtn");
+  const openBtn = document.getElementById("cfgUpdateOpenBtn");
+  if (!box) return;
+
+  if (verEl) verEl.textContent = "v" + (u.current_version || "4.0");
+  if (autoChk) autoChk.checked = u.auto_check !== false;
+  if (preChk) preChk.checked = !!u.include_prereleases;
+
+  const st = u.state || "idle";
+  const busy = st === "checking" || st === "downloading" || st === "verifying" || st === "installing";
+  if (checkBtn) {
+    checkBtn.disabled = busy;
+    checkBtn.textContent = st === "checking" ? "Checking…" : "Check for updates";
+  }
+
+  if (st === "idle" && !u.message && !u.error) {
+    box.style.display = "none";
+    return;
+  }
+
+  box.style.display = "block";
+  box.className = "upd-box" +
+    (st === "available" || st === "downloading" || st === "verifying" || st === "installing" ? " is-avail" :
+      st === "up_to_date" ? " is-ok" :
+      st === "error" ? " is-err" : "");
+
+  if (msgEl) {
+    if (st === "downloading" && u.total_bytes > 0) {
+      msgEl.textContent = `Downloading v${u.latest_version || ""}… ${Math.round(u.progress || 0)}%`;
+    } else {
+      msgEl.textContent = u.error || u.message || "";
+    }
+  }
+  if (sizeEl) {
+    if (st === "downloading" && u.total_bytes > 0) {
+      sizeEl.textContent = `${_formatBytes(u.downloaded_bytes)} / ${_formatBytes(u.total_bytes)}`;
+    } else if (u.update_available && u.asset_size > 0) {
+      sizeEl.textContent = _formatBytes(u.asset_size);
+    } else {
+      sizeEl.textContent = "";
+    }
+  }
+  if (notesEl) {
+    if (u.update_available && u.release_notes && (st === "available" || st === "downloading")) {
+      notesEl.textContent = u.release_notes;
+      notesEl.style.display = "block";
+    } else {
+      notesEl.style.display = "none";
+    }
+  }
+  if (barWrap && barFill) {
+    const showBar = st === "downloading" || st === "verifying" || st === "installing";
+    barWrap.style.display = showBar ? "block" : "none";
+    barFill.style.width = Math.max(0, Math.min(100, Number(u.progress) || 0)) + "%";
+  }
+  if (actionsEl && installBtn && cancelBtn && openBtn) {
+    const showActions = !!u.update_available || st === "error";
+    actionsEl.style.display = showActions ? "flex" : "none";
+    if (st === "available") {
+      installBtn.style.display = u.can_self_update ? "inline-block" : "none";
+      installBtn.disabled = false;
+      installBtn.textContent = "Update & Restart";
+      cancelBtn.style.display = "none";
+      openBtn.textContent = u.can_self_update ? "Release Notes" : "Open Download Page";
+    } else if (st === "downloading") {
+      installBtn.style.display = "none";
+      cancelBtn.style.display = "inline-block";
+      openBtn.textContent = "Release Notes";
+    } else if (st === "verifying" || st === "installing") {
+      installBtn.style.display = "none";
+      cancelBtn.style.display = "none";
+      openBtn.textContent = "Release Notes";
+    } else if (st === "error") {
+      installBtn.style.display = (u.update_available && u.can_self_update && u.error_code !== "not_writable" && u.error_code !== "dev_mode")
+        ? "inline-block" : "none";
+      installBtn.textContent = "Retry";
+      cancelBtn.style.display = "none";
+      openBtn.textContent = "Open Download Page";
+    }
+  }
+}
+
+async function _refreshUpdateState() {
+  try {
+    const api = await _waitForPywebviewMethod("get_update_state", 800);
+    if (!api) return;
+    const u = await api();
+    if (u) {
+      _updateStateCache = u;
+      _renderUpdateCfgSection(u);
+    }
+  } catch (_) { }
+}
+
+function _closeUpdatePrompt() {
+  document.getElementById("danUpdatePrompt")?.remove();
+}
+
+function _renderUpdatePrompt(u) {
+  const root = document.getElementById("danUpdatePrompt");
+  if (!root || !u) return;
+  const titleEl = root.querySelector(".upd-prompt-title");
+  const badgeEl = root.querySelector(".upd-prompt-badge");
+  const subEl = root.querySelector(".upd-prompt-sub");
+  const notesEl = root.querySelector(".upd-notes");
+  const barWrap = root.querySelector(".upd-bar-wrap");
+  const barFill = root.querySelector(".upd-bar-fill");
+  const primaryBtn = root.querySelector("[data-act='install']");
+  const laterBtn = root.querySelector("[data-act='later']");
+  const skipBtn = root.querySelector("[data-act='skip']");
+  const cancelBtn = root.querySelector("[data-act='cancel']");
+  const openBtn = root.querySelector("[data-act='open']");
+
+  const st = u.state || "available";
+  const ver = u.latest_version || "";
+  const sizeTxt = u.asset_size ? ` (${_formatBytes(u.asset_size)})` : "";
+
+  root.querySelector(".upd-prompt-card")?.classList.toggle("is-asking", st === "available");
+  if (titleEl) titleEl.textContent = `DanOverlay ${ver}`;
+  if (badgeEl) badgeEl.textContent = `${u.prerelease ? "preview · " : ""}you have ${u.current_version || ""}`;
+  if (subEl) {
+    if (st === "downloading" && u.total_bytes > 0) {
+      subEl.textContent = `Downloading update… ${Math.round(u.progress || 0)}% (${_formatBytes(u.downloaded_bytes)} / ${_formatBytes(u.total_bytes)})`;
+    } else if (st === "verifying") {
+      subEl.textContent = "Verifying download integrity…";
+    } else if (st === "installing") {
+      subEl.textContent = "Installing update and restarting DanOverlay…";
+    } else if (st === "error") {
+      subEl.textContent = u.error || "Update failed.";
+    } else {
+      subEl.textContent = u.can_self_update
+        ? `A new version is out${sizeTxt}. It downloads here and DanOverlay opens again by itself, with your settings.`
+        : `A new version is out${sizeTxt}. Get it from the download page.`;
+    }
+  }
+  if (notesEl) {
+    if (u.release_notes && st === "available") {
+      notesEl.textContent = u.release_notes;
+      notesEl.style.display = "block";
+    } else {
+      notesEl.style.display = "none";
+    }
+  }
+  if (barWrap && barFill) {
+    const showBar = st === "downloading" || st === "verifying" || st === "installing";
+    barWrap.style.display = showBar ? "block" : "none";
+    barFill.style.width = Math.max(0, Math.min(100, Number(u.progress) || 0)) + "%";
+  }
+
+  const busy = st === "downloading" || st === "verifying" || st === "installing";
+  if (primaryBtn) {
+    primaryBtn.style.display = (!busy && u.can_self_update && u.error_code !== "not_writable" && u.error_code !== "dev_mode")
+      ? "inline-block" : "none";
+    primaryBtn.textContent = st === "error" ? "Try again" : "Download and update";
+  }
+  if (openBtn) {
+    openBtn.style.display = (!u.can_self_update || u.error_code === "not_writable" || u.error_code === "dev_mode")
+      ? "inline-block" : "none";
+  }
+  if (laterBtn) laterBtn.style.display = busy ? "none" : "inline-block";
+  if (skipBtn) skipBtn.style.display = busy ? "none" : "inline-block";
+  if (cancelBtn) cancelBtn.style.display = st === "downloading" ? "inline-block" : "none";
+}
+
+function _showUpdatePrompt(u) {
+  // Never pop up over OBS/tosu browser sources on stream.
+  if (window.pywebview?.__compat || !u || !u.update_available) return;
+  try {
+    if (sessionStorage.getItem("danUpdateDismissed") === String(u.latest_version || "")) return;
+  } catch (_) { }
+  _ensureUpdaterStyles();
+  let root = document.getElementById("danUpdatePrompt");
+  if (!root) {
+    const rawZoom = parseFloat(document.documentElement.style.zoom || "1") || 1;
+    root = document.createElement("div");
+    root.id = "danUpdatePrompt";
+    root.className = "upd-prompt-backdrop";
+    root.setAttribute("role", "dialog");
+    root.setAttribute("aria-modal", "true");
+    if (rawZoom > 0 && Math.abs(rawZoom - 1) > 0.01) {
+      root.style.zoom = (1 / rawZoom).toFixed(4);
+    }
+    root.innerHTML =
+      '<div class="upd-prompt-card">' +
+        '<div class="upd-prompt-head">' +
+          '<span class="upd-prompt-title"></span>' +
+          '<span class="upd-prompt-badge"></span>' +
+        '</div>' +
+        '<div class="upd-prompt-sub"></div>' +
+        '<div class="upd-notes" style="display:none"></div>' +
+        '<div class="upd-bar-wrap" style="display:none"><div class="upd-bar-fill"></div></div>' +
+        '<div class="upd-actions">' +
+          '<button class="upd-btn upd-btn-primary" type="button" data-act="install">Download and update</button>' +
+          '<button class="upd-btn upd-btn-primary" type="button" data-act="open" style="display:none">Download page</button>' +
+          '<button class="upd-btn" type="button" data-act="cancel" style="display:none">Cancel</button>' +
+          '<button class="upd-btn" type="button" data-act="later">Not now</button>' +
+          '<button class="upd-btn upd-btn-ghost" type="button" data-act="skip">Skip this version</button>' +
+        '</div>' +
+      '</div>';
+
+    root.querySelector("[data-act='install']")?.addEventListener("click", async () => {
+      try {
+        const res = await window.pywebview?.api?.start_update_download?.();
+        if (res) _onUpdatePayload(res, false);
+      } catch (_) { }
+    });
+    root.querySelector("[data-act='open']")?.addEventListener("click", async () => {
+      try { await window.pywebview?.api?.open_release_page?.(_updateStateCache?.release_url || ""); } catch (_) { }
+      _closeUpdatePrompt();
+    });
+    root.querySelector("[data-act='cancel']")?.addEventListener("click", async () => {
+      try {
+        const res = await window.pywebview?.api?.cancel_update_download?.();
+        if (res) _onUpdatePayload(res, false);
+      } catch (_) { }
+    });
+    root.querySelector("[data-act='later']")?.addEventListener("click", () => {
+      try { sessionStorage.setItem("danUpdateDismissed", String(_updateStateCache?.latest_version || "")); } catch (_) { }
+      _closeUpdatePrompt();
+    });
+    root.querySelector("[data-act='skip']")?.addEventListener("click", async () => {
+      try { await window.pywebview?.api?.skip_update_version?.(_updateStateCache?.latest_version || ""); } catch (_) { }
+      _closeUpdatePrompt();
+      showToast("Update skipped", 1800);
+    });
+    document.body.appendChild(root);
+  }
+  _renderUpdatePrompt(u);
+}
+
+function _onUpdatePayload(u, shouldPrompt) {
+  if (!u || typeof u !== "object") return;
+  _updateStateCache = u;
+  _renderUpdateCfgSection(u);
+  if (document.getElementById("danUpdatePrompt")) {
+    _renderUpdatePrompt(u);
+  } else if (shouldPrompt && u.update_available) {
+    if (_updInPlay()) _updWaiting = u;          // never over a play
+    else _showUpdatePrompt(u);
+  }
+}
+
+const _updInPlay = () => prog_wasPlaying || prog_isPaused;
+setInterval(() => {
+  if (!_updWaiting || _updInPlay()) return;
+  const u = _updWaiting;
+  _updWaiting = null;
+  if (u.latest_version === (_updateStateCache?.latest_version || "")) _showUpdatePrompt(u);
+}, 2000);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!document.getElementById("danUpdatePrompt")) return;
+  const st = _updateStateCache?.state || "";
+  if (st === "downloading" || st === "verifying" || st === "installing") return;
+  try { sessionStorage.setItem("danUpdateDismissed", String(_updateStateCache?.latest_version || "")); } catch (_) { }
+  _closeUpdatePrompt();
+});
 
 // Stars, never an MSD: an engine without its own star rating leaves the MSD in
 // "sr", and then the official osu! rating is the right number.
@@ -5768,6 +6247,8 @@ function _ensureVisualCfgControls() {
 
 function _renderCfgPanel() {
   _ensureVisualCfgControls();
+  _ensureUpdateCfgSection();
+  void _refreshUpdateState();
   const blurSlider = document.getElementById("cfgBlurSlider");
   const blurNum = document.getElementById("cfgBlurNum");
   const darkSlider = document.getElementById("cfgBrightSlider");
@@ -6035,6 +6516,7 @@ function _cfgSliderClamp(v) {
 
 function _initCfgListeners() {
   _ensureVisualCfgControls();
+  _ensureUpdateCfgSection();
   // Right-click anywhere → open settings
   document.addEventListener("contextmenu", (e) => {
     e.preventDefault();
@@ -6705,6 +7187,20 @@ function _updateDensityProgress(currentMs) {
   _syncLockedBaseForCurrentSkin(false);
   _initCfgListeners();
   boot();
+  // If an update was already detected before this page finished loading (e.g. fast check
+  // or reload), show the general Yes/No update screen unless skipped/dismissed.
+  if (!window.pywebview?.__compat) {
+    setTimeout(async () => {
+      try {
+        const api = await _waitForPywebviewMethod("get_update_state", 1500);
+        if (!api) return;
+        const u = await api();
+        if (u && u.update_available && u.latest_version && u.latest_version !== (u.skipped_version || "")) {
+          _onUpdatePayload(u, true);
+        }
+      } catch (_) { }
+    }, 1200);
+  }
 
   // Dynamic resize intelligence for Skin 5 (Broadcast Bar)
   if (_CURRENT_SKIN === "5") {

@@ -86,6 +86,13 @@
     want_spectrum: function () { return call("want_spectrum"); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },
+    get_update_state: function () { return call("get_update_state"); },
+    check_for_updates: function (manual) { return call("check_for_updates", [manual !== false]); },
+    start_update_download: function () { return call("start_update_download"); },
+    cancel_update_download: function () { return call("cancel_update_download"); },
+    skip_update_version: function (ver) { return call("skip_update_version", [String(ver || "")]); },
+    set_update_prefs: function (changes) { return call("set_update_prefs", [changes || {}]); },
+    open_release_page: function (url) { return call("open_release_page", [String(url || "")]); },
     save_chart: function (b64, name) { return call("save_chart", [b64, name]); },
     on_generate_chart: function () {
       return call("on_generate_chart").then(function (res) {

@@ -118,7 +118,12 @@ def _cached(key: tuple, producer):
 
 def _no_window() -> dict:
     if sys.platform == "win32":
-        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+        return {
+            "creationflags": (
+                getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+            )
+        }
     return {}
 
 

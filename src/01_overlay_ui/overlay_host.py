@@ -133,7 +133,8 @@ def get_skin_canonical_window_size(skin_id: str, layout: str = "") -> tuple[int,
 # ── Window modes ────────────────────────────────────────────────────────
 
 # Opened on first launch; user picks resize behavior in the UI.
-_APP_VERSION = "4.0"
+import platform_compat as _platform_compat
+_APP_VERSION = _platform_compat.APP_VERSION
 _APP_TITLE = f"DanOverlay {_APP_VERSION} — by 8DOUL (discord: agent_ale)"
 _DEFAULT_MODE = {
     "label":    f"DanOverlay {_APP_VERSION}",
@@ -368,6 +369,22 @@ def launch(server_host="127.0.0.1", server_port=24051, open_panel=False):
         if detected:
             os.environ["WEBVIEW2_RUNTIME_PATH"] = detected
             logger.info("WebView2 runtime auto-detected: %s", detected)
+
+    # Keep WebView2's profile in a stable per-user directory so it never leaves
+    # locked files next to the executable (which would block self-updates).
+    if not os.environ.get("WEBVIEW2_USER_DATA_FOLDER"):
+        if os.environ.get("DANOVERLAY_ALLOW_MULTI", "").strip() == "1":
+            import tempfile
+            os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(Path(tempfile.gettempdir()) / f"DanOverlay_WV2_{os.getpid()}")
+        else:
+            local_app = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+            if local_app:
+                wv_dir = Path(local_app) / "DanOverlay" / "WebView2"
+                try:
+                    wv_dir.mkdir(parents=True, exist_ok=True)
+                    os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(wv_dir)
+                except OSError:
+                    pass
 
     # Disable GPU for OBS capture compatibility and fix blank-screen on
     # systems with problematic GPU drivers or restrictive security policies.
@@ -1026,6 +1043,49 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
 
         _window.expose(toggle_overlay_pin)
 
+        # Auto-updater (GitHub Releases only)
+        import updater as _updater
+        _upd = _updater.get_manager()
+        _upd.set_stop_handler(_request_stop)
+
+        def _on_window_update_event(event_type: str, snap: dict) -> None:
+            if event_type == "update_available":
+                # Startup update prompt appears only in the desktop window, never on OBS/tosu streams.
+                bridge._send_window({"type": "update_available", "update": snap})
+            elif event_type == "update_status":
+                bridge._send_window({"type": "update_status", "update": snap})
+
+        _upd.register_listener(_on_window_update_event)
+
+        def get_update_state() -> dict:
+            return _upd.get_state()
+
+        def check_for_updates(manual: bool = True) -> dict:
+            return _upd.check_for_updates(manual=bool(manual))
+
+        def start_update_download() -> dict:
+            return _upd.start_download_and_install()
+
+        def cancel_update_download() -> dict:
+            return _upd.cancel_download()
+
+        def skip_update_version(version: str = "") -> dict:
+            return _upd.skip_version(str(version or ""))
+
+        def set_update_prefs(changes: dict) -> dict:
+            return _upd.set_prefs(changes or {})
+
+        def open_release_page(url: str = "") -> dict:
+            return _upd.open_release_page(str(url or ""))
+
+        _window.expose(get_update_state)
+        _window.expose(check_for_updates)
+        _window.expose(start_update_download)
+        _window.expose(cancel_update_download)
+        _window.expose(skip_update_version)
+        _window.expose(set_update_prefs)
+        _window.expose(open_release_page)
+
         # 2. Audio service (optional — gated)
         try:
             audio = AudioService(event_bus, stop_event)
@@ -1099,9 +1159,13 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         # Re-register console stop handlers after WinForms/WebView2 initializes so
         # our Win32 SetConsoleCtrlHandler stays on top of .NET's handler chain.
         platform_compat.install_stop_handlers(_request_stop)
+        try:
+            _upd.start_background_check(delay_s=3.5)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("background update check unavailable: %s", exc)
         logger.info("overlay session started with dual osu! and Etterna monitoring")
 
-    _icon = str(_WEB_DIR / "graph.ico")
+    _icon = str(_WEB_DIR / "logo.ico")
     platform_compat.install_stop_handlers(_request_stop)
     # debug must stay False in a shipped build: pywebview maps it straight onto
     # WebView2's AreDevToolsEnabled / AreBrowserAcceleratorKeysEnabled, and with it

@@ -58,30 +58,6 @@ def find_etterna_root(configured_path: str | None = None) -> Path | None:
         running = find_running_etterna_root()
         if running:
             return running
-
-        # Check if process is alive via tasklist / subprocess
-        is_process_alive = False
-        try:
-            import subprocess
-            CREATE_NO_WINDOW = 0x08000000
-            res = subprocess.run(
-                ["tasklist", "/NH"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            out = res.stdout.lower()
-            if "etterna" in out or "stepmania" in out:
-                is_process_alive = True
-        except Exception:
-            pass
-
-        if is_process_alive:
-            all_roots = find_all_etterna_roots(configured_path)
-            for r in all_roots:
-                if (r / "Themes").is_dir() or (r / "Save").is_dir():
-                    return r
     except Exception as exc:
         logger.debug("find_etterna_root error: %s", exc)
 
@@ -302,7 +278,8 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
     while not stop_event.is_set():
         try:
             now_check = time.perf_counter()
-            if cached_root is None or now_check - last_root_check >= 1.5:
+            check_interval = 1.5 if cached_root is not None else 3.0
+            if now_check - last_root_check >= check_interval:
                 cached_root = find_etterna_root(configured_root)
                 last_root_check = now_check
             etterna_root = cached_root

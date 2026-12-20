@@ -262,6 +262,41 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             pass
         return clean
 
+    # ── auto-updater (GitHub Releases only) ────────────────────────────────
+    import updater as _updater
+    _upd = _updater.get_manager()
+    _upd.set_stop_handler(request_stop)
+
+    def _on_update_event(event_type: str, snap: dict) -> None:
+        if event_type == "update_status":
+            try:
+                bridge._send_to_sinks({"type": "update_status", "update": snap})
+            except Exception:  # noqa: BLE001
+                pass
+
+    _upd.register_listener(_on_update_event)
+
+    def get_update_state():
+        return _upd.get_state()
+
+    def check_for_updates(manual: bool = True):
+        return _upd.check_for_updates(manual=bool(manual))
+
+    def start_update_download():
+        return _upd.start_download_and_install()
+
+    def cancel_update_download():
+        return _upd.cancel_download()
+
+    def skip_update_version(version: str = ""):
+        return _upd.skip_version(str(version or ""))
+
+    def set_update_prefs(changes: dict):
+        return _upd.set_prefs(changes or {})
+
+    def open_release_page(url: str = ""):
+        return _upd.open_release_page(str(url or ""))
+
     return {
         "get_setup": get_setup,
         "set_pref": set_pref,
@@ -282,6 +317,13 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "log_js_error": log_js_error,
         "last_report": last_report,
         "report_action": report_action,
+        "get_update_state": get_update_state,
+        "check_for_updates": check_for_updates,
+        "start_update_download": start_update_download,
+        "cancel_update_download": cancel_update_download,
+        "skip_update_version": skip_update_version,
+        "set_update_prefs": set_update_prefs,
+        "open_release_page": open_release_page,
         "quit": quit_app,
         "status": status,
     }
@@ -395,6 +437,11 @@ def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) 
         logger.warning("Etterna source unavailable: %s", exc)
 
     platform_compat.install_stop_handlers(stop_event.set)
+    try:
+        import updater as _updater
+        _updater.get_manager().start_background_check(delay_s=3.5)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("background update check unavailable: %s", exc)
 
     url = server.url
     print("\n  DanOverlay is running (no window)")

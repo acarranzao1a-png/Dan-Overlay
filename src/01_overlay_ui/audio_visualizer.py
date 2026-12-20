@@ -31,14 +31,19 @@ import requests
 # PyInstaller --onefile extracts bundled files to sys._MEIPASS at startup.
 # In development, fall back to PATH.
 def _find_ffmpeg() -> str | None:
+    bin_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
     if getattr(sys, "frozen", False):
         mei = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-        p = os.path.join(mei, "ffmpeg.exe")
+        p = os.path.join(mei, bin_name)
         if os.path.isfile(p):
+            if sys.platform != "win32" and not os.access(p, os.X_OK):
+                try:
+                    os.chmod(p, os.stat(p).st_mode | 0o111)
+                except OSError:
+                    pass
             return p
     else:
-        local_bin = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg", local_bin)
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ffmpeg", bin_name)
         if os.path.isfile(p):
             return p
     return shutil.which("ffmpeg")
@@ -232,7 +237,10 @@ class AudioVisualizer:
                 input=None if use_file else audio_content,
                 capture_output=True,
                 timeout=30,
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                creationflags=(
+                    (subprocess.CREATE_NO_WINDOW | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000))
+                    if sys.platform == "win32" else 0
+                ),
             )
             audio_content = None
             if proc.returncode != 0 or not proc.stdout:

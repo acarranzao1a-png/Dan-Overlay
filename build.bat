@@ -14,7 +14,13 @@ rem    build.bat --no-audio- compile without ffmpeg (not recommended)
 rem ============================================================
 
 set "APP_BASE=DanOverlay"
-set "APP_VERSION=4.0"
+rem The version lives in src\platform_compat.py: the updater compares it with the release tag.
+set "APP_VERSION="
+for /f "tokens=2 delims== " %%v in ('findstr /B /C:"APP_VERSION" "%CD%\src\platform_compat.py"') do set "APP_VERSION=%%~v"
+if not defined APP_VERSION (
+    echo [ERROR] APP_VERSION not found in src\platform_compat.py
+    exit /b 1
+)
 set "BUILD_NAME=%APP_BASE% %APP_VERSION%"
 set "ENTRY=%CD%\src\01_overlay_ui\main.py"
 
@@ -108,8 +114,8 @@ if not exist "src\01_overlay_ui\web_compat\shim.js" (
     echo [ERROR] Missing src\01_overlay_ui\web_compat\shim.js
     exit /b 1
 )
-if not exist "src\01_overlay_ui\web\graph.ico" (
-    echo [ERROR] Missing graph.ico
+if not exist "src\01_overlay_ui\web\logo.ico" (
+    echo [ERROR] Missing logo.ico
     exit /b 1
 )
 if not exist "config\role_scales.json" (
@@ -321,6 +327,7 @@ set "HIDDEN=%HIDDEN% --hidden-import web_server"
 set "HIDDEN=%HIDDEN% --hidden-import headless_host"
 set "HIDDEN=%HIDDEN% --hidden-import platform_compat"
 set "HIDDEN=%HIDDEN% --hidden-import error_report"
+set "HIDDEN=%HIDDEN% --hidden-import updater"
 set "HIDDEN=%HIDDEN% --hidden-import webview"
 set "HIDDEN=%HIDDEN% --hidden-import requests"
 set "HIDDEN=%HIDDEN% --hidden-import websocket"
@@ -399,7 +406,7 @@ if not "%FFMPEG_BIN%"=="" (
     --specpath "%CD%\build\spec" ^
     --workpath "%CD%\build" ^
     --distpath "%CD%\dist" ^
-    --icon "%CD%\src\01_overlay_ui\web\graph.ico" ^
+    --icon "%CD%\src\01_overlay_ui\web\logo.ico" ^
     --noupx ^
     --optimize 1 ^
     %DATA% ^

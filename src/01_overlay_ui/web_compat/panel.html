@@ -231,6 +231,12 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
 
 .report { border-left-color: var(--err); background: color-mix(in oklab, var(--err) 10%, var(--base)); overflow-wrap: anywhere; }
 .report button { margin: 8px 20px 0 0; font-weight: 700; color: var(--a); }
+.upd-banner { border-left-color: var(--ok); background: linear-gradient(90deg, color-mix(in oklab, var(--ok) 12%, var(--base)), color-mix(in oklab, var(--base) 92%, transparent)); }
+.upd-banner-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.upd-notes-box { margin: 14px 0 0; padding: 12px 14px; max-height: 180px; overflow-y: auto; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in oklab, var(--down) 75%, transparent); font-size: .875rem; line-height: 1.5; white-space: pre-wrap; color: var(--dim); }
+.upd-progress { margin-top: 14px; height: 8px; border-radius: 99px; background: var(--up2); overflow: hidden; }
+.upd-progress > i { display: block; height: 100%; width: 0%; border-radius: 99px; background: var(--g); transition: width 160ms linear; }
+.upd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 /* Choices: rows between hairlines, a slanted mark that fills like a key */
 .opts { display: grid; margin: 10px 0 0; }
 .opt {
@@ -305,6 +311,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     <a href="#obs">OBS<i class="tk"></i></a>
     <a href="#tosu">tosu<i class="tk"></i></a>
     <a href="#startup">Startup<i class="tk"></i></a>
+    <a href="#updates">Updates<i class="tk"></i></a>
   </nav>
   <div class="pal" role="group" aria-label="Colors">
     <button id="palMain" type="button" aria-pressed="true"><span>Main</span></button>
@@ -316,6 +323,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   <section class="hero">
     <div class="wrap">
       <div class="where report" id="report" hidden></div>
+      <div class="where upd-banner" id="updBanner" hidden></div>
       <p class="eyebrow"><i class="tk" aria-hidden="true"></i>Control panel</p>
       <h1><span>Put it on stream<em>.</em></span></h1>
       <p class="sub">Everything you need to show DanOverlay in <b>OBS</b> or in <b>tosu</b>. Leave DanOverlay running and the overlay updates by itself.</p>
@@ -428,6 +436,46 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
         <div id="menuRow" hidden style="margin-top:30px">
           <button id="menuEntry" type="button" class="btn btn-g btn-s"><span>Add DanOverlay to the applications menu</span></button>
           <div class="msg" id="menuMsg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Updates -->
+  <section class="sec alt" id="updates">
+    <div class="wrap row">
+      <header class="sh">
+        <i class="tk" aria-hidden="true"></i>
+        <h2>Updates</h2>
+        <p class="lead">Checks published <b>GitHub Releases</b> only — docs and repository edits never trigger updates. Your settings stay intact.</p>
+      </header>
+      <div>
+        <div class="where">
+          <p class="hint" id="updSummary">Installed version: <b id="updCurVer">v4.0</b></p>
+          <div class="upd-notes-box" id="updNotes" hidden></div>
+          <div class="upd-progress" id="updBarWrap" hidden><i id="updBarFill"></i></div>
+        </div>
+        <div class="upd-row">
+          <button id="updCheckBtn" type="button" class="btn btn-g btn-s"><span>Check for updates</span></button>
+          <button id="updInstallBtn" type="button" class="btn hot dl btn-s" hidden><span>Update &amp; Restart</span></button>
+          <button id="updCancelBtn" type="button" class="btn btn-stop btn-s" hidden><span>Cancel</span></button>
+          <button id="updOpenBtn" type="button" class="btn btn-g btn-s" hidden><span>Open release page</span></button>
+          <button id="updSkipBtn" type="button" class="btn btn-g btn-s" hidden><span>Skip version</span></button>
+        </div>
+        <div class="msg" id="updMsg"></div>
+        <div class="opts" style="margin-top:26px">
+          <label class="opt check">
+            <input type="checkbox" id="updAutoCheck" checked>
+            <span class="box" aria-hidden="true"></span>
+            <b>Check for updates automatically on startup</b>
+            <span>Never forces an install — only notifies when a new release is ready.</span>
+          </label>
+          <label class="opt check">
+            <input type="checkbox" id="updPreCheck">
+            <span class="box" aria-hidden="true"></span>
+            <b>Include Preview / Beta releases</b>
+            <span>Receive GitHub prereleases in addition to stable versions.</span>
+          </label>
         </div>
       </div>
     </div>
@@ -634,6 +682,167 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       $("stop").disabled = true;
     });
   };
+
+  // Updates
+  var updPollTimer = null;
+  var updBannerDismissed = "";
+  var updState = null;
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
+    if (n >= 1024) return Math.round(n / 1024) + " KB";
+    return n > 0 ? (n + " B") : "";
+  }
+
+  function applyUpdateState(u) {
+    if (!u) return;
+    updState = u;
+    var st = u.state || "idle";
+    var busy = st === "checking" || st === "downloading" || st === "verifying" || st === "installing";
+    var cur = u.current_version || "4.0";
+
+    $("updCurVer").textContent = "v" + cur;
+    $("updAutoCheck").checked = u.auto_check !== false;
+    $("updPreCheck").checked = !!u.include_prereleases;
+
+    var sum = $("updSummary");
+    sum.textContent = "";
+    sum.appendChild(document.createTextNode("Installed version: "));
+    var bCur = document.createElement("b");
+    bCur.id = "updCurVer";
+    bCur.textContent = "v" + cur;
+    sum.appendChild(bCur);
+    if (u.update_available && u.latest_version) {
+      sum.appendChild(document.createTextNode("  →  New release: "));
+      var bNew = document.createElement("b");
+      bNew.textContent = "v" + u.latest_version + (u.prerelease ? " (Preview)" : "");
+      sum.appendChild(bNew);
+      if (u.asset_size > 0) sum.appendChild(document.createTextNode(" · " + fmtBytes(u.asset_size)));
+    }
+
+    var notes = $("updNotes");
+    if (u.update_available && u.release_notes) {
+      notes.textContent = u.release_notes;
+      notes.hidden = false;
+    } else {
+      notes.hidden = true;
+    }
+
+    var showBar = st === "downloading" || st === "verifying" || st === "installing";
+    $("updBarWrap").hidden = !showBar;
+    $("updBarFill").style.width = Math.max(0, Math.min(100, Number(u.progress) || 0)) + "%";
+
+    $("updCheckBtn").disabled = busy;
+    $("updCheckBtn").querySelector("span").textContent = st === "checking" ? "Checking…" : "Check for updates";
+    $("updInstallBtn").hidden = !(u.update_available && u.can_self_update && !busy && u.error_code !== "not_writable" && u.error_code !== "dev_mode");
+    $("updCancelBtn").hidden = st !== "downloading";
+    $("updOpenBtn").hidden = !(u.update_available || (st === "error" && (u.error_code === "not_writable" || u.error_code === "dev_mode")));
+    $("updSkipBtn").hidden = !(u.update_available && !busy);
+
+    var msg = $("updMsg");
+    if (st === "downloading" && u.total_bytes > 0) {
+      msg.className = "msg";
+      msg.textContent = "Downloading… " + Math.round(u.progress || 0) + "% (" + fmtBytes(u.downloaded_bytes) + " / " + fmtBytes(u.total_bytes) + ")";
+    } else if (st === "error") {
+      msg.className = "msg err";
+      msg.textContent = u.error || "Update failed.";
+    } else if (st === "up_to_date") {
+      msg.className = "msg ok";
+      msg.textContent = u.message || ("You are up to date (v" + cur + ").");
+    } else {
+      msg.className = "msg";
+      msg.textContent = u.message || "";
+    }
+
+    // Top banner if a non-skipped update is available
+    var banner = $("updBanner");
+    var skipped = u.skipped_version || "";
+    if (u.update_available && u.latest_version && u.latest_version !== skipped && u.latest_version !== updBannerDismissed) {
+      banner.textContent = "";
+      var p = document.createElement("p");
+      p.className = "hint";
+      var b = document.createElement("b");
+      b.textContent = "Update detected: DanOverlay v" + u.latest_version + ".";
+      p.appendChild(b);
+      p.appendChild(document.createTextNode(" You are on v" + cur + ". Do you want to update and restart now?"));
+      banner.appendChild(p);
+      var row = document.createElement("div");
+      row.className = "upd-banner-actions";
+      if (u.can_self_update && !busy && u.error_code !== "not_writable" && u.error_code !== "dev_mode") {
+        var yesBtn = document.createElement("button");
+        yesBtn.type = "button";
+        yesBtn.className = "btn hot btn-s";
+        yesBtn.innerHTML = "<span>Yes, Update &amp; Restart</span>";
+        yesBtn.onclick = function () {
+          call("start_update_download").then(applyUpdateState).catch(function () { });
+        };
+        row.appendChild(yesBtn);
+      }
+      var goBtn = document.createElement("a");
+      goBtn.href = "#updates";
+      goBtn.className = "btn btn-g btn-s";
+      goBtn.innerHTML = "<span>View details</span>";
+      row.appendChild(goBtn);
+      var latBtn = document.createElement("button");
+      latBtn.type = "button";
+      latBtn.className = "btn btn-g btn-s";
+      latBtn.innerHTML = "<span>No, Later</span>";
+      latBtn.onclick = function () { updBannerDismissed = u.latest_version; banner.hidden = true; };
+      row.appendChild(latBtn);
+      banner.appendChild(row);
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
+
+    if (busy && !updPollTimer) {
+      updPollTimer = setInterval(pollUpdate, 300);
+    } else if (!busy && updPollTimer) {
+      clearInterval(updPollTimer);
+      updPollTimer = null;
+    }
+  }
+
+  function pollUpdate() {
+    call("get_update_state").then(applyUpdateState).catch(function () {
+      if (updPollTimer) { clearInterval(updPollTimer); updPollTimer = null; }
+    });
+  }
+
+  $("updCheckBtn").onclick = function () {
+    $("updCheckBtn").disabled = true;
+    $("updCheckBtn").querySelector("span").textContent = "Checking…";
+    call("check_for_updates", [true]).then(applyUpdateState).catch(function (e) {
+      $("updMsg").className = "msg err";
+      $("updMsg").textContent = String(e.message || e);
+      $("updCheckBtn").disabled = false;
+      $("updCheckBtn").querySelector("span").textContent = "Check for updates";
+    });
+  };
+  $("updInstallBtn").onclick = function () {
+    call("start_update_download").then(applyUpdateState).catch(function (e) {
+      $("updMsg").className = "msg err";
+      $("updMsg").textContent = String(e.message || e);
+    });
+  };
+  $("updCancelBtn").onclick = function () {
+    call("cancel_update_download").then(applyUpdateState).catch(function () { });
+  };
+  $("updOpenBtn").onclick = function () {
+    call("open_release_page", [updState && updState.release_url ? updState.release_url : ""]).catch(function () { });
+  };
+  $("updSkipBtn").onclick = function () {
+    call("skip_update_version", [updState && updState.latest_version ? updState.latest_version : ""]).then(applyUpdateState).catch(function () { });
+  };
+  $("updAutoCheck").addEventListener("change", function () {
+    call("set_update_prefs", [{ auto_check: $("updAutoCheck").checked }]).then(applyUpdateState).catch(function () { });
+  });
+  $("updPreCheck").addEventListener("change", function () {
+    call("set_update_prefs", [{ include_prereleases: $("updPreCheck").checked }]).then(applyUpdateState).catch(function () { });
+  });
+  pollUpdate();
+  setInterval(function () { if (!updPollTimer) pollUpdate(); }, 15000);
 })();
 </script>
 </body>

@@ -66,69 +66,79 @@ def _get_process_path(pid: int) -> str | None:
             _kernel32.CloseHandle(h_process)
 
 
+def _find_matching_etterna_pids() -> list[int]:
+    """Use Win32 Toolhelp32 snapshot to get PIDs of Etterna/StepMania ONLY,
+    without calling OpenProcess on unrelated games like osu! or osu!lazer."""
+    if sys.platform != "win32" or _kernel32 is None:
+        return []
+    try:
+        TH32CS_SNAPPROCESS = 0x00000002
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260),
+            ]
+
+        _kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        _kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        _kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        _kernel32.Process32FirstW.restype = wintypes.BOOL
+        _kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        _kernel32.Process32NextW.restype = wintypes.BOOL
+
+        snap = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == INVALID_HANDLE_VALUE:
+            return []
+        pids: list[int] = []
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if _kernel32.Process32FirstW(snap, ctypes.byref(entry)):
+                while True:
+                    name = (entry.szExeFile or "").lower()
+                    if (name.startswith("etterna") or name.startswith("stepmania")) and entry.th32ProcessID:
+                        pids.append(int(entry.th32ProcessID))
+                    if not _kernel32.Process32NextW(snap, ctypes.byref(entry)):
+                        break
+        finally:
+            _kernel32.CloseHandle(snap)
+        return pids
+    except Exception:
+        return []
+
+
 def find_running_etterna_root() -> Path | None:
     """Detects if Etterna.exe or StepMania.exe is currently running and returns its root directory."""
     if sys.platform != "win32":
         return None
 
-    # 1. Direct process path query via EnumProcesses
+    # Query ONLY Etterna/StepMania PIDs (never opens osu!.exe or unrelated processes,
+    # and never spawns tasklist.exe on every poll tick).
     try:
-        pids = (wintypes.DWORD * 2048)()
-        bytes_returned = wintypes.DWORD()
-        ctypes.windll.psapi.EnumProcesses(
-            pids, ctypes.sizeof(pids), ctypes.byref(bytes_returned)
-        )
-        count = bytes_returned.value // ctypes.sizeof(wintypes.DWORD)
-
-        for i in range(count):
-            pid = pids[i]
-            if pid == 0:
-                continue
+        for pid in _find_matching_etterna_pids():
             proc_path_str = _get_process_path(pid)
             if not proc_path_str:
                 continue
-            name = os.path.basename(proc_path_str).lower()
-            if name.startswith("etterna") or name.startswith("stepmania"):
-                exe_path = Path(proc_path_str).resolve()
-                if exe_path.parent.name.lower() == "program":
-                    root = exe_path.parent.parent
-                else:
-                    root = exe_path.parent
+            exe_path = Path(proc_path_str).resolve()
+            if exe_path.parent.name.lower() == "program":
+                root = exe_path.parent.parent
+            else:
+                root = exe_path.parent
 
-                if (root / "Themes").is_dir() or (root / "Songs").is_dir() or (root / "Save").is_dir():
-                    return root
+            if (root / "Themes").is_dir() or (root / "Songs").is_dir() or (root / "Save").is_dir():
+                return root
     except Exception as exc:
-        logger.debug("find_running_etterna_root: error enumerating processes: %s", exc)
-
-    # 2. Fallback check: tasklist process check combined with known installation directories
-    try:
-        import subprocess
-        CREATE_NO_WINDOW = 0x08000000
-        res = subprocess.run(
-            ["tasklist", "/NH"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            creationflags=CREATE_NO_WINDOW,
-        )
-        out = res.stdout.lower()
-        if "etterna" in out or "stepmania" in out:
-            candidates = [
-                Path("D:/Etterna"),
-                Path("C:/Etterna"),
-                Path("C:/Games/Etterna"),
-                Path("D:/Games/Etterna"),
-                Path("E:/Etterna"),
-                Path(os.environ.get("APPDATA", "")) / "Etterna",
-                Path(os.environ.get("LOCALAPPDATA", "")) / "Etterna",
-                Path(os.environ.get("PROGRAMFILES", "C:\\Program Files")) / "Etterna",
-                Path(os.environ.get("PROGRAMFILES(X86)", "C:\\Program Files (x86)")) / "Etterna",
-            ]
-            for c in candidates:
-                if c.is_dir() and ((c / "Themes").is_dir() or (c / "Save").is_dir()):
-                    return c.resolve()
-    except Exception:
-        pass
+        logger.debug("find_running_etterna_root: error querying Etterna PID: %s", exc)
 
     return None
 
