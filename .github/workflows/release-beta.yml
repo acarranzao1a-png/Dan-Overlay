@@ -1,6 +1,7 @@
-# Build & publish DanOverlay 4.0 Beta as a GitHub Pre-release (NOT Latest).
+# Build & publish DanOverlay Beta as a GitHub Pre-release (NOT Latest).
 #
-# Triggered automatically when pushing a tag matching "4.0-beta.*" or "4.0-preview.*".
+# Triggered automatically when pushing a tag matching:
+#   "4.0-beta.*", "4.0-preview.*", or "publish-<release_tag>".
 name: Build & Publish Beta Pre-release
 
 on:
@@ -8,6 +9,7 @@ on:
     tags:
       - "4.0-beta.*"
       - "4.0-preview.*"
+      - "publish-*"
 
 jobs:
   windows-x64:
@@ -19,21 +21,25 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Build DanOverlay 4.0.exe
+      - name: Build Windows executable
         shell: cmd
         run: call build.bat
 
       - name: Prepare Windows release asset
         shell: pwsh
         run: |
-          $src = "dist\DanOverlay 4.0.exe"
-          if (-not (Test-Path $src)) { throw "Missing $src" }
-          Move-Item -LiteralPath $src -Destination "dist\DanOverlay.4.0.exe" -Force
+          $exe = Get-ChildItem -Path "dist" -Filter "DanOverlay *.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $exe) { throw "Missing compiled DanOverlay exe in dist/" }
+          $m = Select-String -Path "src\platform_compat.py" -Pattern '^\s*APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $ver = if ($m) { $m.Matches.Groups[1].Value } else { "4.0" }
+          $dest = Join-Path "dist" ("DanOverlay." + $ver + ".exe")
+          Move-Item -LiteralPath $exe.FullName -Destination $dest -Force
+          Write-Output "Prepared $dest"
 
       - uses: actions/upload-artifact@v4
         with:
           name: DanOverlay-windows-x64
-          path: dist/DanOverlay.4.0.exe
+          path: dist/DanOverlay.*.exe
 
   linux-x64:
     runs-on: ubuntu-latest
@@ -80,7 +86,7 @@ jobs:
           chmod 755 tools/bin/linux-x64/ffmpeg
           rm -rf /tmp/ff
 
-      - name: Build DanOverlay 4.0 Linux x64
+      - name: Build DanOverlay Linux x64
         run: |
           export FFMPEG_BIN="$(pwd)/tools/bin/linux-x64/ffmpeg"
           PYTHON=python3.13 bash build_linux.sh --qsr-self-contained
@@ -109,19 +115,21 @@ jobs:
       - name: Publish GitHub Pre-release (not Latest)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          RAW_TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
           cd dist
-          sha256sum DanOverlay.4.0.exe DanOverlay-*-linux-x64.tar.gz > checksums.txt
+          REL_TAG="${RAW_TAG#publish-}"
+          WIN_EXE="$(ls DanOverlay.*.exe | head -n 1)"
           LINUX_TAR="$(ls DanOverlay-*-linux-x64.tar.gz | head -n 1)"
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" DanOverlay.4.0.exe "$LINUX_TAR" checksums.txt --repo "$REPO" --clobber
+          sha256sum "$WIN_EXE" "$LINUX_TAR" > checksums.txt
+          if gh release view "$REL_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" "$WIN_EXE" "$LINUX_TAR" checksums.txt --repo "$REPO" --clobber
           else
-            gh release create "$TAG" DanOverlay.4.0.exe "$LINUX_TAR" checksums.txt \
+            gh release create "$REL_TAG" "$WIN_EXE" "$LINUX_TAR" checksums.txt \
               --repo "$REPO" \
               --verify-tag \
               --prerelease \
-              --title "DanOverlay 4.0 Beta ($TAG)" \
-              --notes "Pre-release beta build of DanOverlay 4.0 (ISOR Rewrite + GitHub Releases auto-updater + LiveSession mode switching). Marked as pre-release; not Latest."
+              --title "DanOverlay $REL_TAG" \
+              --notes "Pre-release beta of DanOverlay ($REL_TAG) featuring ISOR Rewrite, LiveSession mode switching (window / OBS+tosu / both), and the GitHub Releases auto-updater. Marked as a pre-release; not Latest."
           fi
