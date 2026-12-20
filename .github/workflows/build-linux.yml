@@ -59,18 +59,18 @@ jobs:
         if: github.event_name == 'push' || inputs.ffmpeg == true
         run: |
           mkdir -p tools/bin/linux-x64 /tmp/ff
-          if curl -fsSL --retry 3 --max-time 180 \
-              "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" \
+          if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 180 \
+              "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl.tar.xz" \
               -o /tmp/ff/ffmpeg.tar.xz; then
             tar -xJf /tmp/ff/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
-            cp /tmp/ff/ffmpeg tools/bin/linux-x64/ffmpeg
+            cp /tmp/ff/bin/ffmpeg tools/bin/linux-x64/ffmpeg
           else
-            echo "johnvansickle unavailable, falling back to BtbN static build..."
-            curl -fsSL --retry 3 --max-time 180 \
-              "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl.tar.xz" \
+            echo "FFmpeg-Builds unavailable, falling back to johnvansickle static build..."
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 180 \
+              "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" \
               -o /tmp/ff/ffmpeg.tar.xz
             tar -xJf /tmp/ff/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
-            cp /tmp/ff/bin/ffmpeg tools/bin/linux-x64/ffmpeg
+            cp /tmp/ff/ffmpeg tools/bin/linux-x64/ffmpeg
           fi
           chmod 755 tools/bin/linux-x64/ffmpeg
           tools/bin/linux-x64/ffmpeg -version | head -n 1
