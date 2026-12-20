@@ -47,7 +47,7 @@
     if (!document.getElementById("om-css")) {
       var st = el("style"); st.id = "om-css"; st.textContent = CSS; document.head.appendChild(st);
     }
-    var state = null, appSkin = "1";
+    var state = null, appSkin = "1", build = "", retry = null;
     host.classList.add("om");
 
     function set(key, value) {
@@ -56,9 +56,11 @@
       call("set_obs", [ch]).then(function (o) { state.options = o; draw(); }).catch(fail);
     }
     function fail() {
+      state = null;                  // one retry at a time, however long it takes
       host.textContent = "";
-      host.appendChild(el("p", "om-e", "DanOverlay is not running. Open it and this menu comes back."));
-      setTimeout(load, 3000);
+      host.appendChild(el("p", "om-e", "DanOverlay is closed, or OBS / tosu are off in it. This menu comes back by itself."));
+      clearTimeout(retry);
+      retry = setTimeout(load, 3000);
     }
     function segment(key) {
       var box = el("div"), seg = el("div", "om-s"), names = TEXT[key][1], cur = state.options[key];
@@ -93,13 +95,17 @@
     }
     function load() {
       Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); })])
-        .then(function (r) { state = r[0]; appSkin = String(r[1].skin || "1"); draw(); }).catch(fail);
+        .then(function (r) {
+          if (build && r[1].build !== build) { location.reload(); return; }   // updated meanwhile
+          state = r[0]; build = r[1].build || ""; appSkin = String(r[1].skin || "1"); draw(); }).catch(fail);
     }
     load();
     // changed somewhere else (the other copy of this menu, or the app's skin)
     setInterval(function () {
       if (!state || document.hidden || host.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
       Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); })]).then(function (r) {
+        // DanOverlay was updated while this page was open
+        if (build && r[1].build && r[1].build !== build) { location.reload(); return; }
         var skin = String(r[1].skin || "1");
         if (JSON.stringify(r[0].options) !== JSON.stringify(state.options) || skin !== appSkin) { state = r[0]; appSkin = skin; draw(); }
       }).catch(fail);

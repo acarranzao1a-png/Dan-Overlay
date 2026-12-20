@@ -17,6 +17,7 @@ tools/bin/<platform>/ in a source checkout.  Nothing is tied to one machine.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -446,6 +447,28 @@ def install_tosu_overlay() -> dict:
         if f.is_file():
             shutil.copy2(f, dest / f.name)
     return {"status": "ok", "path": str(dest), "version": _overlay_version(dest)}
+
+
+def refresh_tosu_overlay() -> str:
+    """Bring the page inside tosu's folder up to date, if it was installed there.
+
+    tosu keeps the person's choices for it in its own `settings` folder, so
+    nothing they set is lost.  A newer page than ours is left alone."""
+    static, _how = tosu_static_dir()
+    if static is None:
+        return "no tosu"
+    src, dest = bundled_tosu_overlay(), static / "DanOverlay"
+    if not (src / "index.html").is_file() or not (dest / "index.html").is_file():
+        return "not installed"
+
+    def number(folder: Path) -> tuple:
+        return tuple(int(n) for n in re.findall(r"\d+", _overlay_version(folder) or "0"))
+    if number(dest) > number(src):
+        return "newer"
+    if all((dest / f.name).is_file() and (dest / f.name).read_bytes() == f.read_bytes()
+           for f in src.iterdir() if f.is_file()):
+        return "current"
+    return "updated" if install_tosu_overlay()["status"] == "ok" else "failed"
 
 
 # ── processes ────────────────────────────────────────────────────────────────

@@ -35,8 +35,13 @@ tosu ──► DanOverlay (Python engine, unchanged) ──► local web server 
   * **Install in tosu**: copies the overlay into tosu's `static` folder, found
     with tosu's own rules (next to the running `tosu.exe`, `STATIC_FOLDER_PATH`
     in `tosu.env`, else `./static`). It turns into "Update" when a newer
-    version is bundled;
-  * **When I open DanOverlay**: window (as before) or no window;
+    version is bundled, and the program renews that copy by itself the next
+    time it runs next to tosu (tosu keeps your choices in its own `settings`
+    folder, so they stay);
+  * **Show DanOverlay in**: the window, OBS / tosu, or both. It changes at once,
+    without restarting, and is kept for the next start. The window's own
+    settings have the same three buttons and **Open the control panel**, which
+    turns OBS / tosu on again (`src/01_overlay_ui/live_session.py`);
   * **Start DanOverlay automatically when I log in**: a per-user startup entry
     (`HKCU\...\Run`; nothing system-wide), started with `--autostart`, which
     never opens the browser;

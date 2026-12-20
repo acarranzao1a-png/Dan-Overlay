@@ -342,10 +342,10 @@ def main():
         except ImportError:
             print("pywebview is not installed: starting without a window.", file=sys.stderr)
             _exit_clean(_run_headless(args, _open_setup_page(args, prefs, headless=True)))
-        # Actual launcher logic is in overlay_host.launch().
+        # The window itself is in overlay_host.py, what runs behind it in live_session.py.
         from overlay_host import launch
         want_srv = _want_server(args, prefs)
-        launch(server_host=args.host if want_srv else None, server_port=args.port,
+        launch(server_host=args.host, server_port=args.port, server=want_srv,
                open_panel=(want_srv and _open_setup_page(args, prefs, headless=False)))
         _exit_clean(0)
     except KeyboardInterrupt:

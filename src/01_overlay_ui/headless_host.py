@@ -49,7 +49,7 @@ def current_skin() -> str:
 
 
 def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
-              request_stop=None, on_skin_change=None) -> dict:
+              request_stop=None, on_skin_change=None, session=None) -> dict:
     """The calls a page may make, as plain functions (shared by window + server)."""
     from events import NOTIFICATION
 
@@ -153,7 +153,22 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
 
     def status():
         return {"platform": platform_compat.platform_tag(),
+                "mode": session.mode if session is not None else None,
                 "game": platform_compat.game_running()}
+
+    # Window / OBS + tosu / both, while running (live_session.py)
+    def get_run_mode():
+        return session.state() if session is not None else {"can_switch": False}
+
+    def set_run_mode(mode: str):
+        if session is None:
+            return {"status": "error", "message": "Not available here."}
+        return session.set_mode(str(mode))
+
+    def open_control_panel():
+        if session is None:
+            return {"status": "error", "message": "Not available here."}
+        return session.open_panel()
 
     # ── setup page (one-click setup for OBS / tosu / startup) ──────────────
     def get_setup():
@@ -162,7 +177,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             "platform": platform_compat.platform_tag(),
             "windows": platform_compat.IS_WINDOWS,
             "frozen": bool(getattr(sys, "frozen", False)),
-            "start": prefs["start"],
+            "start": session.mode if session is not None else prefs["start"],
             "open_panel": bool(prefs["open_panel"]),
             "autostart": platform_compat.autostart_enabled(),
             "menu_entry": (not platform_compat.IS_WINDOWS
@@ -172,7 +187,12 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
 
     def set_pref(key: str, value):
         if key == "start" and value in ("window", "background", "window_only"):
-            platform_compat.save_prefs(start=value)
+            if session is None:
+                platform_compat.save_prefs(start=value)
+            else:
+                done = session.set_mode(value)        # at once, and for the next start
+                if done["status"] != "ok":
+                    raise ValueError(done["message"])
         elif key == "open_panel":
             platform_compat.save_prefs(open_panel=bool(value))
         else:
@@ -268,11 +288,14 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
     _upd.set_stop_handler(request_stop)
 
     def _on_update_event(event_type: str, snap: dict) -> None:
-        if event_type == "update_status":
-            try:
-                bridge._send_to_sinks({"type": "update_status", "update": snap})
-            except Exception:  # noqa: BLE001
-                pass
+        try:
+            if event_type == "update_status":
+                bridge._send({"type": "update_status", "update": snap})
+            elif event_type == "update_available":
+                # The question appears only in the desktop window, never on a stream.
+                bridge._send_window({"type": "update_available", "update": snap})
+        except Exception:  # noqa: BLE001
+            pass
 
     _upd.register_listener(_on_update_event)
 
@@ -324,6 +347,9 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "skip_update_version": skip_update_version,
         "set_update_prefs": set_update_prefs,
         "open_release_page": open_release_page,
+        "get_run_mode": get_run_mode,
+        "set_run_mode": set_run_mode,
+        "open_control_panel": open_control_panel,
         "quit": quit_app,
         "status": status,
     }
@@ -344,6 +370,17 @@ def start_error_reports(mode: str, chart_state: dict, state_lock, notify):
     error_report.install(version=platform_compat.APP_VERSION, mode=mode, notify=notify, context=context)
 
 
+def build_id() -> str:
+    """Changes with every version installed, so open pages know to reload."""
+    out = platform_compat.APP_VERSION
+    if getattr(sys, "frozen", False):
+        try:
+            out += "-%d" % os.path.getmtime(sys.executable)
+        except OSError:
+            pass
+    return out
+
+
 def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool = False):
     """Attach a web server to an existing bridge.  Returns the server or None.
 
@@ -352,7 +389,8 @@ def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool =
     from web_server import ClientHub, OverlayWebServer
     hub = ClientHub()
     server = OverlayWebServer(hub, api, bridge.snapshot, host=host, port=port,
-                              current_skin=current_skin, obs_options=platform_compat.obs_options)
+                              current_skin=current_skin, obs_options=platform_compat.obs_options,
+                              build=build_id())
     if not server.start():
         return None
     bridge.add_sink(hub.broadcast)
@@ -372,103 +410,5 @@ def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool =
 
 def run(host: str = "127.0.0.1", port: int = 24051, open_browser: bool = False) -> int:
     """Run DanOverlay with no window until Ctrl+C or the panel's Stop button."""
-    report = platform_compat.apply()
-    logger.info("platform: %s", report)
-
-    from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED
-    from bridge import OverlayBridge
-    from analysis_coordinator import AnalysisCoordinator
-    from tosu_source import run as tosu_run
-
-    event_bus = EventBus()
-    stop_event = threading.Event()
-    state_lock = threading.Lock()
-    chart_state = {"map_info": None, "analysis_result": None}
-    runtime: dict = {}
-
-    def _remember_map(map_info):
-        with state_lock:
-            chart_state["map_info"] = map_info
-            chart_state["analysis_result"] = None
-
-    def _remember_analysis(result):
-        with state_lock:
-            chart_state["analysis_result"] = result
-
-    event_bus.subscribe(MAP_CHANGED, _remember_map)
-    event_bus.subscribe(ANALYSIS_COMPLETE, _remember_analysis)
-
-    bridge = OverlayBridge(None, event_bus)
-    bridge.mark_ready()
-    start_error_reports("no window", chart_state, state_lock, None)
-    api = build_api(bridge, event_bus, chart_state, state_lock,
-                    lambda: runtime.get("coordinator"), request_stop=stop_event.set)
-    server = start_web_server(bridge, api, host, port, open_panel=open_browser)
-    if server is None:
-        print("DanOverlay: port %s is already in use. Is DanOverlay already running?\n"
-              "Use --port to pick another one." % port, file=sys.stderr)
-        return 2
-
-    try:
-        from audio_service import AudioService
-        audio = AudioService(event_bus, stop_event, has_consumers=lambda: server.hub.count() > 0)
-        audio.start()
-        runtime["audio"] = audio
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("AudioService unavailable: %s", exc)
-
-    try:
-        from course_data import CourseData       # chart timeline for the Course skin
-        runtime["course_data"] = CourseData(event_bus)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("CourseData unavailable: %s", exc)
-
-    runtime["coordinator"] = AnalysisCoordinator(event_bus)
-    threading.Thread(target=tosu_run, args=(event_bus, stop_event), daemon=True,
-                     name="tosu-source").start()
-    try:
-        try:
-            from etterna import run as etterna_run
-        except ImportError:
-            from etterna.etterna_source import run as etterna_run
-        threading.Thread(target=etterna_run, args=(event_bus, stop_event), daemon=True,
-                         name="etterna-source").start()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Etterna source unavailable: %s", exc)
-
-    platform_compat.install_stop_handlers(stop_event.set)
-    try:
-        import updater as _updater
-        _updater.get_manager().start_background_check(delay_s=3.5)
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("background update check unavailable: %s", exc)
-
-    url = server.url
-    print("\n  DanOverlay is running (no window)")
-    print("  Overlay (OBS browser source / browser): %s" % url)
-    print("  Setup (OBS links, install in tosu):     %s__compat/panel.html" % url)
-    print("  Press Ctrl+C to stop.\n", flush=True)
-
-    try:
-        while not stop_event.wait(0.5):
-            pass
-    except KeyboardInterrupt:
-        stop_event.set()
-    finally:
-        import error_report
-        error_report.closing()
-        platform_compat.force_exit_after(2.0, 0)
-        if runtime.get("coordinator"):
-            try:
-                runtime["coordinator"].shutdown()
-            except Exception:  # noqa: BLE001
-                pass
-        if runtime.get("audio"):
-            try:
-                runtime["audio"].shutdown()
-            except Exception:  # noqa: BLE001
-                pass
-        bridge.shutdown()
-        server.stop()
-        event_bus.shutdown()
-    return 0
+    from live_session import LiveSession
+    return LiveSession(host, port).run(window=False, open_panel=open_browser)

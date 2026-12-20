@@ -150,12 +150,13 @@ class OverlayWebServer:
     """HTTP + SSE server.  `api` maps call names to Python callables."""
 
     def __init__(self, hub: ClientHub, api: dict, snapshot, host: str = "127.0.0.1",
-                 port: int = DEFAULT_PORT, current_skin=None, obs_options=None):
+                 port: int = DEFAULT_PORT, current_skin=None, obs_options=None, build: str = ""):
         self.hub = hub
         self.api = api
         self.snapshot = snapshot          # () -> list[payload]
         self.current_skin = current_skin or (lambda: "1")
         self.obs_options = obs_options or (lambda: {})   # the OBS menu (panel / dock)
+        self.build = build                # pages reload when it changes (an update)
         self.host = host
         self.port = port
         self._httpd: ThreadingHTTPServer | None = None
@@ -212,6 +213,16 @@ def _make_handler(server: OverlayWebServer):
 
         def log_message(self, fmt, *args):  # quiet: no console spam
             logger.debug("web %s - %s", self.address_string(), fmt % args)
+
+        def parse_request(self):
+            # A page may keep its connection open; after "OBS / tosu off" it must
+            # not go on answering as if it were on.
+            if not super().parse_request():
+                return False
+            if server.stopping.is_set():
+                self.close_connection = True
+                return False
+            return True
 
         # ── helpers ────────────────────────────────────────────────────
         def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
@@ -295,7 +306,7 @@ def _make_handler(server: OverlayWebServer):
             if path == "/events":
                 return self._events()
             if path == "/api/status":
-                return self._json(200, {"ok": True, "clients": server.hub.count(),
+                return self._json(200, {"ok": True, "build": server.build, "clients": server.hub.count(),
                                         "skins": SKIN_PAGES, "skin": server.current_skin()})
             if path == "/favicon.ico":
                 return self._serve_file(WEB_DIR, "logo.ico")
@@ -368,6 +379,9 @@ def _make_handler(server: OverlayWebServer):
             self.send_header("Connection", "keep-alive")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
+            # When this stream ends, so does its connection: that is how the page
+            # knows, and starts asking for a new one.
+            self.close_connection = True
             q = server.hub.connect()
 
             def state_chunks():
@@ -377,7 +391,7 @@ def _make_handler(server: OverlayWebServer):
             try:
                 # Each page gets its own init + the last known state, so the
                 # other pages do not replay their transitions.
-                first = "data: %s\n\n" % json.dumps({"type": "bridge-init"}) + state_chunks()
+                first = "data: %s\n\n" % json.dumps({"type": "bridge-init", "build": server.build}) + state_chunks()
                 self.wfile.write(first.encode("utf-8"))
                 self.wfile.flush()
                 while not server.stopping.is_set():

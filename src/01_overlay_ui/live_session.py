@@ -1,0 +1,385 @@
+# live_session.py — One running DanOverlay.
+#
+# The engine, the game readers (osu! / Etterna) and the audio start once and
+# stay.  The window and the OBS / tosu server are two outputs of the same data
+# that can be switched on and off while it runs:
+#
+#   "window"       the window and the server
+#   "background"   only the server (no WebView2 process at all)
+#   "window_only"  only the window (the port is closed)
+#
+# Pages of OBS / tosu reconnect by themselves when the server comes back, and a
+# window opened later gets the map and the result that are on at that moment.
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+import time
+
+import headless_host                       # also prepares sys.path
+import platform_compat
+
+logger = logging.getLogger(__name__)
+
+MODES = ("window", "background", "window_only")
+# The answer to the click that asked for the change has to arrive first.
+_SETTLE_DELAY_S = 0.35
+
+
+class LiveSession:
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 24051):
+        logger.info("platform: %s", platform_compat.apply())
+        from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED
+        from bridge import OverlayBridge
+
+        self.host = host or "127.0.0.1"
+        self.port = port
+        self.event_bus = EventBus()
+        self.stop_event = threading.Event()
+        self.state_lock = threading.Lock()
+        self.chart_state = {"map_info": None, "analysis_result": None}
+        self.runtime: dict = {"current_skin": headless_host.current_skin()}
+
+        self._want_window = False
+        self._want_server = False
+        self._server = None
+        self._window = None
+        self._hiding = False            # the window is closing because the mode changed
+        self._services_started = False
+        self._mode_lock = threading.RLock()
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._done = threading.Event()
+
+        self.event_bus.subscribe(MAP_CHANGED, self._remember_map)
+        self.event_bus.subscribe(ANALYSIS_COMPLETE, self._remember_analysis)
+        self.bridge = OverlayBridge(None, self.event_bus)
+        self.bridge.mark_ready()
+        self.api = headless_host.build_api(
+            self.bridge, self.event_bus, self.chart_state, self.state_lock,
+            lambda: self.runtime.get("coordinator"), request_stop=self.request_stop,
+            on_skin_change=self._skin_chosen_on_a_page, session=self)
+
+    def _remember_map(self, map_info):
+        with self.state_lock:
+            self.chart_state["map_info"] = map_info
+            self.chart_state["analysis_result"] = None
+
+    def _remember_analysis(self, result):
+        with self.state_lock:
+            self.chart_state["analysis_result"] = result
+
+    def _skin_chosen_on_a_page(self, skin_id: str):
+        switch = self.runtime.get("switch_skin")      # there only while a window is open
+        if switch is not None and str(skin_id) != str(self.runtime.get("current_skin", "1")):
+            switch(str(skin_id))
+
+    # ── what is on ───────────────────────────────────────────────────────────
+
+    @property
+    def mode(self) -> str:
+        if self._want_window:
+            return "window" if self._want_server else "window_only"
+        return "background"
+
+    @property
+    def can_switch(self) -> bool:
+        """The window can come and go while running (Windows only)."""
+        return platform_compat.IS_WINDOWS
+
+    def state(self) -> dict:
+        return {"mode": self.mode, "can_switch": self.can_switch,
+                "server": self._server is not None, "port": self.port}
+
+    def set_mode(self, mode: str) -> dict:
+        """Change what is on, now, and remember it for the next start."""
+        if mode not in MODES:
+            raise ValueError("unknown mode %r" % mode)
+        if not self.can_switch:
+            platform_compat.save_prefs(start=mode)
+            return dict(self.state(), status="ok")
+        with self._mode_lock:
+            if self._stopping.is_set():
+                return dict(self.state(), status="error", message="DanOverlay is closing.")
+            want_window, want_server = mode != "background", mode != "window_only"
+            if want_window and not self._want_window:
+                problem = self._window_problem()
+                if problem:
+                    return dict(self.state(), status="error", message=problem)
+            if want_server and not self._open_server():
+                return dict(self.state(), status="error", message=self._port_message())
+            self._want_window, self._want_server = want_window, want_server
+            self._remember(mode)
+        self._settle_soon()
+        return dict(self.state(), status="ok")
+
+    def open_panel(self) -> dict:
+        """The setup page in the browser; turns the server on when it is off."""
+        with self._mode_lock:
+            if not self._open_server():
+                return dict(self.state(), status="error", message=self._port_message())
+            if not self._want_server:
+                self._want_server = True
+                self._remember(self.mode)
+            url = self._server.url + "__compat/panel.html"
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001
+            return dict(self.state(), status="error", message="Open %s in your browser." % url)
+        return dict(self.state(), status="ok", url=url)
+
+    def _remember(self, mode: str) -> None:
+        try:
+            platform_compat.save_prefs(start=mode)
+        except OSError as exc:
+            logger.warning("the start mode could not be saved: %s", exc)
+        try:
+            import updater                # flags like --window no longer describe it
+            updater.forget_mode_flags()
+        except Exception:  # noqa: BLE001
+            logger.debug("updater unavailable", exc_info=True)
+
+    def _port_message(self) -> str:
+        return "Port %s is used by another program, so OBS / tosu cannot be turned on." % self.port
+
+    @staticmethod
+    def _window_problem() -> str:
+        try:
+            import overlay_host
+            return overlay_host.window_problem()
+        except ImportError:
+            return "This copy was made without the window."
+
+    # ── switching ────────────────────────────────────────────────────────────
+
+    def _settle_soon(self):
+        t = threading.Timer(_SETTLE_DELAY_S, self._settle)
+        t.daemon = True
+        t.start()
+
+    def _settle(self):
+        """Make what is open match what was asked for last."""
+        with self._mode_lock:
+            if self._stopping.is_set():
+                return
+            if not self._want_server:
+                self._close_server(announce=True)
+            window = None
+            if not self._want_window and self._window is not None and not self._hiding:
+                self._hiding = True
+                window = self._window
+        self._wake.set()                  # the main thread opens the window if it is wanted
+        if window is not None:
+            self.bridge.detach_window(window)
+            try:
+                self.runtime["window_at"] = (window.x, window.y)     # it comes back there
+                window.destroy()
+            except Exception:  # noqa: BLE001
+                logger.exception("the window could not be closed")
+                self._hiding = False
+
+    def _open_server(self, open_panel: bool = False) -> bool:
+        if self._server is None:
+            self._server = headless_host.start_web_server(
+                self.bridge, self.api, self.host, self.port, open_panel=open_panel)
+        return self._server is not None
+
+    def _close_server(self, announce: bool = False):
+        server, self._server = self._server, None
+        if server is None:
+            return
+        self.bridge.remove_sink(server.hub.broadcast)
+        if announce and server.hub.count():
+            server.hub.broadcast({"type": "server_off"})   # the pages go blank, not stale
+            time.sleep(0.25)
+        server.stop()
+
+    # ── the window (always on the main thread) ───────────────────────────────
+
+    @property
+    def is_late_window(self) -> bool:
+        return self._services_started
+
+    def window_opened(self, window):
+        """Called by overlay_host once the window exists."""
+        self._window = window
+        self.bridge.attach_window(window)
+        if not self._want_window:         # unwanted again while it was opening
+            self._settle_soon()
+
+    def window_closing(self):
+        """The window is going away; by its own X it takes the program with it."""
+        if not self._hiding:
+            self.bridge.detach_window(self._window)
+            self._window = None           # it closes by itself: nothing to destroy
+            self.request_stop()
+
+    def _run_window(self):
+        from overlay_host import open_window
+        late = self._services_started
+        try:
+            open_window(self)             # returns when the window is gone
+        except Exception:
+            if not late:
+                raise
+            logger.exception("the window could not be opened")
+            with self._mode_lock:
+                self._want_window, self._want_server = False, True
+                self._open_server()
+                self._remember("background")
+            return
+        finally:
+            self.bridge.detach_window(self._window)
+            self.runtime.pop("switch_skin", None)
+            self._window = None
+        with self._mode_lock:
+            hidden, self._hiding = self._hiding, False
+        if not hidden:
+            self.request_stop()
+
+    # ── services ─────────────────────────────────────────────────────────────
+
+    def start_services(self):
+        """Audio, engine and game readers: once per run, whatever is shown."""
+        if self._services_started:
+            return
+        self._services_started = True
+        bus, stop = self.event_bus, self.stop_event
+        headless_host.start_error_reports(
+            "window" if self._want_window else "no window", self.chart_state, self.state_lock,
+            self.bridge._send_window)
+        try:
+            from audio_service import AudioService
+            audio = AudioService(bus, stop, has_consumers=self._someone_watches)
+            audio.start()
+            self.runtime["audio"] = audio
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("AudioService unavailable: %s", exc)
+            self.bridge._send_window({"type": "notification",
+                                      "message": "Audio visualizer not available in this version"})
+        try:
+            from course_data import CourseData       # chart timeline for the Course skin
+            self.runtime["course_data"] = CourseData(bus)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("CourseData unavailable: %s", exc)
+
+        from analysis_coordinator import AnalysisCoordinator
+        from tosu_source import run as tosu_run
+        self.runtime["coordinator"] = AnalysisCoordinator(bus)
+        threading.Thread(target=tosu_run, args=(bus, stop), daemon=True, name="tosu-source").start()
+        try:
+            try:
+                from etterna import run as etterna_run
+            except ImportError:
+                from etterna.etterna_source import run as etterna_run
+            threading.Thread(target=etterna_run, args=(bus, stop), daemon=True,
+                             name="etterna-source").start()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Etterna source unavailable: %s", exc)
+        try:
+            import updater
+            updater.get_manager().start_background_check(delay_s=3.5)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("background update check unavailable: %s", exc)
+        threading.Thread(target=self._keep_tosu_overlay_current, daemon=True,
+                         name="tosu-overlay").start()
+
+    def _someone_watches(self) -> bool:
+        server = self._server
+        return self._window is not None or (server is not None and server.hub.count() > 0)
+
+    def _keep_tosu_overlay_current(self):
+        """After an update of this program, the small page it once put in tosu's
+        folder is replaced by the new one.  Only where the person installed it,
+        and never by a run from source or a second copy on another port."""
+        if not getattr(sys, "frozen", False) or self.port != 24051:
+            return
+        wait_s = 6.0
+        while not self.stop_event.wait(wait_s):
+            wait_s = 60.0
+            try:
+                if platform_compat.refresh_tosu_overlay() != "no tosu":
+                    return
+            except Exception:  # noqa: BLE001
+                logger.warning("the tosu overlay could not be updated", exc_info=True)
+                return
+
+    # ── run / stop ───────────────────────────────────────────────────────────
+
+    def request_stop(self):
+        if self._stopping.is_set():
+            return
+        self._stopping.set()
+        threading.Thread(target=self._shutdown, daemon=True, name="overlay-stop").start()
+
+    def _shutdown(self):
+        self._stopping.set()
+        import error_report
+        error_report.closing()
+        platform_compat.force_exit_after(2.0, 0)
+        window = self._window
+
+        def coordinator():
+            if self.runtime.get("coordinator"):
+                self.runtime["coordinator"].shutdown()
+
+        def audio():
+            if self.runtime.get("audio"):
+                self.runtime["audio"].shutdown()
+
+        def destroy():
+            if window is not None:
+                window.destroy()
+        for step in (self.bridge.shutdown, coordinator, self._close_server, audio,
+                     self.stop_event.set, self.event_bus.shutdown, destroy):
+            try:
+                step()
+            except Exception:  # noqa: BLE001
+                pass
+        self._done.set()
+        self._wake.set()
+
+    def run(self, window: bool, server: bool = True, open_panel: bool = False) -> int:
+        """Until the window's X, Ctrl+C or the panel's Stop button.  Main thread."""
+        self._want_window, self._want_server = bool(window), bool(server) or not window
+        self._open_panel_at_start = open_panel
+        if not window:
+            if not self._open_server(open_panel):
+                print("DanOverlay: port %s is already in use. Is DanOverlay already running?\n"
+                      "Use --port to pick another one." % self.port, file=sys.stderr)
+                return 2
+            self.start_services()
+            print("\n  DanOverlay is running (no window)")
+            print("  Overlay (OBS browser source / browser): %s" % self._server.url)
+            print("  Setup (OBS links, install in tosu):     %s__compat/panel.html" % self._server.url)
+            print("  Press Ctrl+C to stop.\n", flush=True)
+        platform_compat.install_stop_handlers(self.request_stop)
+        try:
+            while not self._stopping.is_set():
+                if self._want_window:
+                    self._run_window()
+                else:
+                    self._wake.wait(0.5)  # short: Ctrl+C only arrives between waits
+                    self._wake.clear()
+        except KeyboardInterrupt:
+            self.request_stop()
+        except Exception:
+            self.request_stop()
+            raise
+        self._done.wait(timeout=1.5)
+        return 0
+
+    def first_window_ready(self):
+        """The first window exists: start the rest behind it."""
+        self.start_services()
+        # Failure (port taken) never affects the window.
+        if self._want_server:
+            with self._mode_lock:
+                if self._open_server(self._open_panel_at_start):
+                    print("  Control panel: %s__compat/panel.html" % self._server.url, flush=True)
+                else:
+                    self._want_server = False

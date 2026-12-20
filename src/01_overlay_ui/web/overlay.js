@@ -4436,6 +4436,74 @@ function _ensureUpdaterStyles() {
   document.head.appendChild(st);
 }
 
+// ── Window / OBS + tosu / both, changed while running ───────────────────
+function _ensureRunModeStyles() {
+  if (document.getElementById("danRunModeStyles")) return;
+  const st = document.createElement("style");
+  st.id = "danRunModeStyles";
+  st.textContent = `
+    .run-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .run-mode, .run-panel { box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; background: none; color: var(--text-soft, #b4bdd2); font: 600 12px/1.25 inherit; font-family: inherit; text-align: center; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+    .run-mode:hover, .run-panel:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.28); color: var(--text-main, #f6f7fb); }
+    .run-mode:focus-visible, .run-panel:focus-visible { outline: 2px solid var(--dan-primary, #ff6a3d); outline-offset: 2px; }
+    .run-mode[aria-pressed="true"] { border-color: var(--dan-primary, #ff6a3d); background: rgba(255,255,255,0.08); color: var(--text-main, #f6f7fb); }
+    .run-modes[aria-busy="true"] { opacity: .55; pointer-events: none; }
+    .run-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 10px; }
+    .run-foot .cfg-section-hint { flex: 1; margin: 0; }
+    .run-panel { flex: none; }
+  `;
+  document.head.appendChild(st);
+}
+
+const _RUN_MODES = [["window_only", "The window"], ["background", "OBS / tosu"], ["window", "Both"]];
+const _RUN_MODE_HINT = "Changes right away, no restart. Without the window, bring it back from the control panel.";
+
+async function _renderRunModeSection() {
+  const get = await _waitForPywebviewMethod("get_run_mode", 1000);
+  if (!get) return;
+  let state = null;
+  try { state = await get(); } catch (_) { }
+  if (!state || !state.can_switch) return;            // Linux: there is no window to switch
+  const body = document.querySelector("#cfgOverlay .cfg-body");
+  if (!body) return;
+  let sec = document.getElementById("cfgRunModeSection");
+  if (!sec) {
+    _ensureRunModeStyles();
+    sec = document.createElement("section");
+    sec.id = "cfgRunModeSection";
+    sec.innerHTML = '<p class="cfg-section-title">Show DanOverlay in</p>' +
+      '<div class="run-modes" role="group" aria-label="Show DanOverlay in">' +
+        _RUN_MODES.map(([id, label]) => `<button type="button" class="run-mode" data-mode="${id}">${label}</button>`).join("") +
+      '</div>' +
+      '<div class="run-foot"><p class="cfg-section-hint" aria-live="polite"></p>' +
+        '<button type="button" class="run-panel">Open the control panel</button></div>';
+    body.insertBefore(sec, body.firstChild);
+    sec.querySelectorAll(".run-mode").forEach((b) => b.addEventListener("click", () => _setRunMode(b.dataset.mode)));
+    sec.querySelector(".run-panel").addEventListener("click", async () => {
+      const open = await _waitForPywebviewMethod("open_control_panel", 1000);
+      if (open) _showRunMode(await open().catch(() => null));
+    });
+  }
+  _showRunMode(state);
+}
+
+function _showRunMode(state) {
+  const sec = document.getElementById("cfgRunModeSection");
+  if (!sec || !state) return;
+  sec.querySelector(".run-modes").removeAttribute("aria-busy");
+  sec.querySelectorAll(".run-mode").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+  sec.querySelector(".cfg-section-hint").textContent = state.status === "error" ? state.message : _RUN_MODE_HINT;
+}
+
+async function _setRunMode(mode) {
+  const set = await _waitForPywebviewMethod("set_run_mode", 1000);
+  if (!set) return;
+  document.querySelector("#cfgRunModeSection .run-modes")?.setAttribute("aria-busy", "true");
+  let state = null;
+  try { state = await set(mode); } catch (_) { }
+  if (state) _showRunMode(state); else void _renderRunModeSection();
+}
+
 function _ensureUpdateCfgSection() {
   const overlay = document.getElementById("cfgOverlay");
   if (!overlay || document.getElementById("cfgUpdateSection")) return;
@@ -6249,6 +6317,7 @@ function _renderCfgPanel() {
   _ensureVisualCfgControls();
   _ensureUpdateCfgSection();
   void _refreshUpdateState();
+  void _renderRunModeSection();
   const blurSlider = document.getElementById("cfgBlurSlider");
   const blurNum = document.getElementById("cfgBlurNum");
   const darkSlider = document.getElementById("cfgBrightSlider");

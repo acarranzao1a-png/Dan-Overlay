@@ -310,7 +310,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   <nav class="nav" aria-label="Sections">
     <a href="#obs">OBS<i class="tk"></i></a>
     <a href="#tosu">tosu<i class="tk"></i></a>
-    <a href="#startup">Startup<i class="tk"></i></a>
+    <a href="#startup">Window<i class="tk"></i></a>
     <a href="#updates">Updates<i class="tk"></i></a>
   </nav>
   <div class="pal" role="group" aria-label="Colors">
@@ -345,7 +345,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       </header>
       <div>
         <div class="where" id="noServer" hidden>
-          <p class="hint"><b>OBS will not find DanOverlay next time.</b> It is set to open only the window. Turn the OBS / tosu server on under <a href="#startup">Startup</a>.</p>
+          <p class="hint"><b>OBS and tosu are off.</b> DanOverlay is showing only its window. Turn them on under <a href="#startup">Window</a>.</p>
         </div>
         <div id="obsMenu" style="margin-bottom:34px"></div>
         <div class="url">
@@ -384,37 +384,38 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     </div>
   </section>
 
-  <!-- 3. Startup -->
+  <!-- 3. Window / OBS + tosu, live -->
   <section class="sec" id="startup">
     <div class="wrap row">
       <header class="sh">
         <i class="tk" aria-hidden="true"></i>
-        <h2>Starting DanOverlay</h2>
-        <p class="lead">Pick what opens with it. You can change this any time.</p>
+        <h2>Window and stream</h2>
+        <p class="lead">Pick where DanOverlay shows. It changes <b>right away</b>, with no restart, and stays that way next time.</p>
       </header>
       <div>
         <div id="startChoice">
-          <p class="group">When I open DanOverlay</p>
+          <p class="group">Show DanOverlay in</p>
           <div class="opts">
-            <label class="opt radio radio-card" data-card="window">
-              <input type="radio" name="start" value="window">
+            <label class="opt radio radio-card" data-card="window_only">
+              <input type="radio" name="start" value="window_only">
               <span class="box" aria-hidden="true"></span>
-              <b>The window, plus the OBS / tosu server</b>
-              <span>The classic desktop window, and localhost on port 24051 for OBS and tosu.</span>
+              <b>The window</b>
+              <span>OBS and tosu go blank, and this page stops too. To come back: the window's settings, <b>Open the control panel</b>.</span>
             </label>
             <label class="opt radio radio-card" data-card="background">
               <input type="radio" name="start" value="background">
               <span class="box" aria-hidden="true"></span>
-              <b>No window, only the OBS / tosu server</b>
-              <span>Runs in the background with no WebView2 window, about 140 MB less RAM.</span>
+              <b>OBS / tosu</b>
+              <span>The window closes and frees its memory. Pick <b>Both</b> to bring it back.</span>
             </label>
-            <label class="opt radio radio-card" data-card="window_only">
-              <input type="radio" name="start" value="window_only">
+            <label class="opt radio radio-card" data-card="window">
+              <input type="radio" name="start" value="window">
               <span class="box" aria-hidden="true"></span>
-              <b>Only the window, no server</b>
-              <span>The desktop window alone, port 24051 stays closed. Reopen this page any time with <code>--open</code>.</span>
+              <b>Both</b>
+              <span>The window on your desktop, and OBS and tosu at the same time.</span>
             </label>
           </div>
+          <div class="msg" id="modeMsg" aria-live="polite"></div>
         </div>
 
         <p class="group" style="margin-top:30px">Also</p>
@@ -613,13 +614,8 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   // Startup
   function applySetup(s) {
     $("startChoice").hidden = !s.windows;
-    $("noServer").hidden = s.start !== "window_only";
-    document.querySelectorAll("input[name=start]").forEach(function (r) {
-      var checked = r.value === s.start;
-      r.checked = checked;
-      var card = r.closest(".radio-card");
-      if (card) card.classList.toggle("active", checked);
-    });
+    modeNow = s.start;
+    showMode(modeNow);
     $("autostart").checked = !!s.autostart;
     $("openPanel").checked = !!s.open_panel;
     $("menuRow").hidden = s.windows;
@@ -627,9 +623,28 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     showTosu(s.tosu);
   }
 
+  function showMode(mode) {
+    $("noServer").hidden = mode !== "window_only";
+    document.querySelectorAll("input[name=start]").forEach(function (r) {
+      r.checked = r.value === mode;
+      r.closest(".radio-card").classList.toggle("active", r.checked);
+    });
+  }
+  var modeNow = null;          // what DanOverlay is doing, also when the window changed it
+  function modeMsg(text, kind) { $("modeMsg").className = "msg" + (kind ? " " + kind : ""); $("modeMsg").textContent = text; }
   document.querySelectorAll("input[name=start]").forEach(function (r) {
     r.addEventListener("change", function () {
-      if (r.checked) call("set_pref", ["start", r.value]).then(applySetup);
+      if (!r.checked) return;
+      var wanted = r.value;
+      call("set_pref", ["start", wanted]).then(function (s) {
+        applySetup(s);
+        modeMsg(wanted === "window" ? "Done. The window is opening." :
+          wanted === "background" ? "Done. The window is closed and OBS / tosu go on." :
+          "OBS / tosu are off. This page works again when you open the control panel from the window.", "ok");
+      }).catch(function (e) {
+        showMode(modeNow);
+        modeMsg(String(e.message || e), "err");
+      });
     });
   });
   $("autostart").addEventListener("change", function () { call("set_autostart", [$("autostart").checked]).then(applySetup); });
@@ -662,11 +677,12 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       var st = res[0], info = res[1] || {}, game = info.game || {};
       var on = game.osu || game.etterna;
       var clients = Math.max(0, st.clients || 0);
+      if (info.mode && info.mode !== modeNow) { modeNow = info.mode; showMode(modeNow); modeMsg(""); }
       cell("stApp", "on", "Running", true);
       cell("stGame", on ? "on" : "warn", game.osu ? "osu! running" : game.etterna ? "Etterna running" : "Not detected", !!on);
       cell("stClients", null, String(clients), clients > 0);
     }).catch(function () {
-      cell("stApp", "", "Not running", false);
+      cell("stApp", "", modeNow === "window_only" ? "OBS / tosu off" : "Not running", false);
       cell("stGame", "", "Unknown", false);
       cell("stClients", null, "0", false);
     });

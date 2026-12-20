@@ -16,8 +16,6 @@ import threading
 import time
 from pathlib import Path
 
-import webview
-
 logger = logging.getLogger(__name__)
 
 # Resolve base directory for HTML assets.
@@ -333,34 +331,47 @@ def _is_webview2_installed() -> bool:
     return False
 
 
-def launch(server_host="127.0.0.1", server_port=24051, open_panel=False):
-    """Launch the Dan Overlay with the event-driven architecture.
-
-    server_host/server_port: the local web server that also serves the skins to
-    OBS / tosu / a browser while the window is open (None disables it).
-    """
-    # ── Pre-flight validation ──────────────────────────────────
+def window_problem() -> str:
+    """Why the window cannot be opened on this computer, or an empty text."""
     missing = _validate_startup()
     if missing:
-        msg = "Missing required files:\n\n" + "\n".join(f"  âœ—  {m}" for m in missing)
-        msg += "\n\nPlease make sure you downloaded the full distribution.\nCheck DanOverlay_error.txt for details."
-        _show_error_dialog("DanOverlay — Startup Error", msg)
-        return
-    # ── WebView2 Runtime check ─────────────────────────
+        return ("Missing required files:\n\n" + "\n".join("  - %s" % m for m in missing) +
+                "\n\nPlease make sure you downloaded the full distribution.\n"
+                "Check DanOverlay_error.txt for details.")
     # A blank white window is almost always caused by WebView2 not being
     # installed.  Check the registry before even trying to create the window so
     # we can show an actionable message instead of a silent blank screen.
     if not _is_webview2_installed():
-        _show_error_dialog(
-            "DanOverlay — Missing Component",
-            "The overlay requires Microsoft WebView2 Runtime to run.\n\n"
-            "If you see a blank window or the overlay doesn't open, "
-            "install WebView2 Runtime from:\n\n"
-            "  https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n"
-            "(It's free and takes under a minute. "
-            "Most PCs already have it if Microsoft Edge is installed.)",
-        )
+        return ("The overlay requires Microsoft WebView2 Runtime to run.\n\n"
+                "If you see a blank window or the overlay doesn't open, "
+                "install WebView2 Runtime from:\n\n"
+                "  https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n"
+                "(It's free and takes under a minute. "
+                "Most PCs already have it if Microsoft Edge is installed.)")
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        return "pywebview is not installed, so there is no window."
+    return ""
+
+
+def launch(server_host="127.0.0.1", server_port=24051, open_panel=False, server=True):
+    """Start DanOverlay with its window.
+
+    server: also start the local web server that serves the same skins to OBS /
+    tosu / a browser.  Both can be switched later, while running.
+    """
+    problem = window_problem()
+    if problem:
+        _show_error_dialog("DanOverlay — Startup Error", problem)
         return
+    from live_session import LiveSession
+    LiveSession(server_host, server_port).run(window=True, server=server,
+                                              open_panel=open_panel)
+
+
+def _prepare_webview():
+    """WebView2 settings, read from the environment when a window is created."""
     # Auto-detect WebView2 runtime when the user hasn't set the path manually.
     # Fixes black-screen issues on machines where Edge/WebView2 lives in a
     # non-default location (e.g. Program Files (x86) instead of Program Files).
@@ -396,11 +407,6 @@ def launch(server_host="127.0.0.1", server_port=24051, open_panel=False):
         "--no-sandbox "
         "--allow-file-access-from-files"
     )
-
-    overlay_url = _build_overlay_url()
-    _run_overlay_session(_DEFAULT_MODE, overlay_url,
-                         server_host=server_host, server_port=server_port,
-                         open_panel=open_panel)
 
 
 def _build_overlay_url() -> str:
@@ -453,96 +459,41 @@ def _build_overlay_url() -> str:
     return "file:///" + str(html_file).replace("\\", "/")
 
 
-def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
-                         open_panel=False):
-    """Run a single overlay session until the window is closed."""
-    from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED, NOTIFICATION
-    from bridge import OverlayBridge
-    from audio_service import AudioService
-    from analysis_coordinator import AnalysisCoordinator
-    from tosu_source import run as tosu_run
+def _place_again(spot) -> dict:
+    """Where the window was when it was hidden, as create_window() arguments;
+    nothing if that place is not on a screen any more (or it was minimized)."""
+    if not spot or sys.platform != "win32":
+        return {}
     try:
-        from etterna import run as etterna_run
-    except ImportError:
-        from etterna.etterna_source import run as etterna_run
+        import ctypes
+        import ctypes.wintypes as W
+        user32 = ctypes.windll.user32
+        user32.MonitorFromPoint.argtypes = [W.POINT, W.DWORD]
+        user32.MonitorFromPoint.restype = ctypes.c_void_p
+        x, y = int(spot[0]), int(spot[1])
+        if not user32.MonitorFromPoint(W.POINT(x + 60, y + 15), 0):
+            return {}
+        scale = ctypes.windll.shcore.GetScaleFactorForDevice(0) / 100 or 1
+        return {"x": round(x / scale), "y": round(y / scale)}
+    except Exception:  # noqa: BLE001
+        return {}
 
-    event_bus = EventBus()
-    stop_event = threading.Event()
-    state_lock = threading.Lock()
 
-    # Simple dictionary for cleanup references to avoid scattered global state
-    runtime = {"bridge": None, "audio": None, "current_skin": "1"}
-    chart_state = {"map_info": None, "analysis_result": None}
-
-    def _remember_map(map_info):
-        with state_lock:
-            chart_state["map_info"] = map_info
-            chart_state["analysis_result"] = None
-
-    def _remember_analysis(result):
-        with state_lock:
-            chart_state["analysis_result"] = result
-
-    event_bus.subscribe(MAP_CHANGED, _remember_map)
-    event_bus.subscribe(ANALYSIS_COMPLETE, _remember_analysis)
-
+def open_window(session):
+    """Open the window of a running session (live_session.py) and return when it
+    is gone.  Main thread only; it can be called again to open another one."""
+    import webview
+    from events import NOTIFICATION
     import platform_compat
-    _stopping = threading.Event()
-    _cleanup_done = threading.Event()
 
-    def _run_cleanup(destroy_window: bool = False):
-        if _stopping.is_set():
-            return
-        _stopping.set()
-        import error_report
-        error_report.closing()
-        platform_compat.force_exit_after(2.0, 0)
-        if runtime.get("bridge"):
-            try:
-                runtime["bridge"].shutdown()
-            except Exception:
-                pass
-        if runtime.get("coordinator"):
-            try:
-                runtime["coordinator"].shutdown()
-            except Exception:
-                pass
-        if runtime.get("web_server"):
-            try:
-                runtime["web_server"].stop()
-            except Exception:
-                pass
-        if runtime.get("audio"):
-            try:
-                runtime["audio"].shutdown()
-            except Exception:
-                pass
-        stop_event.set()
-        event_bus.shutdown()
-        if destroy_window:
-            try:
-                window.destroy()
-            except Exception:
-                pass
-        _cleanup_done.set()
-
-    def _request_stop():
-        if _stopping.is_set():
-            return
-        threading.Thread(target=_run_cleanup, kwargs={"destroy_window": True},
-                         daemon=True, name="overlay-stop").start()
-
-    def on_window_closed():
-        # Shut down the bridge synchronously first so no new JS calls are
-        # dispatched to a window that is already being destroyed.  All other
-        # cleanup runs on a daemon thread so the Win32 message loop never stalls.
-        if runtime.get("bridge"):
-            try:
-                runtime["bridge"].shutdown()
-            except Exception:
-                pass
-        threading.Thread(target=_run_cleanup, kwargs={"destroy_window": False},
-                         daemon=True, name="overlay-cleanup").start()
+    _prepare_webview()
+    cfg = _DEFAULT_MODE
+    overlay_url = _build_overlay_url()
+    late = session.is_late_window
+    bridge = session.bridge
+    event_bus = session.event_bus
+    runtime = session.runtime
+    chart_state, state_lock = session.chart_state, session.state_lock
 
     # Read settings from settings.json to start the window with exact skin/custom dimensions.
     # This prevents size flashes or timing bugs on first load before JS is ready.
@@ -571,13 +522,15 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         on_top=False,   # manual overlay pin toggle via Tab
         background_color="#000000",
         text_select=False,
+        **_place_again(runtime.get("window_at")),
     )
-    window.events.closing += on_window_closed
+    # First the bridge stops sending to a window that is being destroyed; the rest
+    # runs on another thread so the Win32 message loop never stalls.
+    window.events.closing += session.window_closing
 
     def on_start(_window):
         # Single bridge channel to execute JS calls sequentially on the webview thread.
-        bridge = OverlayBridge(_window, event_bus)
-        runtime["bridge"] = bridge
+        session.window_opened(_window)
 
         def on_generate_chart():
             from chart_export import generate_chart_from_state
@@ -710,18 +663,21 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
                         "typeof window.__overlayFromPython === 'function'"
                     )
                     if ok:
-                        bridge.mark_ready()
-                        bridge._send({"type": "bridge-init"})
+                        if late:          # boot() clears the page: let it run first
+                            time.sleep(0.8)
+                        bridge.window_ready(_window, late)
                         logger.info("bridge ready after %.1f s", waited)
                         return
                 except Exception:
                     pass
+                if bridge._window is not _window:
+                    return                # closed before it was ready
                 time.sleep(0.10)
                 waited += 0.10
             logger.warning(
                 "bridge: page not ready after %.1f s — forcing ready", max_wait
             )
-            bridge.mark_ready()
+            bridge.window_ready(_window, late)
         threading.Thread(
             target=_wait_for_js_ready, daemon=True, name="bridge-ready"
         ).start()
@@ -799,6 +755,8 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
                     html_file = _WEB_DIR / "index.html"
                 new_url = "file:///" + str(html_file).replace("\\", "/")
                 logger.info("switch_skin -> %s", new_url)
+                if bridge._window is not _window:
+                    return                # the window was closed in the meantime
                 _window.load_url(new_url)
                 # Wait for the new page to finish loading, then initialise it.
                 time.sleep(0.8)
@@ -811,6 +769,7 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
             threading.Thread(target=_navigate, daemon=True, name="switch-skin").start()
 
         _window.expose(switch_skin)
+        runtime["switch_skin"] = switch_skin      # a skin chosen on a web page
 
         # Resize mode toggle: "free" = unrestricted, "locked" = aspect-ratio enforced.
         def set_resize_mode(mode: str, ratio: float = 0.0):
@@ -1046,16 +1005,6 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         # Auto-updater (GitHub Releases only)
         import updater as _updater
         _upd = _updater.get_manager()
-        _upd.set_stop_handler(_request_stop)
-
-        def _on_window_update_event(event_type: str, snap: dict) -> None:
-            if event_type == "update_available":
-                # Startup update prompt appears only in the desktop window, never on OBS/tosu streams.
-                bridge._send_window({"type": "update_available", "update": snap})
-            elif event_type == "update_status":
-                bridge._send_window({"type": "update_status", "update": snap})
-
-        _upd.register_listener(_on_window_update_event)
 
         def get_update_state() -> dict:
             return _upd.get_state()
@@ -1086,97 +1035,38 @@ def _run_overlay_session(cfg, overlay_url, server_host=None, server_port=24051,
         _window.expose(set_update_prefs)
         _window.expose(open_release_page)
 
-        # 2. Audio service (optional — gated)
-        try:
-            audio = AudioService(event_bus, stop_event)
-            audio.start()
-            runtime["audio"] = audio
-        except Exception as exc:
-            logger.warning("AudioService no disponible: %s", exc)
-            bridge._send({
-                "type": "notification",
-                "message": "Audio visualizer not available in this version",
-            })
+        # Window / OBS + tosu / both, while running (live_session.py)
+        def get_run_mode() -> dict:
+            return session.state()
 
-        # 2b. Chart timeline for the Course skin (density, marathon stages)
-        try:
-            from course_data import CourseData
-            runtime["course_data"] = CourseData(event_bus)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("CourseData unavailable: %s", exc)
+        def set_run_mode(mode: str) -> dict:
+            hides_window = mode == "background"
+            answer = session.set_mode(str(mode))
+            if hides_window and answer.get("status") == "ok":
+                session.open_panel()      # the way back to the window
+            return answer
 
-        # Analysis coordinator manages map change pipeline runs and discards stale results.
-        coordinator = AnalysisCoordinator(event_bus)
-        runtime["coordinator"] = coordinator
+        def open_control_panel() -> dict:
+            return session.open_panel()
 
-        # Errors go to a file on the desktop; the window says it, with buttons
-        try:
-            from headless_host import start_error_reports
-            start_error_reports("window", chart_state, state_lock, bridge._send_window)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("error reports unavailable: %s", exc)
+        _window.expose(get_run_mode)
+        _window.expose(set_run_mode)
+        _window.expose(open_control_panel)
 
-        # Same skins, same payloads, for OBS / tosu / a browser tab while the
-        # window is open.  Failure (port taken) never affects the window.
-        if server_host:
-            try:
-                from headless_host import build_api, start_web_server
-                def _sync_window_skin(skin_id: str):
-                    if str(skin_id) != str(runtime.get("current_skin", "1")):
-                        switch_skin(str(skin_id))
-                web_api = build_api(bridge, event_bus, chart_state, state_lock,
-                                    lambda: runtime.get("coordinator"),
-                                    request_stop=_request_stop,
-                                    on_skin_change=_sync_window_skin)
-                runtime["web_server"] = start_web_server(bridge, web_api,
-                                                         server_host, server_port,
-                                                         open_panel=open_panel)
-                if runtime["web_server"] is not None:
-                    print(f"  Control panel: {runtime['web_server'].url}__compat/panel.html", flush=True)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("web server unavailable: %s", exc)
-
-        # Starts standard live source listener (tosu_source).
-        threading.Thread(
-            target=tosu_run,
-            args=(event_bus, stop_event),
-            daemon=True,
-            name="tosu-source",
-        ).start()
-
-        # Starts Etterna simfile live source listener (etterna_source).
-        try:
-            from etterna import run as etterna_run
-        except ImportError:
-            from etterna.etterna_source import run as etterna_run
-        threading.Thread(
-            target=etterna_run,
-            args=(event_bus, stop_event),
-            daemon=True,
-            name="etterna-source",
-        ).start()
+        # The engine, the game readers and the server start behind the first window.
+        if not late:
+            session.first_window_ready()
 
         # Re-register console stop handlers after WinForms/WebView2 initializes so
         # our Win32 SetConsoleCtrlHandler stays on top of .NET's handler chain.
-        platform_compat.install_stop_handlers(_request_stop)
-        try:
-            _upd.start_background_check(delay_s=3.5)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("background update check unavailable: %s", exc)
-        logger.info("overlay session started with dual osu! and Etterna monitoring")
+        platform_compat.install_stop_handlers(session.request_stop)
+        logger.info("window ready (%s)", "opened while running" if late else "first")
 
-    _icon = str(_WEB_DIR / "logo.ico")
-    platform_compat.install_stop_handlers(_request_stop)
     # debug must stay False in a shipped build: pywebview maps it straight onto
     # WebView2's AreDevToolsEnabled / AreBrowserAcceleratorKeysEnabled, and with it
     # on the Edge DevTools window docks itself over the overlay.
-    try:
-        webview.start(on_start, window, debug=False, icon=_icon)
-    except KeyboardInterrupt:
-        _request_stop()
-    finally:
-        if not _stopping.is_set():
-            _run_cleanup(destroy_window=False)
-        else:
-            _cleanup_done.wait(timeout=1.0)
-
+    webview.start(on_start, window, debug=False, icon=str(_WEB_DIR / "logo.ico"))
+    # The window is gone; the next one has another handle.
+    _aspect_ratios.clear()
+    _aspect_orig_proc.clear()
+    _aspect_wndproc_ref.clear()

@@ -40,6 +40,7 @@
   var probeTimer = null;
   var loadedOnce = false;
   var ws = null;
+  var turnedOff = 0;         // when it was switched off on purpose in DanOverlay (0: it is on)
   // Option labels of the "skin" setting, read from this overlay's settings.json
   // so a skin picked in DanOverlay can be stored as the exact tosu option.
   var skinOptions = ["Same as DanOverlay", "1 - Modern", "2 - Classic", "3 - Graph",
@@ -119,7 +120,9 @@
   window.addEventListener("message", function (ev) {
     if (ev.source !== frame.contentWindow || !ev.data || !ev.data.danoverlay) return;
     var m = ev.data;
-    if (m.danoverlay === "skin") {
+    if (m.danoverlay === "off") {
+      turnedOff = m.off ? Date.now() : 0;
+    } else if (m.danoverlay === "skin") {
       // "Same as DanOverlay" already follows the app; a fixed skin is updated.
       if (!/^\s*\d+/.test(String(cfg.skin || ""))) return;
       var label = null;
@@ -140,13 +143,16 @@
     clearTimeout(probeTimer);
     var url = target();
     fetch(base() + "/api/status", { mode: "no-cors", cache: "no-store" })
-      .then(function () { show(url); probeTimer = setTimeout(probe, 5000); })
+      .then(function () {
+        // (an answer that was already on its way when it was switched off)
+        if (Date.now() - turnedOff > 2000) turnedOff = 0;
+        show(url); probeTimer = setTimeout(probe, 5000); })
       .catch(function () {
         current = "";
         frame.style.display = "none";
         frame.removeAttribute("src");
         document.getElementById("where").textContent = base();
-        wait.style.display = "block";
+        wait.style.display = turnedOff ? "none" : "block";
         probeTimer = setTimeout(probe, 3000);
       });
   }
@@ -195,7 +201,7 @@
   }
 
   if (location.protocol === "file:") apply(null); else connectSettings();
-  setTimeout(function () { if (!current && wait.style.display !== "block") apply(null); }, 1500);
+  setTimeout(function () { if (!current && !turnedOff && wait.style.display !== "block") apply(null); }, 1500);
 })();
 </script>
 </body>

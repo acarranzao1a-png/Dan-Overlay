@@ -333,6 +333,9 @@
           base = { w: nw, h: nh };
         }
       }
+    } else if (m.compat === "off") {
+      toLoader({ danoverlay: "off", off: !!m.off });
+      return;
     } else if (m.compat === "user-skin") {
       toLoader({ danoverlay: "skin", skin: String(m.skin) });
       return;

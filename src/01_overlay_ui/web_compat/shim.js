@@ -92,6 +92,9 @@
     cancel_update_download: function () { return call("cancel_update_download"); },
     skip_update_version: function (ver) { return call("skip_update_version", [String(ver || "")]); },
     set_update_prefs: function (changes) { return call("set_update_prefs", [changes || {}]); },
+    get_run_mode: function () { return call("get_run_mode"); },
+    set_run_mode: function (mode) { return call("set_run_mode", [String(mode)]); },
+    open_control_panel: function () { return call("open_control_panel"); },
     open_release_page: function (url) { return call("open_release_page", [String(url || "")]); },
     save_chart: function (b64, name) { return call("save_chart", [b64, name]); },
     on_generate_chart: function () {
@@ -331,7 +334,33 @@
   }
   setTimeout(function () { booted = true; flush(); maybeAnnounceStage(); }, 6000);
 
+  // "OBS / tosu off" in the app: the page goes blank until it is on again,
+  // instead of leaving an old map on the stream.
+  var isOff = false;
+  function setOff(off) {
+    if (off === isOff) return;
+    isOff = off;
+    document.documentElement.style.opacity = off ? "0" : "";
+    toStage({ compat: "off", off: off });
+  }
+
+  // DanOverlay was updated while this page was open: load the new design.
+  var build = null;
+  function isNewBuild(id) {
+    if (!id) return false;
+    if (build === null) build = id;
+    if (id === build) return false;
+    try { localStorage.setItem("danOverlay_skipIntro", "1"); } catch (_) { }
+    (FRAMED ? window.parent : window).location.reload();
+    return true;
+  }
+
   function deliver(payload) {
+    if (payload && payload.type === "server_off") { setOff(true); return; }
+    if (payload && payload.type === "bridge-init") {
+      setOff(false);
+      if (isNewBuild(payload.build)) return;
+    }
     if (payload && payload.type === "stage_updated") {
       toStage({ compat: "stage_updated", skin: payload.skin, spec: payload.spec });
       return;

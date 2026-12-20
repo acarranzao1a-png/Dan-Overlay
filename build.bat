@@ -325,6 +325,7 @@ set "HIDDEN=%HIDDEN% --hidden-import overlay_host"
 rem Local web server (OBS / tosu / browser) and no-window mode
 set "HIDDEN=%HIDDEN% --hidden-import web_server"
 set "HIDDEN=%HIDDEN% --hidden-import headless_host"
+set "HIDDEN=%HIDDEN% --hidden-import live_session"
 set "HIDDEN=%HIDDEN% --hidden-import platform_compat"
 set "HIDDEN=%HIDDEN% --hidden-import error_report"
 set "HIDDEN=%HIDDEN% --hidden-import updater"

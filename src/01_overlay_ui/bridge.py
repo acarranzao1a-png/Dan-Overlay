@@ -33,6 +33,7 @@ class OverlayBridge:
         self._alive = True
         self._lock = threading.Lock()
         self._sinks: list = []
+        self._quiet_from = None       # pywebview's log level while no window is open
         # Guards the last-known-state fields below as one unit, so a page that
         # connects mid-change never gets map B with map A's analysis.
         self._state_lock = threading.Lock()
@@ -72,6 +73,52 @@ class OverlayBridge:
         """
         self._sinks.append(sink)
 
+    def remove_sink(self, sink):
+        if sink in self._sinks:
+            self._sinks.remove(sink)
+
+    # ── the window may come and go while running (live_session.py) ────────
+
+    def attach_window(self, window):
+        """A window opened.  What happens until its page is ready waits for it."""
+        with self._lock:
+            self._ready = False
+            self._queue.clear()
+            self._window = window
+        if self._quiet_from is not None:
+            logging.getLogger("pywebview").setLevel(self._quiet_from)
+            self._quiet_from = None
+
+    def detach_window(self, window):
+        """The window is closing: nothing more is sent to it."""
+        with self._lock:
+            if window is None or self._window is not window:
+                return
+            self._window = None
+            self._ready = False
+            self._queue.clear()
+        # what was on its way to the page fails now, and that is expected
+        if self._quiet_from is None:
+            self._quiet_from = logging.getLogger("pywebview").level
+        logging.getLogger("pywebview").setLevel(logging.CRITICAL)
+
+    def window_ready(self, window, late: bool = False) -> bool:
+        """The page of `window` can receive.  A window opened while running
+        (late) gets what is on now instead of what it missed, in order."""
+        with self._lock:
+            if self._window is not window:
+                return False              # closed in the meantime
+            if late:
+                self._queue = [p for p in self._queue
+                               if str(p.get("type")) in ("notification", "update_available", "update_status")]
+        self.mark_ready()
+        self._send({"type": "bridge-init"})
+        if late:
+            import time
+            time.sleep(0.08)
+            self.resync()
+        return True
+
     def _send_to_sinks(self, payload):
         for sink in list(self._sinks):
             try:
@@ -88,21 +135,25 @@ class OverlayBridge:
         if (self._sinks and not window_only
                 and not (isinstance(payload, dict) and payload.get("type") == "bridge-init")):
             self._send_to_sinks(payload)
-        if self._window is None:
+        window = self._window
+        if window is None:
             return
         # If the JS side isn't ready yet, buffer and return.
         if not self._ready:
             with self._lock:
                 if not self._ready:
-                    self._queue.append(dict(payload))
+                    if self._window is window:
+                        self._queue.append(dict(payload))
                     return
         # evaluate_js runs OUTSIDE the lock so that shutdown() — which acquires
         # the same lock — can never deadlock while a background thread is blocked
         # inside a WebView2 JS dispatch call.
         try:
             js = "window.__overlayFromPython(" + json.dumps(payload, ensure_ascii=False) + ");"
-            self._window.evaluate_js(js)
+            window.evaluate_js(js)
         except Exception:
+            if self._window is not window:
+                return                    # closed while this was on its way
             payload_type = payload.get("type", "unknown") if isinstance(payload, dict) else type(payload).__name__
             logger.exception("bridge _send failed for payload type %s", payload_type)
 

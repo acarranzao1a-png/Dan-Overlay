@@ -422,6 +422,16 @@ def wait_for_previous_copy() -> bool:
     return True
 
 
+_MODE_FLAGS = ("--no-window", "--headless", "--window", "--window-only", "--no-server")
+_mode_flags_outdated = False
+
+
+def forget_mode_flags() -> None:
+    """The mode was changed while running: the saved choice rules from now on."""
+    global _mode_flags_outdated
+    _mode_flags_outdated = True
+
+
 def _preserved_relaunch_args(argv: list[str] | None = None) -> list[str]:
     """Preserve explicit CLI mode flags on relaunch while dropping --autostart."""
     raw = list(sys.argv[1:] if argv is None else argv)
@@ -432,16 +442,13 @@ def _preserved_relaunch_args(argv: list[str] | None = None) -> list[str]:
             out.append(tok)
             skip_next = False
             continue
-        if tok == "--autostart":
+        if tok == "--autostart" or (_mode_flags_outdated and tok in _MODE_FLAGS):
             continue
         if tok in ("--host", "--port"):
             out.append(tok)
             skip_next = True
             continue
-        if tok.startswith(("--host=", "--port=")) or tok in (
-            "--no-window", "--headless", "--window", "--window-only",
-            "--no-server", "--open", "--no-open",
-        ):
+        if tok.startswith(("--host=", "--port=")) or tok in _MODE_FLAGS + ("--open", "--no-open"):
             out.append(tok)
     return out
 
