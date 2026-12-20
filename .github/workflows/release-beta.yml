@@ -9,17 +9,25 @@ on:
     tags:
       - "4.0-beta.*"
       - "4.0-preview.*"
-      - "publish-*"
+      - "publish*-*"
 
 jobs:
   windows-x64:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          lfs: true
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Verify LFS binaries (ffmpeg.exe)
+        shell: pwsh
+        run: |
+          $ff = (Get-Item "src\01_overlay_ui\ffmpeg\ffmpeg.exe").Length
+          if ($ff -lt 10000000) { throw "ffmpeg.exe looks like an LFS pointer ($ff bytes)" }
 
       - name: Build Windows executable
         shell: cmd
@@ -30,11 +38,12 @@ jobs:
         run: |
           $exe = Get-ChildItem -Path "dist" -Filter "DanOverlay *.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $exe) { throw "Missing compiled DanOverlay exe in dist/" }
+          if ($exe.Length -lt 70000000) { throw "Compiled exe unexpectedly small: $($exe.Length) bytes" }
           $m = Select-String -Path "src\platform_compat.py" -Pattern '^\s*APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
           $ver = if ($m) { $m.Matches.Groups[1].Value } else { "4.0" }
           $dest = Join-Path "dist" ("DanOverlay." + $ver + ".exe")
           Move-Item -LiteralPath $exe.FullName -Destination $dest -Force
-          Write-Output "Prepared $dest"
+          Write-Output "Prepared $dest ($((Get-Item $dest).Length) bytes)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -119,7 +128,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           cd dist
-          REL_TAG="${RAW_TAG#publish-}"
+          REL_TAG="${RAW_TAG#publish*-}"
           WIN_EXE="$(ls DanOverlay.*.exe | head -n 1)"
           LINUX_TAR="$(ls DanOverlay-*-linux-x64.tar.gz | head -n 1)"
           sha256sum "$WIN_EXE" "$LINUX_TAR" > checksums.txt
