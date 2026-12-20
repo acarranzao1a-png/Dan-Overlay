@@ -1,0 +1,127 @@
+# Build & publish DanOverlay 4.0 Beta as a GitHub Pre-release (NOT Latest).
+#
+# Triggered automatically when pushing a tag matching "4.0-beta.*" or "4.0-preview.*".
+name: Build & Publish Beta Pre-release
+
+on:
+  push:
+    tags:
+      - "4.0-beta.*"
+      - "4.0-preview.*"
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build DanOverlay 4.0.exe
+        shell: cmd
+        run: call build.bat
+
+      - name: Prepare Windows release asset
+        shell: pwsh
+        run: |
+          $src = "dist\DanOverlay 4.0.exe"
+          if (-not (Test-Path $src)) { throw "Missing $src" }
+          Move-Item -LiteralPath $src -Destination "dist\DanOverlay.4.0.exe" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DanOverlay-windows-x64
+          path: dist/DanOverlay.4.0.exe
+
+  linux-x64:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: System packages (C++ / libclang for MinaCalc, Python 3.13, xz-utils)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils \
+            build-essential clang libclang-dev binutils libicu70 \
+            software-properties-common gpg-agent
+          add-apt-repository -y ppa:deadsnakes/ppa
+          apt-get update
+          apt-get install -y --no-install-recommends python3.13 python3.13-venv python3.13-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Rust, current stable (the Cargo.lock files are format v4)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Fetch static Linux x64 ffmpeg
+        run: |
+          mkdir -p tools/bin/linux-x64 /tmp/ff
+          if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 180 \
+              "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-lgpl.tar.xz" \
+              -o /tmp/ff/ffmpeg.tar.xz; then
+            tar -xJf /tmp/ff/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
+            cp /tmp/ff/bin/ffmpeg tools/bin/linux-x64/ffmpeg
+          else
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 180 \
+              "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" \
+              -o /tmp/ff/ffmpeg.tar.xz
+            tar -xJf /tmp/ff/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
+            cp /tmp/ff/ffmpeg tools/bin/linux-x64/ffmpeg
+          fi
+          chmod 755 tools/bin/linux-x64/ffmpeg
+          rm -rf /tmp/ff
+
+      - name: Build DanOverlay 4.0 Linux x64
+        run: |
+          export FFMPEG_BIN="$(pwd)/tools/bin/linux-x64/ffmpeg"
+          PYTHON=python3.13 bash build_linux.sh --qsr-self-contained
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DanOverlay-linux-x64
+          path: dist/DanOverlay-*-linux-x64.tar.gz
+
+  publish-beta-prerelease:
+    needs: [windows-x64, linux-x64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DanOverlay-windows-x64
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: DanOverlay-linux-x64
+          path: dist
+
+      - name: Publish GitHub Pre-release (not Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum DanOverlay.4.0.exe DanOverlay-*-linux-x64.tar.gz > checksums.txt
+          LINUX_TAR="$(ls DanOverlay-*-linux-x64.tar.gz | head -n 1)"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" DanOverlay.4.0.exe "$LINUX_TAR" checksums.txt --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" DanOverlay.4.0.exe "$LINUX_TAR" checksums.txt \
+              --repo "$REPO" \
+              --verify-tag \
+              --prerelease \
+              --title "DanOverlay 4.0 Beta ($TAG)" \
+              --notes "Pre-release beta build of DanOverlay 4.0 (ISOR Rewrite + GitHub Releases auto-updater + LiveSession mode switching). Marked as pre-release; not Latest."
+          fi
