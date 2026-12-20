@@ -129,12 +129,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           FILE="$(ls dist/DanOverlay-*-linux-x64.tar.gz | head -n 1)"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$FILE" --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --repo "$REPO" --clobber
           else
             gh release create "$TAG" "$FILE" \
+              --repo "$REPO" \
+              --verify-tag \
               --prerelease \
               --title "DanOverlay 4.0 Linux Beta ($TAG)" \
               --notes "Portable Linux x64 beta build (glibc <= 2.35). Bundles MinaCalc, ISOR Rewrite core, self-contained .NET 8 QSR, and static ffmpeg."
