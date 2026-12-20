@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0"
+APP_VERSION = "4.0-beta.1"
 GITHUB_REPO = "acarranzao1a-png/Dan-Overlay"
 
 
