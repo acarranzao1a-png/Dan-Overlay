@@ -355,7 +355,7 @@ def window_problem() -> str:
     return ""
 
 
-def launch(server_host="127.0.0.1", server_port=24051, open_panel=False, server=True):
+def launch(server_host="127.0.0.1", server_port=24051, open_panel=False, server=True, control=True):
     """Start DanOverlay with its window.
 
     server: also start the local web server that serves the same skins to OBS /
@@ -366,7 +366,7 @@ def launch(server_host="127.0.0.1", server_port=24051, open_panel=False, server=
         _show_error_dialog("DanOverlay — Startup Error", problem)
         return
     from live_session import LiveSession
-    LiveSession(server_host, server_port).run(window=True, server=server,
+    LiveSession(server_host, server_port).run(window=True, server=server, control=control,
                                               open_panel=open_panel)
 
 
@@ -418,12 +418,12 @@ def _build_overlay_url() -> str:
     skin "6"  â†’ ui-6/index.html (big type design)
     anything else â†’ index.html (default design)
     """
-    skin = "1"
+    skin = _platform_compat.DEFAULT_SKIN
     try:
         path = _get_settings_path()
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
-            skin = str(data.get("skin", "1"))
+            skin = str(data.get("skin") or _platform_compat.DEFAULT_SKIN)
     except Exception:
         pass
 
@@ -499,11 +499,15 @@ def open_window(session):
     # This prevents size flashes or timing bugs on first load before JS is ready.
     _start_w = cfg["width"]
     _start_h = cfg["height"]
+    try:   # a new install opens with the main skin, at its size
+        _start_w, _start_h = get_skin_canonical_window_size(_platform_compat.DEFAULT_SKIN)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         _settings_path = _get_settings_path()
         if _settings_path.exists():
             _saved = json.loads(_settings_path.read_text(encoding="utf-8"))
-            _skin = str(_saved.get("skin", "1"))
+            _skin = str(_saved.get("skin") or _platform_compat.DEFAULT_SKIN)
             runtime["current_skin"] = _skin
             # Always initialize the window with the canonical dimensions of the active skin (collapsed by default)
             _start_w, _start_h = get_skin_canonical_window_size(_skin)

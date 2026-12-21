@@ -27,7 +27,10 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0-beta.2"
+APP_VERSION = "4.0-beta.3"
+# 4.0's main skin: Course.  A new install starts with it; an older one moves
+# to it once (platform_compat.first_start_40), and can pick another after.
+DEFAULT_SKIN = "14"
 GITHUB_REPO = "acarranzao1a-png/Dan-Overlay"
 
 
@@ -133,15 +136,20 @@ def apply() -> dict:
 #    which overlay.js rewrites as a whole and would drop unknown keys) ─────────
 
 _PREF_DEFAULTS = {
-    "start": "window" if IS_WINDOWS else "background",   # "window" | "background" | "window_only"
+    # 4.0: without the window by default (tosu and OBS show it); the window is
+    # one choice away in the setup page and in the overlay's own settings
+    "start": "background",   # "window" | "background" | "window_only"
     "open_panel": True,      # open the setup page when started without a window
     "welcomed": False,       # the setup page was shown once
-    "obs": {},               # what the /obs page shows: {skin, layout, background, scale}
+    "obs": {},               # what the /obs page shows: {skin, layout, background, scale, show}
+    "tosu": {},              # the same for /tosu, the page the tosu overlay shows
     "stage_sizes": {},       # per-skin interactive browser/Interact dimensions: {skin: {mode, w, h}}
     "update_auto_check": True,           # check GitHub Releases silently on startup
     "update_include_prereleases": False, # also check GitHub prereleases (Preview / Beta)
     "update_skipped_version": "",        # version tag the user chose to skip
     "engine_reset_40": False,            # settings of 3.x moved to the 4.0 engine once
+    "skin_40": False,                    # moved to the Course skin once, on the first 4.0 start
+    "welcomed_40": False,                # the setup page showed "New in 4.0"
 }
 
 
@@ -162,8 +170,9 @@ def load_prefs() -> dict:
         prefs["start"] = _PREF_DEFAULTS["start"]
     if not isinstance(prefs.get("stage_sizes"), dict):
         prefs["stage_sizes"] = {}
-    if not isinstance(prefs.get("obs"), dict):
-        prefs["obs"] = {}
+    for profile in MENU_PROFILES:
+        if not isinstance(prefs.get(profile), dict):
+            prefs[profile] = {}
     return prefs
 
 
@@ -171,12 +180,16 @@ OBS_CHOICES = {
     "background": ("text", "map"),      # "transparent" of older versions reads as text
     "layout": ("default", "expanded", "simplified", "compact"),
     "scale": ("locked", "fill"),        # Locked / Free; the "free" (exact) of before reads as Locked
+    "show": ("always", "select", "play"),   # always / song select and playing / only while playing
 }
+# Two menus with the same choices: the OBS source (/obs) and the tosu overlay (/tosu)
+MENU_PROFILES = ("obs", "tosu")
 
 
-def obs_options() -> dict:
-    """The OBS menu's choices, always complete and valid."""
-    saved = load_prefs()["obs"]
+def obs_options(profile: str = "obs") -> dict:
+    """One menu's choices (OBS or tosu), always complete and valid."""
+    profile = profile if profile in MENU_PROFILES else "obs"
+    saved = load_prefs()[profile]
     skin = str(saved.get("skin") or "app")
     out = {"skin": skin if skin.isdigit() else "app"}
     for key, choices in OBS_CHOICES.items():
@@ -185,14 +198,15 @@ def obs_options() -> dict:
     return out
 
 
-def set_obs_options(changes: dict) -> dict:
-    merged = {**obs_options(), **{k: v for k, v in dict(changes or {}).items()
-                                  if k == "skin" or k in OBS_CHOICES}}
+def set_obs_options(changes: dict, profile: str = "obs") -> dict:
+    profile = profile if profile in MENU_PROFILES else "obs"
+    merged = {**obs_options(profile), **{k: v for k, v in dict(changes or {}).items()
+                                         if k == "skin" or k in OBS_CHOICES}}
     if "preview" in (changes or {}):
         merged["preview"] = bool(changes["preview"])
     merged["preview"] = "on" if merged.get("preview") else "off"
-    save_prefs(obs={k: str(v) for k, v in merged.items()})
-    return obs_options()
+    save_prefs(**{profile: {k: str(v) for k, v in merged.items()}})
+    return obs_options(profile)
 
 
 def save_prefs(**changes) -> dict:
@@ -203,6 +217,29 @@ def save_prefs(**changes) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
     return prefs
+
+
+def first_start_40() -> bool:
+    """Once, on the first start of 4.0: the overlay starts with Course, the
+    new main skin, also for someone who used another one before."""
+    import json
+    if load_prefs().get("skin_40"):
+        return False
+    changed = False
+    path = settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        if isinstance(data, dict) and str(data.get("skin", DEFAULT_SKIN)) != DEFAULT_SKIN:
+            data["skin"] = DEFAULT_SKIN
+            path.write_text(json.dumps(data), encoding="utf-8")
+            changed = True
+    except (OSError, ValueError):
+        pass
+    try:
+        save_prefs(skin_40=True)
+    except OSError:
+        pass
+    return changed
 
 
 # ── the engine that runs, on this computer ───────────────────────────────────

@@ -153,7 +153,7 @@ def _prefs() -> dict:
         import platform_compat
         return platform_compat.load_prefs()
     except Exception:  # noqa: BLE001
-        return {"start": "window" if sys.platform == "win32" else "background",
+        return {"start": "background",
                 "open_panel": True, "welcomed": True}
 
 
@@ -189,12 +189,13 @@ def _open_setup_page(args, prefs, headless: bool) -> bool:
     """When to show the setup page in the browser.
 
     Always on the very first start (that is how people find the OBS link and
-    the tosu button).  Afterwards only when started without a window and
-    without a console (double-click), where it is the only sign of life,
-    and only if that option is on.  Never at login (--autostart)."""
+    the tosu button), and on the first start of 4.0 (it says what is new).
+    Afterwards only when started without a window and without a console
+    (double-click), where it is the only sign of life, and only if that
+    option is on.  Never at login (--autostart)."""
     if args.no_open or args.autostart:
         return False
-    if args.open or not prefs.get("welcomed", True):
+    if args.open or not prefs.get("welcomed", True) or not prefs.get("welcomed_40", True):
         return True
     return headless and not _has_console() and bool(prefs.get("open_panel", True))
 
@@ -350,7 +351,7 @@ def main():
         # The window itself is in overlay_host.py, what runs behind it in live_session.py.
         from overlay_host import launch
         want_srv = _want_server(args, prefs)
-        launch(server_host=args.host, server_port=args.port, server=want_srv,
+        launch(server_host=args.host, server_port=args.port, server=want_srv, control=not args.no_server,
                open_panel=(want_srv and _open_setup_page(args, prefs, headless=False)))
         _exit_clean(0)
     except KeyboardInterrupt:

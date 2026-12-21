@@ -88,7 +88,8 @@
   var tosuMode = urlMode;
   var mode = urlMode;
   var lockFromUrl = mode !== "free";
-  var syncTosu = params.get("tosu") === "1";
+  // the setup page's preview never stores Interact sizes in tosu's settings
+  var syncTosu = params.get("tosu") === "1" && params.get("preview") !== "1";
   // The skin's own frame stays hidden in the preview until it has painted
   // (an empty frame in a dark page is white for a moment).
   if (params.get("preview") === "1") {

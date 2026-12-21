@@ -577,11 +577,43 @@ let _settings = {
   // Off: every animation plays.  Windows' "best performance" setting asks
   // pages for less motion; that is no reason to drop the overlay's own.
   reduceMotion: false,
+  // When the overlay is on screen: "always", "select" (song select and
+  // playing) or "play" (only while playing, through its results).  OBS and
+  // tosu pages bring their own choice (?show=), set in their menus.
+  showWhen: "always",
   neverShowTutorial: false,
   windowWidth: null,   // explicit window width in px (null = use default / drag resize)
   windowHeight: null,  // explicit window height in px
   keybinds: JSON.parse(JSON.stringify(_DEFAULT_KEYBINDS)),
 };
+
+// ── When the overlay shows ──────────────────────────────────────────────
+// osu! states (tosu's menu.state): 2 playing, 7 results, 14 multiplayer
+// results; 4 / 5 / 12 / 13 song select (also edit and multiplayer).  Etterna
+// and an unknown state always show.  The settings panel stays reachable.
+const _SHOW_PARAM = new URLSearchParams(window.location.search).get("show");
+const _PLAY_STATES = new Set([2, 7, 14]);
+const _SELECT_STATES = new Set([4, 5, 12, 13]);
+let _showState = null;
+let _showGame = "osu";
+(function () {
+  const st = document.createElement("style");
+  // the whole page fades; with the settings open it stays (cfg-shown)
+  st.textContent = "html body { transition: opacity .45s ease; }" +
+    "html.dan-away:not(.cfg-shown) body { opacity: 0 !important; }";
+  document.head.appendChild(st);
+})();
+function _applyShowWhen(state, game) {
+  if (state !== undefined && state !== null && state !== "" && !isNaN(Number(state))) _showState = Number(state);
+  if (game) _showGame = String(game);
+  const raw = _SHOW_PARAM || _settings.showWhen;
+  const mode = raw === "select" || raw === "play" ? raw : "always";
+  let visible = true;
+  if (mode !== "always" && _showState !== null && _showGame !== "etterna") {
+    visible = _PLAY_STATES.has(_showState) || (mode === "select" && _SELECT_STATES.has(_showState));
+  }
+  document.documentElement.classList.toggle("dan-away", !visible);
+}
 
 async function _waitForPywebviewMethod(methodName, timeoutMs = 2000) {
   if (!window.pywebview) return null;
@@ -672,6 +704,7 @@ async function _loadSettings() {
     if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
     if (typeof saved.reduceMotion === "boolean") _settings.reduceMotion = saved.reduceMotion;
+    if (["always", "select", "play"].includes(saved.showWhen)) _settings.showWhen = saved.showWhen;
     if (typeof saved.neverShowTutorial === "boolean") _settings.neverShowTutorial = saved.neverShowTutorial;
     if (typeof saved.windowWidth === "number") _settings.windowWidth = saved.windowWidth;
     if (typeof saved.windowHeight === "number") _settings.windowHeight = saved.windowHeight;
@@ -761,6 +794,7 @@ function _applySettings() {
   document.documentElement.dataset.pulseBgPower = String(_settings.pulseBgPower ?? 50);
   document.documentElement.dataset.graph = _settings.showGraph === false ? "off" : "on";
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
+  _applyShowWhen();
   if (typeof window.__danSkinVizRefresh === "function") window.__danSkinVizRefresh();
 
   const ui6SettingsWrap = document.getElementById("cfgUi6Settings");
@@ -3942,6 +3976,7 @@ function applyFromPythonBridge(payload) {
 
     // ── Map metadata (ticker update) ─────────────────────────────────
     if (payload.type === "map_info") {
+      _applyShowWhen(payload.game_state, payload.game);
       // Skins that track the selected chart themselves (ui-14)
       if (typeof window.__danSkinMap === "function") {
         try { window.__danSkinMap(payload); } catch (err) { console.error(err); }
@@ -4027,6 +4062,7 @@ function applyFromPythonBridge(payload) {
 
     // ── Music time (progress bar) ────────────────────────────────────
     if (payload.type === "music_time") {
+      _applyShowWhen(payload.game_state);
       // Skins that follow the play itself: time, state, judgement counts (ui-14)
       if (typeof window.__danSkinPlay === "function") {
         try { window.__danSkinPlay(payload); } catch (err) { console.error(err); }
@@ -4948,8 +4984,10 @@ document.addEventListener("keydown", async (e) => {
   if (_cfgIsOpen()) return;
   if (!isKeybind("generate_chart", e)) return;
   console.log("[CHART] G pressed. _chartReady:", _chartReady, "chartGenerating:", chartGenerating, "introStage:", introStage);
-  if (chartGenerating || (!_chartReady && introStage === "done")) {
-    showToast(chartGenerating ? "Already generating..." : "Waiting for data...", 1800);
+  // Python answers whether this map can be charted yet ("wait" while it is
+  // computed): a flag kept here missed results that arrived in another order.
+  if (chartGenerating) {
+    showToast("Already generating...", 1800);
     return;
   }
   if (!window.pywebview || !window.pywebview.api ||
@@ -6161,6 +6199,7 @@ async function _openSettings() {
   }
 
   _renderCfgPanel();
+  document.documentElement.classList.add("cfg-shown");
   overlay.classList.add("is-open");
   overlay.setAttribute("aria-hidden", "false");
   _isOpeningSettings = false;
@@ -6172,6 +6211,7 @@ function _closeSettings() {
   _cancelKeybindCapture();
   overlay.classList.remove("is-open");
   overlay.setAttribute("aria-hidden", "true");
+  document.documentElement.classList.remove("cfg-shown");
 
   // Restore window to pre-settings dimensions if we expanded them.
   if (_cfgExpandedForModal && _cfgPrevWidth && _cfgPrevHeight) {
@@ -6258,6 +6298,13 @@ function _ensureVisualCfgControls() {
     '<div class="cfg-row"><label class="cfg-label" for="cfgGreenScreenChk">Green Screen Mode</label>' +
       '<label class="cfg-toggle"><input type="checkbox" id="cfgGreenScreenChk">' +
       '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgShowWhenSelect">Show the Overlay' +
+      '<span class="cfg-label-hint">OBS and tosu have their own, in the setup page</span></label>' +
+      '<select class="cfg-select" id="cfgShowWhenSelect">' +
+        '<option value="always">Always</option>' +
+        '<option value="select">Song select and playing</option>' +
+        '<option value="play">Only while playing</option>' +
+      '</select></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgReduceMotionChk">Reduce Motion' +
       '<span class="cfg-label-hint">Results and courses appear without animating</span></label>' +
       '<label class="cfg-toggle"><input type="checkbox" id="cfgReduceMotionChk">' +
@@ -6310,6 +6357,15 @@ function _ensureVisualCfgControls() {
     powSlider.addEventListener("input", () => setPow(powSlider.value));
     powSlider.addEventListener("change", () => { setPow(powSlider.value); void _saveSettings(); });
     powNum.addEventListener("change", () => { setPow(powNum.value); void _saveSettings(); });
+  }
+  const showSel = document.getElementById("cfgShowWhenSelect");
+  if (showSel) {
+    showSel.value = _settings.showWhen || "always";
+    showSel.addEventListener("change", () => {
+      _settings.showWhen = showSel.value;
+      _applySettings();
+      void _saveSettings();
+    });
   }
   const motionChk = document.getElementById("cfgReduceMotionChk");
   if (motionChk) {

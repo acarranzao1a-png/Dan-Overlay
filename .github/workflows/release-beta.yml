@@ -21,7 +21,12 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.13.7"
+
+      # The same library versions as the local build (build.bat only installs
+      # what is missing, so these are the ones it uses)
+      - name: Pinned build dependencies
+        run: python -m pip install -r requirements-build.txt
 
       - name: Verify LFS binaries (ffmpeg.exe)
         shell: pwsh
@@ -32,6 +37,30 @@ jobs:
       - name: Build Windows executable
         shell: cmd
         run: call build.bat
+
+      # Start the exe that was just built, as a user would, and refuse to
+      # publish it unless the whole engine is inside and starts
+      - name: Check the built exe (engine, MinaCalc, native core)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path "dist" -Filter "DanOverlay *.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP "appdata"
+          New-Item -ItemType Directory -Force (Join-Path $env:APPDATA "DanOverlay") | Out-Null
+          '{"start":"background","open_panel":false,"welcomed":true,"welcomed_40":true,"update_auto_check":false}' |
+            Set-Content (Join-Path $env:APPDATA "DanOverlay\compat.json")
+          $p = Start-Process $exe -ArgumentList "--no-window","--no-open","--port","24061" -PassThru
+          $engine = $null
+          for ($i = 0; $i -lt 90 -and -not $engine; $i++) {
+            Start-Sleep 1
+            try { $engine = (Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:24061/api/call/status" -Body "[]" -ContentType "application/json").result.engine } catch { }
+          }
+          $engine | ConvertTo-Json
+          try { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:24061/api/call/quit" -Body "[]" -ContentType "application/json" | Out-Null } catch { }
+          Start-Sleep 3
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if (-not ($engine -and $engine.model -and $engine.native -and $engine.msd -and $engine.msd527 -and $engine.engine -eq "isor")) {
+            throw "The built exe is incomplete or did not start: see the engine check above"
+          }
 
       - name: Prepare Windows release asset
         shell: pwsh
@@ -99,6 +128,25 @@ jobs:
         run: |
           export FFMPEG_BIN="$(pwd)/tools/bin/linux-x64/ffmpeg"
           PYTHON=python3.13 bash build_linux.sh --qsr-self-contained
+
+      - name: Check the built program (engine, MinaCalc, native core, QSR)
+        run: |
+          T="$RUNNER_TEMP/smoke"; mkdir -p "$T/cfg/DanOverlay" "$T/home"
+          tar -xzf dist/DanOverlay-*-linux-x64.tar.gz -C "$T"
+          printf '{"start":"background","open_panel":false,"welcomed":true,"welcomed_40":true,"update_auto_check":false}' > "$T/home/compat.json"
+          mkdir -p "$T/home/.config/DanOverlay" && cp "$T/home/compat.json" "$T/home/.config/DanOverlay/"
+          HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" "$T/DanOverlay/DanOverlay" --no-window --no-open --port 24061 > "$T/run.log" 2>&1 &
+          P=$!
+          ENGINE=""
+          for i in $(seq 1 90); do
+            sleep 1
+            ENGINE="$(curl -s -XPOST -H 'Content-Type: application/json' -d '[]' http://127.0.0.1:24061/api/call/status | python3.13 -c 'import json,sys; e=json.load(sys.stdin)["result"]["engine"]; print(json.dumps(e) if e else "")' 2>/dev/null || true)"
+            [ -n "$ENGINE" ] && break
+          done
+          echo "$ENGINE"
+          kill $P 2>/dev/null || true
+          echo "$ENGINE" | python3.13 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(0 if e["model"] and e["native"] and e["msd"] and e["msd527"] and e["engine"]=="isor" else 1)' \
+            || { tail -40 "$T/run.log"; echo "The built program is incomplete or did not start"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:

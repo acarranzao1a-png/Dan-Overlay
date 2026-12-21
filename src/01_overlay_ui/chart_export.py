@@ -264,6 +264,11 @@ def generate_chart_from_state(runtime_state, state_lock=None):
 
         if map_info is None or not getattr(map_info, "path", ""):
             return {"status": "error", "message": "No map loaded"}
+        # Whether the chart can be made is decided here, from the map that is
+        # selected now: the page's own flag could miss the result when it
+        # arrived in another order (a map selected while DanOverlay opened).
+        if analysis_result is None:
+            return {"status": "wait", "message": "Still computing this map: try again in a moment"}
 
         osu_path = Path(map_info.path)
         if not osu_path.is_file():

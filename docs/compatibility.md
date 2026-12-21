@@ -137,7 +137,11 @@ They are the same settings as the window's.
 ### tosu
 
 Copy `tosu_overlay/DanOverlay` (shipped as `dist/tosu_overlay/DanOverlay`) into
-tosu's `static` folder. It appears in tosu's dashboard with its settings:
+tosu's `static` folder. By default its setting **Settings from** is "DanOverlay's
+setup page": it shows `/tosu`, which follows the tosu menu of the setup page
+(skin, background, format, size, when it shows, live preview, the skin's own
+settings), live, like `/obs` follows the OBS menu. With "These settings" it
+uses the ones in tosu's dashboard instead:
 skin (or "Same as DanOverlay"), background (text only or map background; an
 older "Transparent" choice shows as text only), and the DanOverlay address/port. It is a small
 loader: it shows the overlay served by the DanOverlay app and, when the app is

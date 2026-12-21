@@ -9,7 +9,8 @@
  * failed map and anything under MIN_ACC show the result alone.
  *
  *   const splash = ResultSplash.create(hud)
- *   splash.show({ acc, failed, grade, map })   grade: { text, color } (Etterna)
+ *   splash.show({ acc, failed, grade, map, pauses })   grade: { text, color } (Etterna)
+ *     pauses: how many times the play was paused (Course); left out: not shown
  *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
  *   splash.update(acc)   the results screen corrected the accuracy
  *   splash.leave()       the player left the results screen
@@ -35,11 +36,12 @@
       `<div class="rs-embwrap"><span class="rs-glow"></span><span class="rs-ring"></span><span class="rs-ring"></span><div class="rs-emb"></div></div>` +
       `<b class="rs-dan"></b><span class="rs-sub"></span></div>`;
     el.innerHTML = `<div class="rs-flash"></div>${side("rs-map", "MAP")}` +
-      `<div class="rs-mid"><div class="rs-word"></div><div class="rs-acc"></div><div class="rs-bits"></div></div>` +
+      `<div class="rs-mid"><div class="rs-word"></div><div class="rs-acc"></div><div class="rs-pz"></div><div class="rs-bits"></div></div>` +
       `${side("rs-you", "PLAYED AT")}`;
     hud.appendChild(el);
     const $ = (s) => el.querySelector(s);
     const mapEl = $(".rs-map"), you = $(".rs-you"), word = $(".rs-word"), accEl = $(".rs-acc"), bits = $(".rs-bits"), flash = $(".rs-flash");
+    const pzEl = $(".rs-pz");
     let timers = [], shownAt = 0, cur = null, run = 0;
     const later = (fn, ms) => timers.push(setTimeout(fn, ms));
 
@@ -121,6 +123,10 @@
       you.hidden = !lv;
       el.classList.toggle("solo", !lv);
       accEl.hidden = !(r.acc > 0);
+      const pz = typeof r.pauses === "number" ? r.pauses : -1;
+      pzEl.hidden = pz < 0;
+      pzEl.classList.toggle("bad", pz > 0);
+      pzEl.textContent = pz > 0 ? `‖ ${pz} PAUSE${pz > 1 ? "S" : ""}` : "NO PAUSES";
       if (known) paint(mapEl, r.map);
       el.classList.add("show");
       el.removeAttribute("aria-hidden");

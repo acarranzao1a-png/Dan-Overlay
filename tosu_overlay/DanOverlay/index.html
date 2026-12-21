@@ -30,9 +30,9 @@
  * settings for this overlay, and waits for the app when it is not running. */
 (function () {
   "use strict";
-  var defaults = { skin: "Same as DanOverlay", layout: "Default (Collapsed / Full)",
-                   background: "Text only", scaling: "Locked",
-                   host: "127.0.0.1", port: 24051 };
+  var defaults = { source: "DanOverlay's setup page", skin: "Same as DanOverlay",
+                   layout: "Default (Collapsed / Full)", background: "Text only", scaling: "Locked",
+                   show: "Always", host: "127.0.0.1", port: 24051 };
   var cfg = Object.assign({}, defaults);
   var frame = document.getElementById("frame");
   var wait = document.getElementById("wait");
@@ -62,7 +62,12 @@
     return "http://" + host + ":" + port;
   }
 
+  // "DanOverlay's setup page": the tosu menu of DanOverlay's setup page decides
+  // everything (skin, look, size, when it shows) and the page follows it live.
+  function fromPanel() { return String(cfg.source || "").toLowerCase().indexOf("these") === -1; }
+
   function target() {
+    if (fromPanel()) return base() + "/tosu";
     var m = /^\s*(\d+)/.exec(String(cfg.skin || ""));
     var page = "/";
     if (m) page = m[1] === "1" ? "/index.html" : "/ui-" + m[1] + "/index.html";
@@ -80,6 +85,8 @@
     if (ly.indexOf("expanded") !== -1) q.push("layout=expanded");
     else if (ly.indexOf("simplified") !== -1) q.push("layout=simplified");
     else if (ly.indexOf("compact") !== -1) q.push("layout=compact");
+    var sh = String(cfg.show || "").toLowerCase();
+    q.push(sh.indexOf("only") !== -1 ? "show=play" : (sh.indexOf("select") !== -1 ? "show=select" : "show=always"));
     return base() + page + (q.length ? "?" + q.join("&") : "");
   }
 
@@ -124,6 +131,8 @@
     var m = ev.data;
     if (m.danoverlay === "off") {
       turnedOff = m.off ? Date.now() : 0;
+    } else if (fromPanel()) {
+      return;                 // the setup page keeps the choices, not tosu
     } else if (m.danoverlay === "skin") {
       // "Same as DanOverlay" already follows the app; a fixed skin is updated.
       if (!/^\s*\d+/.test(String(cfg.skin || ""))) return;

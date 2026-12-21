@@ -32,6 +32,11 @@ class LiveSession:
 
     def __init__(self, host: str = "127.0.0.1", port: int = 24051):
         logger.info("platform: %s", platform_compat.apply())
+        try:
+            if platform_compat.first_start_40():
+                logger.info("first start of 4.0: the Course skin is the main one now")
+        except Exception:  # noqa: BLE001
+            logger.warning("first start of 4.0 failed", exc_info=True)
         from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED
         from bridge import OverlayBridge
 
@@ -102,7 +107,7 @@ class LiveSession:
     def state(self) -> dict:
         return {"mode": self.mode, "can_switch": self.can_switch, "modes": list(self.modes),
                 "window_kind": "desktop" if platform_compat.IS_WINDOWS else "browser",
-                "server": self._server is not None, "port": self.port}
+                "server": self._server is not None and self._server.pages_on, "port": self.port}
 
     def set_mode(self, mode: str) -> dict:
         """Change what is on, now, and remember it for the next start."""
@@ -129,11 +134,8 @@ class LiveSession:
     def open_panel(self) -> dict:
         """The setup page in the browser; turns the server on when it is off."""
         with self._mode_lock:
-            if not self._open_server():
+            if not self._open_server(pages=self._want_server):
                 return dict(self.state(), status="error", message=self._port_message())
-            if not self._want_server:
-                self._want_server = True
-                self._remember(self.mode)
             url = self._server.url + "__compat/panel.html"
         try:
             import webbrowser
@@ -180,7 +182,7 @@ class LiveSession:
             if self._stopping.is_set():
                 return
             if not self._want_server:
-                self._close_server(announce=True)
+                self._set_pages(False)
             window = None
             if not self._want_window and self._window is not None and not self._hiding:
                 self._hiding = True
@@ -195,11 +197,31 @@ class LiveSession:
                 logger.exception("the window could not be closed")
                 self._hiding = False
 
-    def _open_server(self, open_panel: bool = False) -> bool:
+    def _open_server(self, open_panel: bool = False, pages: bool = True) -> bool:
+        """The local server, with the OBS / tosu pages on or blank.  It stays up
+        in "The window" too: the setup page lives on it, and switching off its
+        own server used to leave that page with nothing to talk to."""
         if self._server is None:
             self._server = headless_host.start_web_server(
                 self.bridge, self.api, self.host, self.port, open_panel=open_panel)
-        return self._server is not None
+            if self._server is None:
+                return False
+        self._set_pages(pages)
+        return True
+
+    def _set_pages(self, on: bool):
+        """OBS / tosu pages fed (on) or blank (off); the setup page works either way."""
+        server = self._server
+        if server is None or server.pages_on == on:
+            return
+        server.pages_on = on
+        if on:
+            self.bridge.add_sink(server.hub.broadcast)
+            # shown again, then what is on now
+            server.hub.resync_all(lead={"type": "bridge-init", "build": server.build})
+        else:
+            self.bridge.remove_sink(server.hub.broadcast)
+            server.hub.broadcast({"type": "server_off"})   # the pages go blank, not stale
 
     def _close_server(self, announce: bool = False):
         server, self._server = self._server, None
@@ -339,7 +361,7 @@ class LiveSession:
 
     def _someone_watches(self) -> bool:
         server = self._server
-        return self._window is not None or (server is not None and server.hub.count() > 0)
+        return self._window is not None or (server is not None and server.pages_on and server.hub.count() > 0)
 
     def _keep_tosu_overlay_current(self):
         """After an update of this program, the small page it once put in tosu's
@@ -392,8 +414,13 @@ class LiveSession:
         self._done.set()
         self._wake.set()
 
-    def run(self, window: bool, server: bool = True, open_panel: bool = False) -> int:
-        """Until the window's X, Ctrl+C or the panel's Stop button.  Main thread."""
+    def run(self, window: bool, server: bool = True, open_panel: bool = False,
+            control: bool = True) -> int:
+        """Until the window's X, Ctrl+C or the panel's Stop button.  Main thread.
+
+        control: keep the local server up for the setup page even when OBS /
+        tosu are off ("The window"); False only for --no-server."""
+        self._control = control
         self._want_window, self._want_server = bool(window), bool(server) or not window
         self._open_panel_at_start = open_panel
         if not window or not platform_compat.IS_WINDOWS:
@@ -432,3 +459,6 @@ class LiveSession:
                     print("  Control panel: %s__compat/panel.html" % self._server.url, flush=True)
                 else:
                     self._want_server = False
+        elif self._control:
+            with self._mode_lock:
+                self._open_server(pages=False)          # "The window": the setup page still answers

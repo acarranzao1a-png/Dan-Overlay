@@ -99,6 +99,21 @@ class ClientHub:
                 # have it re-sent the current state when it reads again.
                 _reset_to_resync(q)
 
+    def resync_all(self, lead: dict | None = None) -> None:
+        """Every page gets `lead` (if any) and then the current state again
+        (OBS / tosu turned back on).  What was waiting in the queues is dropped."""
+        data = json.dumps(lead, ensure_ascii=False) if lead is not None else None
+        with self._lock:
+            clients = list(self._clients)
+        for q in clients:
+            _drain(q)
+            try:
+                if data is not None:
+                    q.put_nowait(data)
+                q.put_nowait(RESYNC)
+            except queue.Full:
+                pass
+
     def close_all(self) -> None:
         """Wake every stream so its thread ends now, not at the next ping."""
         with self._lock:
@@ -155,8 +170,9 @@ class OverlayWebServer:
         self.api = api
         self.snapshot = snapshot          # () -> list[payload]
         self.current_skin = current_skin or (lambda: "1")
-        self.obs_options = obs_options or (lambda: {})   # the OBS menu (panel / dock)
+        self.obs_options = obs_options or (lambda profile="obs": {})   # the OBS / tosu menus
         self.build = build                # pages reload when it changes (an update)
+        self.pages_on = True              # False: OBS / tosu pages are blank ("The window")
         self.host = host
         self.port = port
         self._httpd: ThreadingHTTPServer | None = None
@@ -291,6 +307,8 @@ def _make_handler(server: OverlayWebServer):
 
             if path == "/obs":
                 return self._obs(qs)
+            if path == "/tosu":
+                return self._obs(qs, "tosu")
             if path == "/":
                 pinned = (qs.get("skin") or [None])[0]
                 skin = pinned or str(server.current_skin() or "1")
@@ -351,13 +369,15 @@ def _make_handler(server: OverlayWebServer):
                 return self._json(500, {"error": str(exc)})
             return self._json(200, {"result": result})
 
-        def _obs(self, qs=None):
-            """The OBS source: one fixed address that shows what the OBS menu
-            (setup page or OBS dock) says.  The page comes back here by itself
-            when the menu changes (shim.js, "obs_updated")."""
+        def _obs(self, qs=None, profile="obs"):
+            """The OBS source (/obs) or the tosu overlay (/tosu): one fixed
+            address that shows what its menu on the setup page (or the OBS dock)
+            says.  The page comes back here by itself when the menu changes
+            (shim.js, "obs_updated")."""
             from urllib.parse import urlencode
-            opt = server.obs_options() or {}
-            params = {"obs": "1"}
+            opt = server.obs_options(profile) or {}
+            # tosu=1: the stage keeps tosu's Interact sizes; menu=tosu: follow /tosu
+            params = {"obs": "1"} if profile == "obs" else {"tosu": "1", "menu": "tosu"}
             if ((qs or {}).get("preview") or [""])[0] == "1":
                 params["preview"] = "1"          # the setup page's preview: no spectrum
             background = {"transparent": "1", "text": "text"}.get(opt.get("background"))
@@ -367,6 +387,8 @@ def _make_handler(server: OverlayWebServer):
                 params["scale"] = opt["scale"]
             if opt.get("layout") in ("expanded", "simplified", "compact"):
                 params["layout"] = opt["layout"]
+            # always given, so the window's own choice never decides for OBS / tosu
+            params["show"] = opt.get("show") if opt.get("show") in ("select", "play") else "always"
             skin = str(opt.get("skin") or "")
             if skin not in SKIN_PAGES:            # "same as DanOverlay"
                 skin = str(server.current_skin() or "1")
@@ -393,7 +415,10 @@ def _make_handler(server: OverlayWebServer):
             try:
                 # Each page gets its own init + the last known state, so the
                 # other pages do not replay their transitions.
-                first = "data: %s\n\n" % json.dumps({"type": "bridge-init", "build": server.build}) + state_chunks()
+                if server.pages_on:
+                    first = "data: %s\n\n" % json.dumps({"type": "bridge-init", "build": server.build}) + state_chunks()
+                else:
+                    first = "data: %s\n\n" % json.dumps({"type": "server_off"})
                 self.wfile.write(first.encode("utf-8"))
                 self.wfile.flush()
                 while not server.stopping.is_set():

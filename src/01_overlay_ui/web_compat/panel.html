@@ -263,6 +263,20 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
 .group { margin-top: 30px; font-size: .875rem; font-weight: 700; letter-spacing: .02em; color: var(--dim); }
 .group:first-child { margin-top: 0; }
 
+/* ---------- New in 4.0: two lanes, playing and streaming ---------- */
+.welcome { box-shadow: inset 0 4px 0 var(--a); }
+.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(26px, 3.4vw, 48px); }
+.lane { display: grid; align-content: start; gap: 16px; }
+.lane-top { display: flex; align-items: center; gap: 14px; }
+.lane-top svg { width: 38px; height: 38px; flex: none; fill: none; stroke: var(--a); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lane-k { font-size: .8125rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--a); }
+.lane h3 { font-family: var(--fd); font-stretch: 115%; font-size: 1.5rem; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+.lane .steps li { grid-template-columns: 34px minmax(0, 1fr); padding: 12px 0 13px; }
+.lane .steps li b { font-size: 1rem; }
+.lane .btn { justify-self: start; }
+.lane .msg { margin-top: 0; }
+.wnote { margin: clamp(30px, 3.6vw, 44px) 0 0; }
+@media (max-width: 860px) { .lanes { grid-template-columns: minmax(0, 1fr); } }
 /* ---------- Footer ---------- */
 .foot { padding: clamp(40px, 5vw, 72px) 0 40px; border-top: 1px solid var(--line); background: color-mix(in oklab, var(--down) 80%, transparent); }
 .foot-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 30px; }
@@ -336,6 +350,54 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     </div>
   </section>
 
+  <!-- 0. New in 4.0: the first time this page opens after updating -->
+  <section class="sec welcome" id="welcome" hidden>
+    <div class="wrap row">
+      <header class="sh">
+        <i class="tk" aria-hidden="true"></i>
+        <h2>New in 4.0: no window needed</h2>
+        <p class="lead">DanOverlay now runs <b>inside tosu</b> while you play and <b>in OBS</b> while you stream. <b>Course</b> is the new main skin; you can pick another one any time.</p>
+      </header>
+      <div>
+        <div class="lanes">
+          <div class="lane">
+            <div class="lane-top">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="7" width="32" height="21" rx="3"/><path d="M14 34h12M20 28v6"/><rect x="21" y="11" width="11" height="6" rx="1.5"/></svg>
+              <div><p class="lane-k">Playing</p><h3>In game: tosu</h3></div>
+            </div>
+            <ol class="steps">
+              <li><b>Open tosu</b><span>The program that reads osu! for overlays.</span></li>
+              <li><b>Install DanOverlay in it</b><span>One click: the button below.</span></li>
+              <li><b>Add it to tosu's in-game overlay</b><span>In tosu's dashboard, 127.0.0.1:24050.</span></li>
+            </ol>
+            <button id="wInstall" type="button" class="btn hot dl btn-s"><span>Install in tosu</span></button>
+            <div class="msg" id="wInstallMsg"></div>
+          </div>
+          <div class="lane">
+            <div class="lane-top">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="3.5"/><path d="M12.5 12.5a10.6 10.6 0 0 0 0 15M27.5 12.5a10.6 10.6 0 0 1 0 15M7.2 7.2a18 18 0 0 0 0 25.6M32.8 7.2a18 18 0 0 1 0 25.6"/></svg>
+              <div><p class="lane-k">Streaming</p><h3>On stream: OBS</h3></div>
+            </div>
+            <ol class="steps">
+              <li><b>Copy the OBS link</b><span>Always the same address.</span></li>
+              <li><b>Add a Browser source in OBS</b><span>Sources, +, Browser, paste the link.</span></li>
+              <li><b>Make it 800 × 450</b><span>Skin, size and look: the menu below.</span></li>
+            </ol>
+            <button id="wCopy" type="button" class="btn btn-s"><span>Copy the OBS link</span></button>
+          </div>
+        </div>
+        <div class="where wnote">
+          <p class="hint"><b>The window is optional now.</b> It is the heaviest way to run DanOverlay (about 350 MB more memory) and may be retired in a later version; tosu and OBS show exactly the same overlay.</p>
+          <div class="upd-banner-actions">
+            <button id="wNoWindow" type="button" class="btn btn-g btn-s"><span>Use only tosu / OBS</span></button>
+            <button id="wDone" type="button" class="btn btn-g btn-s"><span>Got it</span></button>
+          </div>
+          <div class="msg" id="wMsg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- 1. OBS -->
   <section class="sec" id="obs">
     <div class="wrap row">
@@ -374,13 +436,16 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       <header class="sh">
         <i class="tk" aria-hidden="true"></i>
         <h2>tosu</h2>
-        <p class="lead">Install it once and DanOverlay shows up in tosu's dashboard, with its own settings: <b>Skin, Layout, Background, Scaling</b>.</p>
+        <p class="lead">Install it once. Then this menu decides what tosu shows, <b>live</b>: skin, look, size and when it shows.</p>
       </header>
       <div>
         <div class="where"><p class="hint" id="tosuInfo">Looking for tosu…</p></div>
         <button id="installTosu" type="button" class="btn hot dl"><span>Install in tosu</span></button>
         <div class="msg" id="tosuMsg"></div>
         <p class="hint" style="margin-top:26px">tosu's in-game overlay is Windows-only. Turn it on in <code>tosu.env</code> with <code>ENABLE_INGAME_OVERLAY=true</code>.</p>
+        <p class="group" style="margin-top:40px">What tosu shows</p>
+        <p class="hint" style="margin:6px 0 22px">In tosu's dashboard, DanOverlay's <b>Settings from</b> stays on <b>DanOverlay's setup page</b> (the default).</p>
+        <div id="tosuMenu"></div>
       </div>
     </div>
   </section>
@@ -401,7 +466,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
               <input type="radio" name="start" value="window_only">
               <span class="box" aria-hidden="true"></span>
               <b>The window</b>
-              <span>OBS and tosu go blank, and this page stops too. To come back: the window's settings, <b>Open the control panel</b>.</span>
+              <span>OBS and tosu go blank. This page keeps working, to turn them back on.</span>
             </label>
             <label class="opt radio radio-card" data-card="background">
               <input type="radio" name="start" value="background">
@@ -492,7 +557,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
           <svg viewBox="50 50 156 156" aria-hidden="true"><path d="M54 88Q54 54 88 54H180L144 90H100Q90 90 90 100V144L54 180ZM202 168Q202 202 168 202H76L112 166H156Q166 166 166 156V112L202 76ZM123 105.8Q128 100.8 133 105.8L150.2 123Q155.2 128 150.2 133L133 150.2Q128 155.2 123 150.2L105.8 133Q100.8 128 105.8 123Z"/></svg>
           <span>DanOverlay</span>
         </div>
-        <p class="hint">This page: <code id="self"></code></p>
+        <p class="hint">This page: <code id="self"></code> · <a href="#welcome" id="whatsNew">New in 4.0</a></p>
       </div>
       <button id="stop" type="button" class="btn btn-stop btn-s"><span>Stop DanOverlay</span></button>
     </div>
@@ -576,6 +641,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   copyButton("copy", "url");
   copyButton("copyDock", "dockUrl");
   ObsMenu.mount($("obsMenu"));
+  ObsMenu.mount($("tosuMenu"), { profile: "tosu" });
   ErrorReport.watch($("report"));
 
   // tosu
@@ -621,6 +687,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
     });
     modeNow = s.start;
     showMode(modeNow);
+    showWelcome(s);
     $("autostart").checked = !!s.autostart;
     $("openPanel").checked = !!s.open_panel;
     $("menuRow").hidden = s.windows;
@@ -637,6 +704,43 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   }
   var modeNow = null;          // what DanOverlay is doing, also when the window changed it
   function modeMsg(text, kind) { $("modeMsg").className = "msg" + (kind ? " " + kind : ""); $("modeMsg").textContent = text; }
+  // New in 4.0: shown once by itself (and any time at #welcome)
+  var welcomeShown = false;
+  function showWelcome(s) {
+    if (welcomeShown || !(s.welcome || location.hash === "#welcome")) return;
+    welcomeShown = true;
+    $("welcome").hidden = false;
+    // 4.0 starts without the window: the button offers the other way round
+    $("wNoWindow").hidden = !s.windows;
+    $("wNoWindow").querySelector("span").textContent = s.start === "background" ? "Show the window too" : "Use only tosu / OBS";
+    if (s.welcome) call("welcome_seen").catch(function () { });
+    setTimeout(function () { $("welcome").scrollIntoView({ behavior: "smooth", block: "start" }); }, 600);
+  }
+  $("wInstall").onclick = function () {
+    $("wInstallMsg").className = "msg"; $("wInstallMsg").textContent = "Installing…";
+    call("install_tosu").then(function (r) {
+      $("wInstallMsg").className = "msg " + (r.status === "ok" ? "ok" : "err");
+      $("wInstallMsg").textContent = r.status === "ok" ? "Done. Now add DanOverlay in tosu's dashboard." : (r.message || "Could not install.");
+    }).catch(function (e) { $("wInstallMsg").className = "msg err"; $("wInstallMsg").textContent = String(e.message || e); });
+  };
+  $("wCopy").onclick = function () {
+    var sp = $("wCopy").querySelector("span"), text = $("url").value;
+    var done = function () { sp.textContent = "Copied"; setTimeout(function () { sp.textContent = "Copy the OBS link"; }, 1400); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { $("url").select(); document.execCommand("copy"); done(); });
+    else { $("url").select(); document.execCommand("copy"); done(); }
+  };
+  $("wNoWindow").onclick = function () {
+    var wantWindow = modeNow === "background";
+    call("set_pref", ["start", wantWindow ? "window" : "background"]).then(function (s) {
+      applySetup(s);
+      $("wNoWindow").hidden = true;
+      $("wMsg").className = "msg ok";
+      $("wMsg").textContent = wantWindow ? "Done: the window is opening. Change it any time under Window."
+        : "Done: the window is closed, tosu and OBS go on. Bring it back under Window.";
+    }).catch(function (e) { $("wMsg").className = "msg err"; $("wMsg").textContent = String(e.message || e); });
+  };
+  $("wDone").onclick = function () { $("welcome").hidden = true; };
+
   document.querySelectorAll("input[name=start]").forEach(function (r) {
     r.addEventListener("change", function () {
       if (!r.checked) return;
@@ -645,7 +749,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
         applySetup(s);
         modeMsg(wanted === "window" ? "Done. The window is opening." :
           wanted === "background" ? "Done. The window is closed and OBS / tosu go on." :
-          "OBS / tosu are off. This page works again when you open the control panel from the window.", "ok");
+          "Done. OBS and tosu are blank until you pick OBS / tosu or Both.", "ok");
       }).catch(function (e) {
         showMode(modeNow);
         modeMsg(String(e.message || e), "err");
@@ -711,6 +815,10 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
   refresh();
   setInterval(refresh, 5000);
   $("self").textContent = origin + "/__compat/panel.html";
+  $("whatsNew").onclick = function (e) {
+    e.preventDefault(); welcomeShown = false; history.replaceState(null, "", "#welcome");
+    call("get_setup").then(showWelcome);
+  };
 
   $("stop").onclick = function () {
     var sp = $("stop").querySelector("span");

@@ -582,7 +582,8 @@
   window.__danSkinResult = (r) => {
     if (courseOn) return;
     const map = D.ready && !scanning ? { ...D.spec, title: D.title, sub: nmSub.textContent, reform: D.reform, dp: D.dp } : null;
-    splash.show({ ...r, map });
+    // the pauses of the play, as the marathons show them (none: "NO PAUSES")
+    splash.show({ ...r, map, pauses: P ? P.pauses.length : undefined });
   };
   function followResult(p) {
     const state = Number(p.game_state) || 0;
@@ -641,7 +642,7 @@
     const { moving, stalled } = beatGrid.report(p);
     if (moving) { if (P && P.paused && state === 2) P.paused = false; }      // resumed
     // the song stopped in the middle of a play: a pause (Dan courses forbid them)
-    else if (state === 2 && stalled > 450) notePause(ms);
+    else if (state === 2 && stalled > 450) notePause(ms, Number(p.total_ms) || 0);
 
     if (state === 2) {
       leftAt = 0;
@@ -666,11 +667,19 @@
 
   // A pause, at the song time where the song stopped: a line on the stage's
   // graph, the count in the status line, the stage bar and the results
-  function notePause(ms) {
+  function notePause(ms, total) {
     const st = stages();
     // the song also stands still while the map loads and before it starts (twice):
     // only a play with notes already judged can be paused
-    if (!P || P.paused || !P.N || !st.length || ms < st[0].start) return;
+    if (!P || P.paused || !P.N) return;
+    if (!st.length) {
+      // a normal map: counted for its result splash (the end of the song is not a pause)
+      P.paused = true;
+      if (!(total > 0 && ms >= total - 1500)) P.pauses.push({ ms, stage: 0 });
+      wake();
+      return;
+    }
+    if (ms < st[0].start) return;
     P.paused = true;
     if (ms >= st[st.length - 1].end) return;   // the end of the song is not a pause
     let k = 0;

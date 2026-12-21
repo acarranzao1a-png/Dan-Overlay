@@ -159,8 +159,8 @@ The first time, the **control panel** opens in your browser at `http://127.0.0.1
 
 | | |
 | :--- | :--- |
-| **OBS** | Copy one address into a Browser source (`800 × 450` fits every skin). It follows your active skin, text only or with the map behind, Locked or Free (stretched) size, with a live preview and the skin's own settings in the menu. |
-| **tosu** | **Install in tosu** copies the overlay into tosu's `static` folder; it turns into *Update* when a newer one is bundled. After DanOverlay updates itself, the copy in tosu is renewed on its own. |
+| **OBS** | Copy one address into a Browser source (`800 × 450` fits every skin). It follows your active skin, text only or with the map behind, Locked or Free (stretched) size, with a live preview, the skin's own settings and a button for the chart PNG in the menu. |
+| **tosu** | **Install in tosu** copies the overlay into tosu's `static` folder; the setup page then has a tosu menu like the OBS one (skin, look, size, when it shows, live preview); it turns into *Update* when a newer one is bundled. After DanOverlay updates itself, the copy in tosu is renewed on its own. |
 | **Window** | Show it in the window, in OBS / tosu without the window (about 140 MB less RAM), or in both. Changes while it runs, with no restart. Optionally starts at login. |
 | **Linux** | Extract `DanOverlay-<version>-linux-x64.tar.gz` and double-click `DanOverlay`. The panel can add it to your applications menu. |
 

@@ -61,6 +61,10 @@
 @keyframes rsDrift { from { background-position: 0 0; } to { background-position: 100% 0; } }
 .rs-acc { margin-top: 7px; font: 900 25px/1 var(--rs-disp); font-stretch: 112%; font-variant-numeric: tabular-nums; color: #eef2fa; }
 .rs-acc small { font-size: 0.5em; margin-left: 2px; color: rgba(238, 242, 250, 0.55); }
+/* the pauses of the play (Course), as its marathons show them */
+.rs-pz { margin-top: 7px; font: 800 9px/1 var(--rs-mono); letter-spacing: 0.12em; color: #c6cfe2; }
+.rs-pz.bad { color: #ff5a6a; }
+.rs-pz[hidden] { display: none; }
 .rs-bits { position: absolute; left: 50%; top: 34%; width: 0; height: 0; }
 .rs-bits i { position: absolute; left: -6px; top: -3px; width: 12px; height: 6px; border-radius: 2px; background: linear-gradient(90deg, var(--ts)); background-size: 900% 100%; background-position: var(--p, 0) 0; }
 
@@ -129,5 +133,6 @@
 .expanded > .rs .rs-dan { font-size: 19px; }
 .expanded > .rs .rs-dan[data-len="l"] { font-size: 13px; }
 .expanded > .rs .rs-sub { font-size: 10px; margin-top: 5px; }
+.expanded > .rs .rs-pz { font-size: 10px; margin-top: 10px; }
 
 html.reduce-motion .rs, html.reduce-motion .rs * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }

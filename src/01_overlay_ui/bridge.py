@@ -71,7 +71,8 @@ class OverlayBridge:
         Used by the local web server so browser sources (OBS, tosu, a normal
         browser tab) receive exactly what the window receives.
         """
-        self._sinks.append(sink)
+        if sink not in self._sinks:
+            self._sinks.append(sink)
 
     def remove_sink(self, sink):
         if sink in self._sinks:
@@ -183,9 +184,16 @@ class OverlayBridge:
 
     def _on_tosu_status(self, data):
         with self._state_lock:
+            was = self._last_tosu_connected
             self._last_tosu_connected = data["connected"]
         if data["connected"]:
             self._send({"type": "state", "state": STATE_IDLE, "message": "Connected to tosu"})
+            if was is False:
+                # tosu came back (restarted, or the connection dropped): it does not
+                # send the selected map again when it did not change, and the pages
+                # would stay "analysing" until the next map.  They get it from here.
+                for payload in self.snapshot()[1:]:
+                    self._send(payload)
         else:
             self._send({"type": "state", "state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
 

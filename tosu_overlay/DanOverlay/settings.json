@@ -1,9 +1,20 @@
 [
   {
+    "uniqueID": "source",
+    "type": "options",
+    "title": "Settings from",
+    "description": "DanOverlay's setup page (recommended): open it from DanOverlay, section tosu, for every option with a live preview. These settings: only the ones below.",
+    "options": [
+      "DanOverlay's setup page",
+      "These settings"
+    ],
+    "value": "DanOverlay's setup page"
+  },
+  {
     "uniqueID": "skin",
     "type": "options",
     "title": "Skin",
-    "description": "Which DanOverlay skin to show. 'Same as DanOverlay' follows the skin chosen in the app or setup panel immediately.",
+    "description": "With 'These settings'. Which DanOverlay skin to show. 'Same as DanOverlay' follows the skin chosen in the app or setup panel immediately.",
     "options": [
       "Same as DanOverlay",
       "1 - Modern",
@@ -27,7 +38,7 @@
     "uniqueID": "layout",
     "type": "options",
     "title": "Layout",
-    "description": "Collapsed or Expanded for drawer skins (4-6, 8, 10-12; 13: Desk or Stage; 14: Compact or Wide), or Full / Simplified / Compact for skins 1, 3 and 9 (without needing to press L).",
+    "description": "With 'These settings'. Collapsed or Expanded for drawer skins (4-6, 8, 10-12; 13: Desk or Stage; 14: Compact or Wide), or Full / Simplified / Compact for skins 1, 3 and 9 (without needing to press L).",
     "options": [
       "Default (Collapsed / Full)",
       "Expanded",
@@ -40,7 +51,7 @@
     "uniqueID": "background",
     "type": "options",
     "title": "Background",
-    "description": "Text only (just the letters and numbers over the game) or the map's background behind the skin.",
+    "description": "With 'These settings'. Text only (just the letters and numbers over the game) or the map's background behind the skin.",
     "options": [
       "Text only",
       "Map background"
@@ -51,12 +62,24 @@
     "uniqueID": "scaling",
     "type": "options",
     "title": "Scaling",
-    "description": "Locked: keeps its shape and grows with the overlay box, sharp. Free: stretches with the box, like a picture.",
+    "description": "With 'These settings'. Locked: keeps its shape and grows with the overlay box, sharp. Free: stretches with the box, like a picture.",
     "options": [
       "Locked",
       "Free (stretch)"
     ],
     "value": "Locked"
+  },
+  {
+    "uniqueID": "show",
+    "type": "options",
+    "title": "Show",
+    "description": "With 'These settings': always, in song select and while playing, or only while playing (through its results).",
+    "options": [
+      "Always",
+      "Song select and playing",
+      "Only while playing"
+    ],
+    "value": "Always"
   },
   {
     "uniqueID": "host",

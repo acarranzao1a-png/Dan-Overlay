@@ -45,7 +45,7 @@ def _read_settings() -> dict:
 
 
 def current_skin() -> str:
-    return str(_read_settings().get("skin", "1") or "1")
+    return str(_read_settings().get("skin") or platform_compat.DEFAULT_SKIN)
 
 
 def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
@@ -185,7 +185,12 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             "menu_entry": (not platform_compat.IS_WINDOWS
                            and platform_compat.menu_entry_path().is_file()),
             "tosu": platform_compat.tosu_overlay_status(),
+            "welcome": not prefs.get("welcomed_40"),   # "New in 4.0", once
         }
+
+    def welcome_seen():
+        platform_compat.save_prefs(welcomed_40=True)
+        return True
 
     def set_pref(key: str, value):
         if key == "start" and value in ("window", "background", "window_only"):
@@ -216,7 +221,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         return {"status": "ok", "path": platform_compat.add_menu_entry()}
 
     # ── the OBS menu (setup page and OBS dock): changes the /obs page live ──
-    def get_obs():
+    def get_obs(profile: str = "obs"):
         from web_server import SKIN_PAGES
         dims = get_skin_dimensions().get("skins") or {}
         names = {k: v.get("name", "") for k, v in dims.items()}
@@ -224,17 +229,18 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         sizes = {k: {name: [lay["viewport"]["w"], lay["viewport"]["h"]]
                      for name, lay in (v.get("layouts") or {}).items() if lay.get("viewport")}
                  for k, v in dims.items()}
-        return {"options": platform_compat.obs_options(), "choices": platform_compat.OBS_CHOICES,
+        return {"options": platform_compat.obs_options(profile), "choices": platform_compat.OBS_CHOICES,
                 "skins": [[k, names.get(k, "")] for k in SKIN_PAGES], "sizes": sizes}
 
-    def set_obs(changes: dict):
-        before = platform_compat.obs_options()
-        options = platform_compat.set_obs_options(changes)
+    def set_obs(changes: dict, profile: str = "obs"):
+        before = platform_compat.obs_options(profile)
+        options = platform_compat.set_obs_options(changes, profile)
         if {k: v for k, v in before.items() if k != "preview"} == \
                 {k: v for k, v in options.items() if k != "preview"}:
             return options            # only the setup page's preview switch: OBS stays as it is
         try:
-            bridge._send({"type": "obs_updated", "obs": options})
+            # the pages of that menu (OBS or tosu) open their address again
+            bridge._send({"type": "obs_updated", "obs": options, "profile": profile})
         except Exception:  # noqa: BLE001
             pass
         return options
@@ -358,6 +364,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "skip_update_version": skip_update_version,
         "set_update_prefs": set_update_prefs,
         "open_release_page": open_release_page,
+        "welcome_seen": welcome_seen,
         "get_run_mode": get_run_mode,
         "set_run_mode": set_run_mode,
         "open_control_panel": open_control_panel,

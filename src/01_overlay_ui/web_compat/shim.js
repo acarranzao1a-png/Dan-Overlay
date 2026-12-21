@@ -24,6 +24,8 @@
   var TRANSPARENT = TRANSPARENT_TEXT || /^(1|true|yes|on|bg)$/.test(transparentArg);
   var LAYOUT_ARG = (params.get("layout") || "").toLowerCase();
   var FRAMED = params.get("frame") === "1" && window.parent !== window;
+  // the menu this page follows: "obs" (/obs) or "tosu" (/tosu), else none
+  var MENU = params.get("obs") === "1" ? "obs" : (params.get("menu") === "tosu" ? "tosu" : "");
 
   var SKIN_PAGES = { "1": "/index.html" };
   for (var n = 2; n <= 14; n++) SKIN_PAGES[String(n)] = "/ui-" + n + "/index.html";
@@ -113,9 +115,11 @@
       });
     },
     switch_skin: function (skinId) {
-      // A skin picked by hand: the stage tells tosu, so every copy of the
+      // A skin picked by hand: on a page that follows a menu it is saved in
+      // that menu; otherwise the stage tells tosu, so every copy of the
       // overlay (in-game, dashboard, Interact) changes with it.
-      toStage({ compat: "user-skin", skin: String(skinId) });
+      if (MENU) call("set_obs", [{ skin: String(skinId) }, MENU]).catch(function () { });
+      else toStage({ compat: "user-skin", skin: String(skinId) });
       setTimeout(function () { goToSkin(skinId); }, 50);
       return resolved(null);
     },
@@ -368,10 +372,11 @@
       return;
     }
     if (payload && payload.type === "obs_updated") {
-      // the OBS menu changed: the /obs page opens again with the new choices
-      if (params.get("obs") === "1") {
+      // A menu of the setup page changed: the pages that follow it (/obs, or
+      // /tosu in the tosu overlay) open their address again with the new choices
+      if (MENU && MENU === (payload.profile || "obs")) {
         try { localStorage.setItem("danOverlay_skipIntro", "1"); } catch (_) { }
-        (FRAMED ? window.parent : window).location.replace(params.get("preview") === "1" ? "/obs?preview=1" : "/obs");
+        (FRAMED ? window.parent : window).location.replace("/" + MENU + (params.get("preview") === "1" ? "?preview=1" : ""));
       }
       return;
     }

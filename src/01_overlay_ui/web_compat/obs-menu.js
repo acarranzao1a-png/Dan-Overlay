@@ -1,7 +1,9 @@
-/* obs-menu.js: the menu of the OBS source, used by the setup page and by the
- * OBS dock.  Every choice is saved in the app and the /obs page changes live.
+/* obs-menu.js: the menu of the OBS source and the one of the tosu overlay,
+ * used by the setup page and by the OBS dock.  Every choice is saved in the
+ * app and the /obs (or /tosu) page changes live.
  *
- *   ObsMenu.mount(element)                                                    */
+ *   ObsMenu.mount(element)                      the OBS source
+ *   ObsMenu.mount(element, { profile: "tosu" }) the tosu overlay                */
 (function () {
   "use strict";
   var TEXT = {
@@ -12,6 +14,10 @@
     scale: ["Size", {
       locked: ["Locked", "Keeps its shape and grows with the source, sharp, like Locked in the app"],
       fill: ["Free", "Stretches with the source, like a picture"] }],
+    show: ["Show", {
+      always: ["Always", "Always on screen"],
+      select: ["Select + play", "In song select and while playing; hidden in the menus"],
+      play: ["Playing", "Only while playing, through its results"] }],
   };
   // the overlay's own settings (the same as in the window), by skin
   var LOOK = [
@@ -54,7 +60,20 @@
     ".om-box iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none;background:transparent}" +
     ".om-look{display:grid;gap:14px}.om-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px}" +
     ".om-row span{font-size:.9375rem;font-weight:650}.om-row output{font-size:.875rem;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}" +
-    ".om-row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--a)}";
+    // sliders drawn the same in every browser: a thin track filled up to the value (--p)
+    ".om-row input[type=range]{grid-column:1/-1;width:100%;height:22px;margin:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}" +
+    ".om-row input[type=range]:focus{outline:none}" +
+    ".om-row input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:99px;background:linear-gradient(90deg,var(--a) var(--p,50%),var(--line) var(--p,50%))}" +
+    ".om-row input[type=range]::-moz-range-track{height:4px;border-radius:99px;background:var(--line)}" +
+    ".om-row input[type=range]::-moz-range-progress{height:4px;border-radius:99px;background:var(--a)}" +
+    ".om-row input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border:0;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px color-mix(in oklab,var(--a) 0%,transparent);transition:box-shadow .15s,transform .15s}" +
+    ".om-row input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--ink);transition:box-shadow .15s}" +
+    ".om-row input[type=range]:hover::-webkit-slider-thumb,.om-row input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px color-mix(in oklab,var(--a) 35%,transparent)}" +
+    ".om-row input[type=range]:hover::-moz-range-thumb,.om-row input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 5px color-mix(in oklab,var(--a) 35%,transparent)}" +
+    ".om-row input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}" +
+    ".om-look{gap:18px}.om-row output{color:var(--ink)}" +
+    ".om-btn{justify-self:start;min-height:44px;padding:0 20px;border:0;border-radius:6px;font:inherit;font-size:.9375rem;font-weight:750;color:var(--on);background:var(--a);cursor:pointer}" +
+    ".om-btn:disabled{opacity:.55;cursor:default}.om-chart{display:grid;gap:9px}";
 
   function call(name, args) {
     return fetch("/api/call/" + name, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -69,7 +88,42 @@
     return e;
   }
 
-  function mount(host) {
+  // The chart PNG (the G key of the window), drawn here by the same renderer
+  // and saved by the app in "DanOverlay Charts" on the desktop
+  var renderer = null;
+  function loadRenderer() {
+    if (typeof window.renderExportChart === "function") return Promise.resolve();
+    if (!renderer) {
+      renderer = new Promise(function (ok, bad) {
+        var s = document.createElement("script");
+        s.src = "/graph/chart_renderer.js"; s.onload = ok; s.onerror = bad;
+        document.head.appendChild(s);
+      });
+    }
+    return renderer;
+  }
+  function makeChart(btn, note) {
+    var say = function (text) { note.textContent = text; };
+    btn.disabled = true; say("Making the chart…");
+    // what the renderer reports through (it was written for the window)
+    if (!window.pywebview) {
+      window.pywebview = { api: {
+        save_chart: function (b64, name) { return call("save_chart", [b64, name]); },
+        log_js_error: function (msg) { return call("log_js_error", [String(msg)]); } } };
+    }
+    window.showToast = function (text) { say(text); };
+    window.setChartGenerating = function (busy) { btn.disabled = !!busy; };
+    call("on_generate_chart").then(function (res) {
+      if (!res || res.status !== "ok" || !res.payload) {
+        btn.disabled = false; say((res && res.message) || "Could not make the chart");
+        return;
+      }
+      return loadRenderer().then(function () { window.renderExportChart(res.payload); });
+    }).catch(function (e) { btn.disabled = false; say(String(e && e.message || e)); });
+  }
+
+  function mount(host, opts) {
+    var profile = opts && opts.profile === "tosu" ? "tosu" : "obs";
     if (!document.getElementById("om-css")) {
       var st = el("style"); st.id = "om-css"; st.textContent = CSS; document.head.appendChild(st);
     }
@@ -79,7 +133,7 @@
     function set(key, value) {
       var ch = {}; ch[key] = value;
       if (key === "skin" && layoutsOf(value === "app" ? appSkin : value).indexOf(state.options.layout) === -1) ch.layout = "default";
-      call("set_obs", [ch]).then(function (o) { state.options = o; draw(); }).catch(fail);
+      call("set_obs", [ch, profile]).then(function (o) { state.options = o; draw(); }).catch(fail);
     }
     function fail() {
       state = null;                  // one retry at a time, however long it takes
@@ -137,7 +191,9 @@
           var out = el("output", "", String(Math.round(value)));
           var range = el("input"); range.type = "range";
           range.min = o[2]; range.max = o[3]; range.step = o[4]; range.value = value;
-          range.oninput = function () { look[key] = Number(range.value); out.textContent = String(Math.round(range.value)); saveLook(); };
+          var fill = function () { range.style.setProperty("--p", ((range.value - o[2]) / (o[3] - o[2]) * 100) + "%"); };
+          fill();
+          range.oninput = function () { look[key] = Number(range.value); out.textContent = String(Math.round(range.value)); fill(); saveLook(); };
           row.appendChild(out); row.appendChild(range);
         }
         box.appendChild(row);
@@ -152,7 +208,9 @@
     // (shim.js, "obs_updated"), and a frame made anew flashed white.
     var PV_W = 800, PV_H = 450;          // a 16:9 source, so Locked and Free differ
     var pv = el("div", "om-pv"), pvTop = el("div", "om-pv-top"), pvSwitch = el("button", "om-sw");
-    var pvBox = el("div", "om-box"), pvNote = el("p", "om-h", "As OBS shows it in a " + PV_W + " × " + PV_H + " source.");
+    var pvBox = el("div", "om-box"), pvNote = el("p", "om-h", profile === "tosu"
+      ? "As tosu shows it in an " + PV_W + " × " + PV_H + " overlay box."
+      : "As OBS shows it in a " + PV_W + " × " + PV_H + " source.");
     var pvFrame = null, pvSeen = true;
     pvTop.appendChild(el("span", "om-l", "Live preview"));
     pvSwitch.type = "button"; pvSwitch.setAttribute("role", "switch"); pvSwitch.setAttribute("aria-label", "Live preview");
@@ -184,7 +242,7 @@
     }
     function runPreview() {
       if (!pvFrame) return;
-      var want = pvSeen && !document.hidden ? "/obs?preview=1" : "about:blank";
+      var want = pvSeen && !document.hidden ? "/" + profile + "?preview=1" : "about:blank";
       if (pvFrame.getAttribute("src") !== want) { pvFrame.style.opacity = "0"; pvFrame.setAttribute("src", want); }
     }
     document.addEventListener("visibilitychange", runPreview);
@@ -200,16 +258,26 @@
       if (size) {
         p.appendChild(document.createTextNode("This skin is "));
         p.appendChild(el("b", "", size[0] + " × " + size[1]));
-        p.appendChild(document.createTextNode(". Give the OBS source that size, or any size with the same shape, and Locked fills it with nothing left over."));
+        p.appendChild(document.createTextNode(profile === "tosu"
+          ? ". Give tosu's overlay box that size, or any size with the same shape, and Locked fills it with nothing left over."
+          : ". Give the OBS source that size, or any size with the same shape, and Locked fills it with nothing left over."));
       }
       return p;
     }
 
-    var top = el("div", "om"), lookBox = el("div");
+    var top = el("div", "om"), lookBox = el("div"), chart = el("div", "om-chart");
+    (function () {
+      var btn = el("button", "om-btn", "Make the chart"), note = el("p", "om-h",
+        "The PNG of the selected map, as the G key makes it in the window: saved in DanOverlay Charts on your desktop.");
+      btn.type = "button";
+      btn.onclick = function () { makeChart(btn, note); };
+      chart.appendChild(el("span", "om-l", "Chart"));
+      chart.appendChild(btn); chart.appendChild(note);
+    })();
     function draw() {
       if (!host.contains(pv)) {            // after "DanOverlay is closed" the parts come back
         host.textContent = "";
-        host.appendChild(top); host.appendChild(pv); host.appendChild(lookBox);
+        host.appendChild(top); host.appendChild(pv); host.appendChild(lookBox); host.appendChild(chart);
       }
       top.textContent = ""; lookBox.textContent = "";
       var box = el("label"), sel = el("select");
@@ -223,11 +291,13 @@
       ["background", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) top.appendChild(s); });
       var skin = state.options.skin === "app" ? appSkin : state.options.skin;
       top.lastChild.appendChild(sizeHint(skin));
+      var show = segment("show");
+      if (show) top.appendChild(show);
       syncPreview();
       if (look) lookBox.appendChild(lookSection(skin));
     }
     function load() {
-      Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }),
+      Promise.all([call("get_obs", [profile]), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }),
                    call("load_settings").then(function (raw) { try { return JSON.parse(raw || "{}"); } catch (_) { return {}; } })])
         .then(function (r) {
           look = r[2] || {};
@@ -238,7 +308,7 @@
     // changed somewhere else (the other copy of this menu, or the app's skin)
     setInterval(function () {
       if (!state || document.hidden || host.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
-      Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); })]).then(function (r) {
+      Promise.all([call("get_obs", [profile]), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); })]).then(function (r) {
         // DanOverlay was updated while this page was open
         if (build && r[1].build && r[1].build !== build) { location.reload(); return; }
         var skin = String(r[1].skin || "1");
