@@ -154,6 +154,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
     def status():
         return {"platform": platform_compat.platform_tag(),
                 "mode": session.mode if session is not None else None,
+                "engine": platform_compat._ENGINE_CHECK,
                 "game": platform_compat.game_running()}
 
     # Window / OBS + tosu / both, while running (live_session.py)
@@ -178,6 +179,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             "windows": platform_compat.IS_WINDOWS,
             "frozen": bool(getattr(sys, "frozen", False)),
             "start": session.mode if session is not None else prefs["start"],
+            "modes": list(session.modes) if session is not None else ["window", "background", "window_only"],
             "open_panel": bool(prefs["open_panel"]),
             "autostart": platform_compat.autostart_enabled(),
             "menu_entry": (not platform_compat.IS_WINDOWS
@@ -216,12 +218,21 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
     # ── the OBS menu (setup page and OBS dock): changes the /obs page live ──
     def get_obs():
         from web_server import SKIN_PAGES
-        names = {k: v.get("name", "") for k, v in (get_skin_dimensions().get("skins") or {}).items()}
+        dims = get_skin_dimensions().get("skins") or {}
+        names = {k: v.get("name", "") for k, v in dims.items()}
+        # each format's size, for "set the OBS source to W x H"
+        sizes = {k: {name: [lay["viewport"]["w"], lay["viewport"]["h"]]
+                     for name, lay in (v.get("layouts") or {}).items() if lay.get("viewport")}
+                 for k, v in dims.items()}
         return {"options": platform_compat.obs_options(), "choices": platform_compat.OBS_CHOICES,
-                "skins": [[k, names.get(k, "")] for k in SKIN_PAGES]}
+                "skins": [[k, names.get(k, "")] for k in SKIN_PAGES], "sizes": sizes}
 
     def set_obs(changes: dict):
+        before = platform_compat.obs_options()
         options = platform_compat.set_obs_options(changes)
+        if {k: v for k, v in before.items() if k != "preview"} == \
+                {k: v for k, v in options.items() if k != "preview"}:
+            return options            # only the setup page's preview switch: OBS stays as it is
         try:
             bridge._send({"type": "obs_updated", "obs": options})
         except Exception:  # noqa: BLE001
@@ -363,6 +374,9 @@ def start_error_reports(mode: str, chart_state: dict, state_lock, notify):
         with state_lock:
             info = chart_state.get("map_info")
         out = {"Skin": current_skin()}
+        check = platform_compat._ENGINE_CHECK
+        if check:
+            out["Engine"] = ", ".join("%s=%s" % (k, v) for k, v in check.items())
         if info is not None:
             out["Map"] = "%s - %s [%s] %s x%s" % (info.artist, info.title, info.version,
                                                  info.mod_label or "NM", info.mod_speed)

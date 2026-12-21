@@ -631,6 +631,9 @@ body.green-screen .px-light { display: none; }
   50%      { background: rgb(var(--a)); transform: skewX(-20deg) translateY(-2px); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .px-hud * { animation: none !important; transition: none !important; }
+/* "Reduce Motion" in the settings: everything jumps to where it ends.  Not
+   "animation: none": an element that fades in would then never show. */
+html.reduce-motion .px-hud * {
+  animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important; transition-delay: 0s !important;
 }

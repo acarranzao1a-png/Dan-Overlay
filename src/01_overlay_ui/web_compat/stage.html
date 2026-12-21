@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DanOverlay</title>
 <link rel="icon" href="/logo.ico" type="image/x-icon">
+<script>
+  // Inside the (dark) setup page a frame of another colour scheme gets an
+  // opaque white backdrop: the preview takes the page's scheme before it paints.
+  if (/[?&]preview=1(&|$)/.test(location.search)) document.documentElement.style.colorScheme = "dark";
+</script>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
   #wrap { position: absolute; left: 0; top: 0; background: transparent; }
@@ -66,10 +71,11 @@
 /* stage.html — the "window" a skin lives in when shown in OBS, tosu or a tab.
  *
  * Modes (URL ?scale=free|locked|fill, default free):
- *   free    exact skin size (or custom dragged size in Interact); drag freely
- *   locked  fixed aspect ratio; auto-fits source (or custom dragged box in Interact)
- *           while overlay.js raises its own CSS zoom for crisp resolution
- *   fill    fills the entire source freely (width and height independent)
+ *   free    "Exact": the skin's own size (or custom dragged size in Interact)
+ *   locked  "Fit": as big as the source allows, same proportions, centred;
+ *           overlay.js raises its own CSS zoom for crisp resolution
+ *   fill    "Stretch": the picture of the Fit box stretched to the whole
+ *           source, like stretching an image (the skin's layout never changes)
  *
  * When loaded from tosu (&tosu=1), interactive resize changes made inside tosu's
  * Interact window are persisted per-skin and broadcast over SSE so the live
@@ -81,8 +87,16 @@
   var urlMode = rawScale === "locked" ? "locked" : (rawScale === "fill" ? "fill" : "free");
   var tosuMode = urlMode;
   var mode = urlMode;
-  var lockFromUrl = mode === "locked";
+  var lockFromUrl = mode !== "free";
   var syncTosu = params.get("tosu") === "1";
+  // The skin's own frame stays hidden in the preview until it has painted
+  // (an empty frame in a dark page is white for a moment).
+  if (params.get("preview") === "1") {
+    document.getElementById("win").style.visibility = "hidden";
+    document.getElementById("win").addEventListener("load", function () {
+      setTimeout(function () { document.getElementById("win").style.visibility = ""; }, 150);
+    });
+  }
 
   var wrap = document.getElementById("wrap");
   var win = document.getElementById("win");
@@ -129,7 +143,7 @@
   }
 
   function updateHud(w, h) {
-    btnMode.textContent = mode.toUpperCase();
+    btnMode.textContent = mode === "fill" ? "FREE" : (mode === "free" ? "EXACT" : "LOCKED");
     btnMode.classList.toggle("on", mode === "locked");
     hudDim.textContent = w + "×" + h;
   }
@@ -141,10 +155,7 @@
     if (modalSize) {
       return { w: Math.min(modalSize.w, W), h: Math.min(modalSize.h, H) };
     }
-    if (mode === "fill") {
-      return { w: W, h: H };
-    }
-    if (mode === "locked") {
+    if (mode === "locked" || mode === "fill") {
       var mx = maxLockedSize(W, H);
       var sc = (lockScale > 0 && lockScale <= 1) ? lockScale : 1;
       var lw = Math.max(160, Math.round(mx.w * sc));
@@ -162,9 +173,22 @@
 
   function layout() {
     var sz = computeSize();
+    var W = Math.max(1, window.innerWidth || 800);
+    var H = Math.max(1, window.innerHeight || 450);
     wrap.style.width = sz.w + "px";
     wrap.style.height = sz.h + "px";
-    updateHud(sz.w, sz.h);
+    var left = 0, top = 0, stretch = "";
+    if (!modalSize && mode === "locked" && lockScale === 1) {
+      left = Math.round((W - sz.w) / 2);           // Fit: centred, empty space shared
+      top = Math.round((H - sz.h) / 2);
+    } else if (!modalSize && mode === "fill") {
+      stretch = "scale(" + (W / sz.w).toFixed(5) + "," + (H / sz.h).toFixed(5) + ")";
+    }
+    wrap.style.left = left + "px";
+    wrap.style.top = top + "px";
+    wrap.style.transformOrigin = "0 0";
+    wrap.style.transform = stretch;
+    updateHud(mode === "fill" && !modalSize ? W : sz.w, mode === "fill" && !modalSize ? H : sz.h);
     if (mode === "locked" || mode === "fill") {
       sendInner({ compat: "sync_zoom" });
     }
@@ -201,7 +225,7 @@
       }
     }
     if (mode !== prevMode) {
-      sendInner({ compat: mode === "locked" ? "lock" : "unlock" });
+      sendInner({ compat: mode === "free" ? "unlock" : "lock" });
       if (mode === "free") sendInner({ compat: "reset_zoom" });
     }
     layout();
@@ -209,8 +233,8 @@
 
   function applyMode(next, persist) {
     mode = next === "locked" ? "locked" : (next === "fill" ? "fill" : "free");
-    if (mode === "locked") {
-      sendInner({ compat: "lock" });
+    if (mode !== "free") {
+      sendInner({ compat: "lock" });         // Fit and Stretch: crisp zoom inside
     } else {
       sendInner({ compat: "unlock" });
       if (mode === "free" && !freeSize) {
@@ -239,7 +263,7 @@
 
   // Toggle Free <-> Locked directly from the hover button (same as pressing R)
   btnMode.addEventListener("click", function () {
-    var next = mode === "locked" ? "free" : "locked";
+    var next = mode === "locked" ? "fill" : "locked";
     applyMode(next, true);
   });
 
@@ -250,7 +274,7 @@
     modalSize = null;
     preModalWrap = null;
     mode = tosuMode;
-    sendInner({ compat: mode === "locked" ? "lock" : "unlock" });
+    sendInner({ compat: mode === "free" ? "unlock" : "lock" });
     if (mode === "free") sendInner({ compat: "reset_zoom" });
     layout();
     persistStage(null);
@@ -340,6 +364,7 @@
       toLoader({ danoverlay: "skin", skin: String(m.skin) });
       return;
     } else if (m.compat === "mode") {
+      if (m.auto && mode === "fill") return;      // Stretch zooms like Fit inside
       var next = m.mode === "locked" ? "locked" : "free";
       var changed = next !== mode;
       mode = next;
@@ -358,7 +383,7 @@
       base = { w: 700, h: 320 };
       persistStage(null);
     } else if (m.compat === "ready") {
-      if (mode === "locked" || lockFromUrl) {
+      if (mode !== "free" || lockFromUrl) {
         lockFromUrl = false;
         sendInner({ compat: "lock" });
       }

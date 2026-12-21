@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0-beta.1"
+APP_VERSION = "4.0-beta.2"
 GITHUB_REPO = "acarranzao1a-png/Dan-Overlay"
 
 
@@ -141,6 +141,7 @@ _PREF_DEFAULTS = {
     "update_auto_check": True,           # check GitHub Releases silently on startup
     "update_include_prereleases": False, # also check GitHub prereleases (Preview / Beta)
     "update_skipped_version": "",        # version tag the user chose to skip
+    "engine_reset_40": False,            # settings of 3.x moved to the 4.0 engine once
 }
 
 
@@ -167,9 +168,9 @@ def load_prefs() -> dict:
 
 
 OBS_CHOICES = {
-    "background": ("transparent", "text", "map"),
+    "background": ("text", "map"),      # "transparent" of older versions reads as text
     "layout": ("default", "expanded", "simplified", "compact"),
-    "scale": ("free", "locked", "fill"),
+    "scale": ("locked", "fill"),        # Locked / Free; the "free" (exact) of before reads as Locked
 }
 
 
@@ -180,12 +181,16 @@ def obs_options() -> dict:
     out = {"skin": skin if skin.isdigit() else "app"}
     for key, choices in OBS_CHOICES.items():
         out[key] = saved.get(key) if saved.get(key) in choices else choices[0]
+    out["preview"] = saved.get("preview") == "on"
     return out
 
 
 def set_obs_options(changes: dict) -> dict:
     merged = {**obs_options(), **{k: v for k, v in dict(changes or {}).items()
                                   if k == "skin" or k in OBS_CHOICES}}
+    if "preview" in (changes or {}):
+        merged["preview"] = bool(changes["preview"])
+    merged["preview"] = "on" if merged.get("preview") else "off"
     save_prefs(obs={k: str(v) for k, v in merged.items()})
     return obs_options()
 
@@ -198,6 +203,101 @@ def save_prefs(**changes) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
     return prefs
+
+
+# ── the engine that runs, on this computer ───────────────────────────────────
+
+def move_to_current_engine() -> bool:
+    """Once, on the first start of 4.0: settings written by 3.x that chose the
+    old "legacy" engine move to ISOR Rewrite, the engine 4.0 is made for.
+    Choosing Legacy again afterwards is respected."""
+    import json
+    if load_prefs().get("engine_reset_40"):
+        return False
+    changed = False
+    path = settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        if isinstance(data, dict) and str(data.get("engine", "isor")).lower() != "isor":
+            data["engine"] = "isor"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            changed = True
+    except (OSError, ValueError):
+        pass
+    try:
+        save_prefs(engine_reset_40=True)
+    except OSError:
+        pass
+    return changed
+
+
+_ENGINE_CHECK: dict | None = None
+
+
+def engine_check(refresh: bool = False) -> dict:
+    """What actually runs here: the same exe can show other numbers on another
+    computer only if one of these differs.  Cheap (well under a second)."""
+    global _ENGINE_CHECK
+    if _ENGINE_CHECK is not None and not refresh:
+        return _ENGINE_CHECK
+    import json
+    import subprocess
+    out: dict = {"version": APP_VERSION, "engine": "isor"}
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8"))
+        out["engine"] = str(data.get("engine", "isor") or "isor").lower()
+    except (OSError, ValueError, AttributeError):
+        pass
+    no_window = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if IS_WINDOWS else {}
+    try:
+        import isor_engine
+        model = isor_engine._resolve_model_path()
+        out["model"] = os.path.isfile(model)
+        from isor_core.native_bridge import has_native_core
+        out["native"] = bool(has_native_core())
+    except Exception as exc:  # noqa: BLE001
+        out["model"] = False
+        out["native"] = False
+        out["isor_error"] = str(exc)[:200]
+    try:
+        import minacalc_bridge
+        msd = minacalc_bridge._CLI_PATH
+        out["msd"] = False
+        if msd:
+            sample = b'[{"notes":1,"time":0.0},{"notes":2,"time":0.1},{"notes":4,"time":0.2},{"notes":8,"time":0.3}]'
+            res = subprocess.run([msd], input=sample, capture_output=True, timeout=15, **no_window)
+            out["msd"] = res.returncode == 0 and b"overall" in res.stdout
+    except Exception as exc:  # noqa: BLE001
+        out["msd"] = False
+        out["msd_error"] = str(exc)[:200]
+    try:
+        import display_scores
+        out["msd527"] = os.path.isfile(display_scores._MSD527)
+        qsr = display_scores._QSR
+        out["qsr"] = os.path.isfile(qsr) and (not IS_WINDOWS or _dotnet8_installed() or _self_contained(qsr))
+    except Exception:  # noqa: BLE001
+        out["msd527"] = out["qsr"] = False
+    out["ok"] = bool(out["engine"] == "isor" and out.get("model") and out.get("msd"))
+    _ENGINE_CHECK = out
+    return out
+
+
+def _self_contained(qsr_path: str) -> bool:
+    return os.path.isfile(os.path.join(os.path.dirname(qsr_path), "coreclr.dll"))
+
+
+def _dotnet8_installed() -> bool:
+    roots = [os.environ.get("DOTNET_ROOT", ""),
+             os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "dotnet"),
+             os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), "dotnet")]
+    for root in roots:
+        folder = os.path.join(root, "shared", "Microsoft.NETCore.App") if root else ""
+        try:
+            if folder and any(name.split(".")[0] in ("8", "9", "10") for name in os.listdir(folder)):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 # ── how to launch this very program again (autostart, menu entry) ────────────

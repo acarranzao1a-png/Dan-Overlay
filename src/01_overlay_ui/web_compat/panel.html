@@ -183,7 +183,7 @@ h1 em { font-style: normal; background: var(--g); background-size: 160% 100%; -w
 .sub b { color: var(--ink); }
 
 /* Live state, as the site's compatibility list: four-pixel bar, term, value */
-.status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px clamp(18px, 2.4vw, 40px); margin-top: clamp(36px, 4.4vw, 64px); }
+.status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px clamp(18px, 2.4vw, 40px); margin-top: clamp(36px, 4.4vw, 64px); }
 .status > div { padding-top: 14px; border-top: 4px solid var(--a); transition: border-color var(--t2); }
 .status > div.off { border-top-color: var(--line); }
 .status dt { font-size: .875rem; font-weight: 600; color: var(--dim); }
@@ -331,6 +331,7 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
         <div id="stAppBox"><dt>DanOverlay</dt><dd id="stApp"><i class="dot"></i>Checking…</dd></div>
         <div id="stGameBox" class="off"><dt>Game</dt><dd id="stGame"><i class="dot"></i>…</dd></div>
         <div id="stClientsBox" class="off"><dt>Overlays open</dt><dd id="stClients">…</dd></div>
+        <div id="stEngineBox" class="off"><dt>Engine</dt><dd id="stEngine">…</dd></div>
       </dl>
     </div>
   </section>
@@ -613,7 +614,11 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
 
   // Startup
   function applySetup(s) {
-    $("startChoice").hidden = !s.windows;
+    // Linux: the window is a browser app window and needs the server
+    var modes = s.modes || ["window", "background", "window_only"];
+    document.querySelectorAll("#startChoice .radio-card").forEach(function (c) {
+      c.hidden = modes.indexOf(c.getAttribute("data-card")) === -1;
+    });
     modeNow = s.start;
     showMode(modeNow);
     $("autostart").checked = !!s.autostart;
@@ -681,11 +686,27 @@ h2 { font-family: var(--fd); font-stretch: 125%; font-size: clamp(2rem, 1.1rem +
       cell("stApp", "on", "Running", true);
       cell("stGame", on ? "on" : "warn", game.osu ? "osu! running" : game.etterna ? "Etterna running" : "Not detected", !!on);
       cell("stClients", null, String(clients), clients > 0);
+      showEngine(info.engine);
     }).catch(function () {
       cell("stApp", "", modeNow === "window_only" ? "OBS / tosu off" : "Not running", false);
       cell("stGame", "", "Unknown", false);
       cell("stClients", null, "0", false);
     });
+  }
+  // What runs on this computer: the same exe shows other numbers elsewhere
+  // only when one of these differs (platform_compat.engine_check)
+  function showEngine(e) {
+    if (!e) { cell("stEngine", null, "Checking…", false); return; }
+    var missing = [];
+    if (e.engine !== "isor") missing.push("Legacy engine chosen");
+    if (!e.model) missing.push("ISOR model missing");
+    if (!e.msd) missing.push("MinaCalc not starting");
+    if (!e.qsr) missing.push("QSR needs .NET 8");
+    var text = e.engine === "isor" ? "ISOR Rewrite" : "Legacy";
+    cell("stEngine", e.ok ? (missing.length ? "warn" : "on") : "", text + (missing.length ? " · " + missing[0] : ""), true);
+    $("stEngineBox").title = "v" + e.version + " · native core " + (e.native ? "on" : "off (slower, same numbers)") +
+      " · MinaCalc " + (e.msd ? "ok" : "missing") + " · MSD 5.2.7 " + (e.msd527 ? "ok" : "missing") +
+      " · QSR " + (e.qsr ? "ok" : "off: install the .NET 8 runtime");
   }
   refresh();
   setInterval(refresh, 5000);

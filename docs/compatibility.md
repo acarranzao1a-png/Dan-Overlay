@@ -59,13 +59,18 @@ rewrites `settings.json` as a whole, so extra keys there would be lost.
 
 In the app every skin lives in a window of its own size. In a browser source
 the same happens: the page is a "stage" that holds the skin in a window-sized
-frame, top-left, instead of stretching it over the whole source
-(`web_compat/stage.html`). It reproduces both resize modes of the app:
+frame instead of laying it out again over the whole source
+(`web_compat/stage.html`). The OBS menu and tosu offer two sizes, Locked and
+Free:
 
 | Mode | URL | What happens |
 |---|---|---|
-| Free (default) | (nothing) | the window has the size the skin asks for (`set_window_size`, the sizes in `skin_dimensions.json`), exactly as in the app |
-| Locked | `?scale=locked` | the aspect ratio is fixed and the window grows to fit the source; overlay.js raises its own zoom, as when you press the resize key in the app, so the layout stays the same and gains resolution |
+| Locked (OBS default) | `?scale=locked` | the aspect ratio is fixed and the window grows to fit the source, centred; overlay.js raises its own zoom, as when you press the resize key in the app, so the layout stays the same and gains resolution |
+| Free | `?scale=fill` | the Locked picture stretched to the whole source, like stretching an image: the layout never changes, only its proportions |
+| (a plain browser tab) | (nothing) | the window has the size the skin asks for (`set_window_size`, the sizes in `skin_dimensions.json`), in the top-left corner, exactly as in the app |
+
+The source's size is set in OBS with the Browser source's Width and Height.
+Dragging its red frame in OBS scales the finished picture, whatever the mode.
 
 Pressing the resize key inside the page still switches modes, as in the app.
 
@@ -114,8 +119,7 @@ the port is already taken, the `.exe` says so in a message box.
 |---|---|
 | `http://127.0.0.1:24051/` | the skin chosen in DanOverlay, and it keeps following it when you change it (from the window, the panel or a tab) |
 | `http://127.0.0.1:24051/ui-9/index.html` | a fixed skin (`/index.html` is skin 1, `/ui-N/index.html` skin N) |
-| add `?transparent=1` | no page / map background; the skin's own panels stay |
-| add `?transparent=text` | text only: the skins' panels and glows are removed too |
+| add `?transparent=text` | text only: no map background, and the skins' panels and glows are removed too (`?transparent=1`, without the map but with the panels, still works for old links) |
 | `http://127.0.0.1:24051/__compat/panel.html` | every skin with its URLs and OBS size |
 
 Two OBS sources can show two different skins at once.
@@ -124,15 +128,18 @@ Two OBS sources can show two different skins at once.
 
 Add a **Browser source**, paste a URL from the table, and set the width and
 height shown in the panel (the skin's largest layout; smaller layouts leave the
-rest of the source transparent). OBS draws transparent pages over the scene,
-so `?transparent=1` gives text-only overlays.
+rest of the source transparent). OBS draws transparent pages over the scene.
+The setup page's OBS menu has a live preview (off until you turn it on, and
+paused while the page is hidden) and the overlay's own settings for the chosen
+skin: background blur and brightness, logo, dan size and that skin's extras.
+They are the same settings as the window's.
 
 ### tosu
 
 Copy `tosu_overlay/DanOverlay` (shipped as `dist/tosu_overlay/DanOverlay`) into
 tosu's `static` folder. It appears in tosu's dashboard with its settings:
-skin (or "Same as DanOverlay"), background (transparent, text only or map
-background), and the DanOverlay address/port. It is a small
+skin (or "Same as DanOverlay"), background (text only or map background; an
+older "Transparent" choice shows as text only), and the DanOverlay address/port. It is a small
 loader: it shows the overlay served by the DanOverlay app and, when the app is
 not running, a short message until it is.
 

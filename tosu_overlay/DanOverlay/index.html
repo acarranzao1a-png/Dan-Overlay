@@ -31,7 +31,7 @@
 (function () {
   "use strict";
   var defaults = { skin: "Same as DanOverlay", layout: "Default (Collapsed / Full)",
-                   background: "Transparent", scaling: "Free",
+                   background: "Text only", scaling: "Locked",
                    host: "127.0.0.1", port: 24051 };
   var cfg = Object.assign({}, defaults);
   var frame = document.getElementById("frame");
@@ -70,10 +70,12 @@
     var bg = String(cfg.background || "").toLowerCase();
     var q = ["tosu=1"];
     if (bg.indexOf("text") !== -1) q.push("transparent=text");
-    else if (bg.indexOf("transparent") !== -1) q.push("transparent=1");
+    else if (bg.indexOf("transparent") !== -1) q.push("transparent=text");   // older choice
+    // Two sizes: Locked, and Free (stretch).  "Fill" of older versions is the
+    // stretch; their plain "Free" (exact size) is Locked now.
     var sc = String(cfg.scaling || "").toLowerCase();
-    if (sc.indexOf("locked") !== -1) q.push("scale=locked");
-    else if (sc.indexOf("fill") !== -1) q.push("scale=fill");
+    if (sc.indexOf("stretch") !== -1 || sc.indexOf("fill") !== -1) q.push("scale=fill");
+    else q.push("scale=locked");
     var ly = String(cfg.layout || "").toLowerCase();
     if (ly.indexOf("expanded") !== -1) q.push("layout=expanded");
     else if (ly.indexOf("simplified") !== -1) q.push("layout=simplified");
@@ -132,7 +134,7 @@
       });
       if (label) saveTosuSetting("skin", label);
     } else if (m.danoverlay === "scaling") {
-      var v = m.mode === "locked" ? "Locked" : (m.mode === "fill" ? "Fill" : "Free");
+      var v = m.mode === "fill" ? "Free (stretch)" : "Locked";
       if (String(cfg.scaling || "") !== v) saveTosuSetting("scaling", v);
     }
   });

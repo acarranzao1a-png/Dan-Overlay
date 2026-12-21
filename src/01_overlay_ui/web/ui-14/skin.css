@@ -413,6 +413,9 @@ html[data-graph="off"] .cx-hud.expanded .nm-map,
 html[data-course="on"] #progressWrap,
 html[data-course="on"] #pausedOverlay { display: none !important; }   /* it shows pauses itself */
 
-@media (prefers-reduced-motion: reduce) {
-  .cx-hud * { animation: none !important; transition: none !important; }
+/* "Reduce Motion" in the settings: everything jumps to where it ends.  Not
+   "animation: none": an element that fades in would then never show. */
+html.reduce-motion .cx-hud * {
+  animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important; transition-delay: 0s !important;
 }

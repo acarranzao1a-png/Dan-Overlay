@@ -130,4 +130,4 @@
 .expanded > .rs .rs-dan[data-len="l"] { font-size: 13px; }
 .expanded > .rs .rs-sub { font-size: 10px; margin-top: 5px; }
 
-@media (prefers-reduced-motion: reduce) { .rs, .rs * { animation: none !important; transition: none !important; } }
+html.reduce-motion .rs, html.reduce-motion .rs * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }

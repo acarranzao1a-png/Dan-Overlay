@@ -574,6 +574,9 @@ let _settings = {
   pulseBg: true,     // skins 13 and 14: the map background pulses with the beat
   pulseBgPower: 50,  // skins 13 and 14: how strong that pulse is, 0-100
   showGraph: true,   // skin 14: note density graph in the normal view
+  // Off: every animation plays.  Windows' "best performance" setting asks
+  // pages for less motion; that is no reason to drop the overlay's own.
+  reduceMotion: false,
   neverShowTutorial: false,
   windowWidth: null,   // explicit window width in px (null = use default / drag resize)
   windowHeight: null,  // explicit window height in px
@@ -668,6 +671,7 @@ async function _loadSettings() {
     if (typeof saved.pulseBg === "boolean") _settings.pulseBg = saved.pulseBg;
     if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
+    if (typeof saved.reduceMotion === "boolean") _settings.reduceMotion = saved.reduceMotion;
     if (typeof saved.neverShowTutorial === "boolean") _settings.neverShowTutorial = saved.neverShowTutorial;
     if (typeof saved.windowWidth === "number") _settings.windowWidth = saved.windowWidth;
     if (typeof saved.windowHeight === "number") _settings.windowHeight = saved.windowHeight;
@@ -756,6 +760,7 @@ function _applySettings() {
   document.documentElement.dataset.pulseBg = _settings.pulseBg === false ? "off" : "on";
   document.documentElement.dataset.pulseBgPower = String(_settings.pulseBgPower ?? 50);
   document.documentElement.dataset.graph = _settings.showGraph === false ? "off" : "on";
+  document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   if (typeof window.__danSkinVizRefresh === "function") window.__danSkinVizRefresh();
 
   const ui6SettingsWrap = document.getElementById("cfgUi6Settings");
@@ -4442,7 +4447,7 @@ function _ensureRunModeStyles() {
   const st = document.createElement("style");
   st.id = "danRunModeStyles";
   st.textContent = `
-    .run-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .run-modes { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; }
     .run-mode, .run-panel { box-sizing: border-box; min-height: 38px; padding: 8px 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; background: none; color: var(--text-soft, #b4bdd2); font: 600 12px/1.25 inherit; font-family: inherit; text-align: center; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
     .run-mode:hover, .run-panel:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.28); color: var(--text-main, #f6f7fb); }
     .run-mode:focus-visible, .run-panel:focus-visible { outline: 2px solid var(--dan-primary, #ff6a3d); outline-offset: 2px; }
@@ -4473,7 +4478,8 @@ async function _renderRunModeSection() {
     sec.id = "cfgRunModeSection";
     sec.innerHTML = '<p class="cfg-section-title">Show DanOverlay in</p>' +
       '<div class="run-modes" role="group" aria-label="Show DanOverlay in">' +
-        _RUN_MODES.map(([id, label]) => `<button type="button" class="run-mode" data-mode="${id}">${label}</button>`).join("") +
+        _RUN_MODES.filter(([id]) => !state.modes || state.modes.includes(id))
+          .map(([id, label]) => `<button type="button" class="run-mode" data-mode="${id}">${label}</button>`).join("") +
       '</div>' +
       '<div class="run-foot"><p class="cfg-section-hint" aria-live="polite"></p>' +
         '<button type="button" class="run-panel">Open the control panel</button></div>';
@@ -4492,7 +4498,8 @@ function _showRunMode(state) {
   if (!sec || !state) return;
   sec.querySelector(".run-modes").removeAttribute("aria-busy");
   sec.querySelectorAll(".run-mode").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
-  sec.querySelector(".cfg-section-hint").textContent = state.status === "error" ? state.message : _RUN_MODE_HINT;
+  sec.querySelector(".cfg-section-hint").textContent = state.status === "error" ? state.message
+    : state.window_kind === "browser" ? "Changes right away. On Linux the window is a Chrome / Chromium app window." : _RUN_MODE_HINT;
 }
 
 async function _setRunMode(mode) {
@@ -6250,6 +6257,10 @@ function _ensureVisualCfgControls() {
       : '') +
     '<div class="cfg-row"><label class="cfg-label" for="cfgGreenScreenChk">Green Screen Mode</label>' +
       '<label class="cfg-toggle"><input type="checkbox" id="cfgGreenScreenChk">' +
+      '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgReduceMotionChk">Reduce Motion' +
+      '<span class="cfg-label-hint">Results and courses appear without animating</span></label>' +
+      '<label class="cfg-toggle"><input type="checkbox" id="cfgReduceMotionChk">' +
       '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>';
   while (wrap.firstChild) visualSec.appendChild(wrap.firstChild);
   // Skins 13 and 14: their music switches get their own section, right after Visual
@@ -6299,6 +6310,15 @@ function _ensureVisualCfgControls() {
     powSlider.addEventListener("input", () => setPow(powSlider.value));
     powSlider.addEventListener("change", () => { setPow(powSlider.value); void _saveSettings(); });
     powNum.addEventListener("change", () => { setPow(powNum.value); void _saveSettings(); });
+  }
+  const motionChk = document.getElementById("cfgReduceMotionChk");
+  if (motionChk) {
+    motionChk.checked = _settings.reduceMotion === true;
+    motionChk.addEventListener("change", () => {
+      _settings.reduceMotion = motionChk.checked;
+      _applySettings();
+      void _saveSettings();
+    });
   }
   // Skin 13 switches apply and save at once, like Green Screen
   [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {

@@ -83,7 +83,8 @@
     load_settings: function () { return call("load_settings"); },
     save_settings: function (json) { return call("save_settings", [json]); },
     get_skin_dimensions: function () { return call("get_skin_dimensions"); },
-    want_spectrum: function () { return call("want_spectrum"); },
+    // the setup page's small preview does not keep the 128-band spectrum busy
+    want_spectrum: function () { return params.get("preview") === "1" ? resolved(false) : call("want_spectrum"); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },
     get_update_state: function () { return call("get_update_state"); },
@@ -165,6 +166,7 @@
   };
 
   window.pywebview = { api: api, __compat: true };
+  if (params.get("preview") === "1") document.documentElement.style.colorScheme = "dark";   // see stage.html
   document.documentElement.classList.add("compat-browser");
   (function () {
     var css = document.createElement("link");
@@ -369,7 +371,7 @@
       // the OBS menu changed: the /obs page opens again with the new choices
       if (params.get("obs") === "1") {
         try { localStorage.setItem("danOverlay_skipIntro", "1"); } catch (_) { }
-        (FRAMED ? window.parent : window).location.replace("/obs");
+        (FRAMED ? window.parent : window).location.replace(params.get("preview") === "1" ? "/obs?preview=1" : "/obs");
       }
       return;
     }

@@ -27,7 +27,7 @@
 
   function create(hud) {
     const L = root.DanLevels;
-    const canAnimate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const canAnimateNow = () => !document.documentElement.classList.contains("reduce-motion");
     const el = document.createElement("div");
     el.className = "rs";
     el.setAttribute("aria-hidden", "true");
@@ -61,7 +61,7 @@
     const reform = (i, q) => ({ img: L.image(i), look: L.LOOK[i], q, title: i < 10 ? `${L.DAN[i].toUpperCase()} DAN` : L.DAN[i].toUpperCase(), sub: q >= 0 ? L.QUINT[q][1] : "" });
 
     function land(box, strong) {
-      if (!canAnimate) return;
+      if (!canAnimateNow()) return;
       box.querySelector(".rs-emb").animate([
         { transform: "scale(1.7)", filter: "blur(8px) brightness(2.6)", opacity: 0 },
         { transform: "scale(.9)", filter: "blur(0) brightness(1.7)", opacity: 1, offset: 0.5 },
@@ -75,7 +75,7 @@
     // slanted ticks burst out of the word: more of them the better the result
     function burst(power) {
       bits.textContent = "";
-      if (!canAnimate || !power) return;
+      if (!canAnimateNow() || !power) return;
       const n = 8 * power + 4, w = el.clientWidth;
       for (let i = 0; i < n; i++) {
         const b = document.createElement("i"), ang = (i / n) * Math.PI * 2 + Math.random() * 0.4;
@@ -90,7 +90,7 @@
     }
     const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%</small>`; };
     function countAcc(to, id) {
-      if (!canAnimate) { writeAcc(to); return; }
+      if (!canAnimateNow()) { writeAcc(to); return; }
       const t0 = performance.now(), from = Math.max(0, to - 12);
       const tick = (t) => {
         if (id !== run) return;
@@ -124,7 +124,7 @@
       if (known) paint(mapEl, r.map);
       el.classList.add("show");
       el.removeAttribute("aria-hidden");
-      if (canAnimate) {
+      if (canAnimateNow()) {
         word.animate(r.failed
           ? [{ opacity: 0, transform: "translateX(-9px)" }, { opacity: 1, transform: "translateX(8px)", offset: 0.25 }, { transform: "translateX(-5px)", offset: 0.5 }, { transform: "translateX(3px)", offset: 0.75 }, { transform: "none" }]
           : [{ opacity: 0, transform: "scale(1.7)", filter: "blur(10px) brightness(2.2)" }, { opacity: 1, transform: "scale(.96)", filter: "blur(0) brightness(1.5)", offset: 0.55 }, { opacity: 1, transform: "none", filter: "none" }],
@@ -150,7 +150,7 @@
         paint(you, reform(now.i, now.q));
         land(you, true);
       };
-      if (!canAnimate || !steps) { later(end, canAnimate ? 900 : 0); return; }
+      if (!canAnimateNow() || !steps) { later(end, canAnimateNow() ? 900 : 0); return; }
       for (let k = 1; k < steps; k++) later(() => { if (id === run) paint(you, reform(from + dir * k, -1)); }, 900 + k * 130);
       later(end, 900 + steps * 130);
     }

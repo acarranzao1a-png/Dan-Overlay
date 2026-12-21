@@ -41,8 +41,8 @@
   if (!hud) return;
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const canAnimate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const MOTION = canAnimate ? 1 : 0.3;
+  // "Reduce Motion" in the settings (never the Windows animation setting)
+  const canAnimateNow = () => !document.documentElement.classList.contains("reduce-motion");
   const beatOn = () => root.dataset.pulseBeat !== "off";
   const bgOn = () => root.dataset.pulseBg !== "off";
   const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -98,7 +98,7 @@
 
   // Website "land": the emblem drops in bright and blurred, the glow flares, two rings
   function land(wrap) {
-    if (!canAnimate) return;
+    if (!canAnimateNow()) return;
     const e = wrap.querySelector(".cx-emb"), g = wrap.querySelector(".cx-glow");
     e.animate([
       { transform: "scale(1.6)", filter: "blur(10px) brightness(2.6)", opacity: 0 },
@@ -111,13 +111,13 @@
       { duration: 700 + i * 120, delay: 60 + i * 110, easing: EASE, fill: "backwards" }));
   }
   function pop(wrap) {
-    if (!canAnimate) return;
+    if (!canAnimateNow()) return;
     wrap.querySelector(".cx-emb").animate([{ transform: "scale(.82)", filter: "brightness(1.9)" }, { transform: "scale(1)", filter: "none" }],
       { duration: 420, easing: "cubic-bezier(.2,.9,.3,1.4)" });
     wrap.querySelector(".cx-ring").animate([{ opacity: 0.7, transform: "scale(.8)" }, { opacity: 0, transform: "scale(1.9)" }], { duration: 600, easing: EASE });
   }
   function ringOut(wrap, s) {
-    if (!canAnimate) return;
+    if (!canAnimateNow()) return;
     wrap.querySelectorAll(".cx-ring")[1].animate([{ opacity: 0.75 * s, transform: "scale(.85)" }, { opacity: 0, transform: `scale(${(1.6 + 0.4 * s).toFixed(2)})` }],
       { duration: 620, easing: EASE });
   }
@@ -378,7 +378,7 @@
   function buildNormalGraph(wipe) {
     if (!curve || !course) return;
     nmGraph.build((course.first_ms || 0) - 1000, (course.last_ms || 0) + 1000);
-    if (!wipe || !canAnimate) { nmGraph.reveal = 1; nmGraph.draw(drawMs(), true); return; }
+    if (!wipe || !canAnimateNow()) { nmGraph.reveal = 1; nmGraph.draw(drawMs(), true); return; }
     const g = G, t0 = performance.now();
     nmGraph.reveal = 0;
     const step = (t) => {
@@ -455,7 +455,7 @@
       csGraph.draw(drawMs(), true);
       cv.style.opacity = 1;
     };
-    if (now || !canAnimate) build(); else { cv.style.opacity = 0; setTimeout(build, 200); }
+    if (now || !canAnimateNow()) build(); else { cv.style.opacity = 0; setTimeout(build, 200); }
   }
   new ResizeObserver(() => { if (courseOn && V.view !== -1) { const v = V.view; V.view = -1; setView(v, true); } }).observe($("cs-graph"));
 
@@ -626,7 +626,7 @@
       el.innerHTML = `${(o.acc * e).toFixed(2)}<small>%</small>`;
       if (f < 1 && fin.classList.contains("show")) requestAnimationFrame(count);
     };
-    if (canAnimate) requestAnimationFrame(count); else el.innerHTML = `${o.acc.toFixed(2)}<small>%</small>`;
+    if (canAnimateNow()) requestAnimationFrame(count); else el.innerHTML = `${o.acc.toFixed(2)}<small>%</small>`;
     clearTimeout(finTimer);
     finTimer = setTimeout(hideFinal, 12000);
   }
@@ -679,7 +679,7 @@
     if (courseOn) {
       csGraph.draw(drawMs(), true);
       const s = $("cs-status");
-      if (canAnimate) s.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
+      if (canAnimateNow()) s.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
     }
     wake();
   }
@@ -864,7 +864,7 @@
   const paintBg = window.BeatGrid.background({ art, scrim, light });
   let lastWrap = null;
   function applyPulse() {
-    const k = kick * MOTION, wrap = courseOn ? pfWrap : nmWrap;
+    const k = kick * (canAnimateNow() ? 1 : 0.3), wrap = courseOn ? pfWrap : nmWrap;
     if (lastWrap && lastWrap !== wrap) beat(lastWrap, 0);
     lastWrap = wrap;
     beat(wrap, beatOn() ? k : 0);

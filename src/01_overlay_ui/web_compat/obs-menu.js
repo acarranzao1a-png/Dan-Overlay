@@ -6,15 +6,30 @@
   "use strict";
   var TEXT = {
     background: ["Background", {
-      transparent: ["Transparent", "The skin with its panel, no map behind"],
-      text: ["Text only", "No panel either: only letters and numbers"],
-      map: ["Map", "With the map's background"] }],
+      text: ["Text only", "Only letters and numbers, over the game"],
+      map: ["Map", "The skin with the map's background"] }],
     layout: ["Format", { "default": ["Normal"], expanded: ["Wide"], simplified: ["Simple"], compact: ["Compact"] }],
     scale: ["Size", {
-      free: ["Exact", "The skin's own size"],
-      locked: ["Fit", "As big as the source, same proportions"],
-      fill: ["Stretch", "Fills the whole source"] }],
+      locked: ["Locked", "Keeps its shape and grows with the source, sharp, like Locked in the app"],
+      fill: ["Free", "Stretches with the source, like a picture"] }],
   };
+  // the overlay's own settings (the same as in the window), by skin
+  var LOOK = [
+    ["blur", "Background blur", 0, 100, 0.5, 40, "map"], ["brightness", "Background brightness", 0, 100, 0.5, 82.35, "map"],
+    ["logoSize", "Logo size", 0, 100, 1, 50], ["logoOpacity", "Logo opacity", 0, 100, 1, 14],
+    ["danScale", "Dan size", 0, 100, 1, 50],
+    ["broadcastBorderBright", "Border brightness", 0, 100, 1, 75, "", "5"], ["broadcastBorderThick", "Border thickness", 0, 20, 1, 1, "", "5"],
+    ["showGraph", "Density graph", null, null, null, true, "", "14"],
+    ["pulseBeat", "Beat pulse", null, null, null, true, "", "13 14"], ["pulseBars", "Audio visualizer", null, null, null, true, "", "13"],
+    ["pulseBg", "Background pulse", null, null, null, true, "map", "13 14"],
+    ["pulseBgPower", "Background pulse strength", 0, 100, 5, 50, "map", "13 14"],
+    ["pulseOffset", "Sync offset (ms)", -250, 250, 5, 0, "", "13 14"],
+    ["ui6_no_vignette", "No vignette", null, null, null, false, "", "6"], ["ui6_simple_mode", "Simple mode", null, null, null, false, "", "6"],
+    ["ui6_outlines", "Outlines", null, null, null, false, "", "6"],
+    ["reduceMotion", "Reduce motion", null, null, null, false],
+  ];
+  var DIMS = { "default": ["collapsed", "complete", "default", "compact"], expanded: ["expanded"],
+               simplified: ["simplified"], compact: ["compact"] };
   // what each skin can do (the L key in the app)
   function layoutsOf(skin) {
     if (/^(1|3|9)$/.test(skin)) return ["default", "simplified", "compact"];
@@ -28,7 +43,18 @@
     ".om-s{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:4px;border-radius:7px;background:var(--up2)}" +
     ".om-s button{min-height:42px;padding:0 8px;border-radius:5px;font:inherit;font-size:.9375rem;font-weight:700;color:var(--dim);background:none;border:0;cursor:pointer;transition:background .15s,color .15s}" +
     ".om-s button:hover{color:var(--ink)}.om-s [aria-pressed=true],.om-s [aria-pressed=true]:hover{background:var(--a);color:var(--on)}" +
-    ".om-h{min-height:1.3em;margin-top:7px;font-size:.8438rem;line-height:1.35;color:var(--dim)}.om-e{color:var(--err);font-size:.9375rem}";
+    ".om-h{min-height:1.3em;margin-top:7px;font-size:.8438rem;line-height:1.35;color:var(--dim)}.om-e{color:var(--err);font-size:.9375rem}" +
+    ".om-h b{color:var(--ink);font-variant-numeric:tabular-nums}" +
+    ".om-pv{display:grid;gap:9px}.om-pv-top{display:flex;align-items:center;justify-content:space-between;gap:12px}" +
+    ".om-pv-top .om-l{margin:0}.om-sw{position:relative;width:44px;height:24px;flex:none;border:0;border-radius:99px;background:var(--line);cursor:pointer;transition:background .15s}" +
+    ".om-sw::after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--ink);transition:transform .15s}" +
+    ".om-sw[aria-checked=true]{background:var(--a)}.om-sw[aria-checked=true]::after{transform:translateX(20px);background:var(--on)}" +
+    ".om-box{position:relative;overflow:hidden;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);" +
+    "background:repeating-conic-gradient(#1b2030 0 25%,#141826 0 50%) 0 0/18px 18px}" +
+    ".om-box iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none;background:transparent}" +
+    ".om-look{display:grid;gap:14px}.om-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px}" +
+    ".om-row span{font-size:.9375rem;font-weight:650}.om-row output{font-size:.875rem;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums;min-width:3ch;text-align:right}" +
+    ".om-row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--a)}";
 
   function call(name, args) {
     return fetch("/api/call/" + name, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -57,6 +83,7 @@
     }
     function fail() {
       state = null;                  // one retry at a time, however long it takes
+      if (pvFrame) { pvFrame.remove(); pvFrame = null; }
       host.textContent = "";
       host.appendChild(el("p", "om-e", "DanOverlay is closed, or OBS / tosu are off in it. This menu comes back by itself."));
       clearTimeout(retry);
@@ -78,11 +105,113 @@
         seg.appendChild(b);
       });
       box.appendChild(seg);
-      if (names[cur][1]) box.appendChild(el("p", "om-h", names[cur][1]));
+      if (names[cur] && names[cur][1]) box.appendChild(el("p", "om-h", names[cur][1]));
       return box;
     }
+    // The overlay's own settings for the skin OBS shows (the window uses the
+    // same ones): saved a moment after the last move, every page follows.
+    var look = null, lookTimer = null;
+    function saveLook() {
+      clearTimeout(lookTimer);
+      lookTimer = setTimeout(function () { call("save_settings", [JSON.stringify(look)]).catch(fail); }, 250);
+    }
+    function lookSection(skin) {
+      var box = el("div", "om-look");
+      box.appendChild(el("span", "om-l", "Look"));
+      LOOK.forEach(function (o) {
+        var key = o[0], skins = o[7];
+        if (skins && skins.split(" ").indexOf(skin) === -1) return;
+        if (o[6] === "map" && state.options.background !== "map") return;
+        var value = look[key] === undefined ? o[5] : look[key];
+        var row = el("label", "om-row");
+        row.appendChild(el("span", "", o[1]));
+        if (o[2] === null) {
+          var sw = el("button", "om-sw"); sw.type = "button"; sw.setAttribute("role", "switch");
+          sw.setAttribute("aria-checked", String(!!value)); sw.setAttribute("aria-label", o[1]);
+          sw.onclick = function () {
+            look[key] = sw.getAttribute("aria-checked") !== "true";
+            sw.setAttribute("aria-checked", String(look[key])); saveLook();
+          };
+          row.appendChild(sw);
+        } else {
+          var out = el("output", "", String(Math.round(value)));
+          var range = el("input"); range.type = "range";
+          range.min = o[2]; range.max = o[3]; range.step = o[4]; range.value = value;
+          range.oninput = function () { look[key] = Number(range.value); out.textContent = String(Math.round(range.value)); saveLook(); };
+          row.appendChild(out); row.appendChild(range);
+        }
+        box.appendChild(row);
+      });
+      box.appendChild(el("p", "om-h", "The same settings as the window's."));
+      return box;
+    }
+
+    // What OBS shows, small and live.  Off by default: it is one more copy of
+    // the skin running; it also stops while the page is hidden or scrolled away.
+    // It is made once and kept: the page inside follows the menu by itself
+    // (shim.js, "obs_updated"), and a frame made anew flashed white.
+    var PV_W = 800, PV_H = 450;          // a 16:9 source, so Locked and Free differ
+    var pv = el("div", "om-pv"), pvTop = el("div", "om-pv-top"), pvSwitch = el("button", "om-sw");
+    var pvBox = el("div", "om-box"), pvNote = el("p", "om-h", "As OBS shows it in a " + PV_W + " × " + PV_H + " source.");
+    var pvFrame = null, pvSeen = true;
+    pvTop.appendChild(el("span", "om-l", "Live preview"));
+    pvSwitch.type = "button"; pvSwitch.setAttribute("role", "switch"); pvSwitch.setAttribute("aria-label", "Live preview");
+    pvSwitch.onclick = function () { set("preview", !state.options.preview); };
+    pvTop.appendChild(pvSwitch); pv.appendChild(pvTop);
+    pvBox.style.aspectRatio = PV_W + " / " + PV_H;
+    pv.appendChild(pvBox); pv.appendChild(pvNote);
+    function fitPreview() { if (pvFrame) pvFrame.style.transform = "scale(" + (pvBox.clientWidth / PV_W) + ")"; }
+    window.addEventListener("resize", fitPreview);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (es) { pvSeen = es[0].isIntersecting; runPreview(); }).observe(pvBox);
+    }
+    function syncPreview() {
+      var on = !!state.options.preview;
+      pvSwitch.setAttribute("aria-checked", String(on));
+      pvBox.hidden = pvNote.hidden = !on;
+      if (on && !pvFrame) {
+        pvFrame = el("iframe"); pvFrame.title = "Preview of the OBS source";
+        pvFrame.setAttribute("allowtransparency", "true");
+        pvFrame.style.width = PV_W + "px"; pvFrame.style.height = PV_H + "px";
+        pvFrame.style.opacity = "0";            // shown once its first page has painted
+        pvFrame.onload = function () { if (pvFrame && pvFrame.getAttribute("src") !== "about:blank") setTimeout(function () { if (pvFrame) pvFrame.style.opacity = "1"; }, 250); };
+        pvBox.appendChild(pvFrame);
+        requestAnimationFrame(fitPreview);
+      } else if (!on && pvFrame) {
+        pvFrame.remove(); pvFrame = null;
+      }
+      runPreview();
+    }
+    function runPreview() {
+      if (!pvFrame) return;
+      var want = pvSeen && !document.hidden ? "/obs?preview=1" : "about:blank";
+      if (pvFrame.getAttribute("src") !== want) { pvFrame.style.opacity = "0"; pvFrame.setAttribute("src", want); }
+    }
+    document.addEventListener("visibilitychange", runPreview);
+
+    function sourceSize(skin) {
+      var all = (state.sizes || {})[skin] || {}, names = DIMS[state.options.layout] || DIMS["default"];
+      for (var i = 0; i < names.length; i++) if (all[names[i]]) return all[names[i]];
+      var k = Object.keys(all)[0];
+      return k ? all[k] : null;
+    }
+    function sizeHint(skin) {
+      var size = sourceSize(skin), p = el("p", "om-h");
+      if (size) {
+        p.appendChild(document.createTextNode("This skin is "));
+        p.appendChild(el("b", "", size[0] + " × " + size[1]));
+        p.appendChild(document.createTextNode(". Give the OBS source that size, or any size with the same shape, and Locked fills it with nothing left over."));
+      }
+      return p;
+    }
+
+    var top = el("div", "om"), lookBox = el("div");
     function draw() {
-      host.textContent = "";
+      if (!host.contains(pv)) {            // after "DanOverlay is closed" the parts come back
+        host.textContent = "";
+        host.appendChild(top); host.appendChild(pv); host.appendChild(lookBox);
+      }
+      top.textContent = ""; lookBox.textContent = "";
       var box = el("label"), sel = el("select");
       box.appendChild(el("span", "om-l", "Skin"));
       [["app", ""]].concat(state.skins).forEach(function (s) {
@@ -90,12 +219,18 @@
         o.value = s[0]; o.selected = s[0] === state.options.skin; sel.appendChild(o);
       });
       sel.onchange = function () { set("skin", sel.value); };
-      box.appendChild(sel); host.appendChild(box);
-      ["background", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) host.appendChild(s); });
+      box.appendChild(sel); top.appendChild(box);
+      ["background", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) top.appendChild(s); });
+      var skin = state.options.skin === "app" ? appSkin : state.options.skin;
+      top.lastChild.appendChild(sizeHint(skin));
+      syncPreview();
+      if (look) lookBox.appendChild(lookSection(skin));
     }
     function load() {
-      Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); })])
+      Promise.all([call("get_obs"), fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }),
+                   call("load_settings").then(function (raw) { try { return JSON.parse(raw || "{}"); } catch (_) { return {}; } })])
         .then(function (r) {
+          look = r[2] || {};
           if (build && r[1].build !== build) { location.reload(); return; }   // updated meanwhile
           state = r[0]; build = r[1].build || ""; appSkin = String(r[1].skin || "1"); draw(); }).catch(fail);
     }

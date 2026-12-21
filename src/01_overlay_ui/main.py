@@ -335,6 +335,11 @@ def main():
         if updater is not None:
             updater.cleanup_stale_update_files(delay_s=20.0)
         prefs = _prefs()
+        if sys.platform != "win32" and _want_window(args, prefs):
+            # Linux: the window is a browser app window next to the server
+            from live_session import LiveSession
+            _exit_clean(LiveSession(args.host, args.port).run(
+                window=True, open_panel=_open_setup_page(args, prefs, headless=True)))
         if not _want_window(args, prefs):
             _exit_clean(_run_headless(args, _open_setup_page(args, prefs, headless=True)))
         try:

@@ -87,20 +87,30 @@ class LiveSession:
 
     @property
     def can_switch(self) -> bool:
-        """The window can come and go while running (Windows only)."""
-        return platform_compat.IS_WINDOWS
+        """The window can come and go while running."""
+        return True
+
+    @property
+    def modes(self) -> tuple:
+        # Linux: the window is a browser app window, fed by the server
+        return MODES if platform_compat.IS_WINDOWS else ("background", "window")
+
+    @property
+    def hiding_window(self) -> bool:
+        return self._hiding
 
     def state(self) -> dict:
-        return {"mode": self.mode, "can_switch": self.can_switch,
+        return {"mode": self.mode, "can_switch": self.can_switch, "modes": list(self.modes),
+                "window_kind": "desktop" if platform_compat.IS_WINDOWS else "browser",
                 "server": self._server is not None, "port": self.port}
 
     def set_mode(self, mode: str) -> dict:
         """Change what is on, now, and remember it for the next start."""
         if mode not in MODES:
             raise ValueError("unknown mode %r" % mode)
-        if not self.can_switch:
-            platform_compat.save_prefs(start=mode)
-            return dict(self.state(), status="ok")
+        if mode not in self.modes:
+            return dict(self.state(), status="error",
+                        message="On Linux the window is a browser window: it needs OBS / tosu on.")
         with self._mode_lock:
             if self._stopping.is_set():
                 return dict(self.state(), status="error", message="DanOverlay is closing.")
@@ -148,6 +158,9 @@ class LiveSession:
 
     @staticmethod
     def _window_problem() -> str:
+        if not platform_compat.IS_WINDOWS:
+            import app_window
+            return app_window.window_problem()
         try:
             import overlay_host
             return overlay_host.window_problem()
@@ -204,10 +217,12 @@ class LiveSession:
     def is_late_window(self) -> bool:
         return self._services_started
 
-    def window_opened(self, window):
-        """Called by overlay_host once the window exists."""
+    def window_opened(self, window, external: bool = False):
+        """Called by overlay_host (or app_window) once the window exists.
+        An external window (Linux) reads the server like OBS does."""
         self._window = window
-        self.bridge.attach_window(window)
+        if not external:
+            self.bridge.attach_window(window)
         if not self._want_window:         # unwanted again while it was opening
             self._settle_soon()
 
@@ -219,6 +234,8 @@ class LiveSession:
             self.request_stop()
 
     def _run_window(self):
+        if not platform_compat.IS_WINDOWS:
+            return self._run_browser_window()
         from overlay_host import open_window
         late = self._services_started
         try:
@@ -240,6 +257,25 @@ class LiveSession:
             hidden, self._hiding = self._hiding, False
         if not hidden:
             self.request_stop()
+
+    def _run_browser_window(self):
+        """Linux: closing the window by hand leaves OBS / tosu on."""
+        import app_window
+        try:
+            shown = app_window.open_window(self)
+        finally:
+            self._window = None
+        with self._mode_lock:
+            hidden, self._hiding = self._hiding, False
+            if not hidden:
+                self._want_window = False
+                if shown:
+                    self._remember("background")
+        if not shown and not hidden:
+            self._stop_event_wait(2.0)    # no browser: do not try again at once
+
+    def _stop_event_wait(self, seconds: float):
+        self._stopping.wait(seconds)
 
     # ── services ─────────────────────────────────────────────────────────────
 
@@ -287,6 +323,19 @@ class LiveSession:
             logger.debug("background update check unavailable: %s", exc)
         threading.Thread(target=self._keep_tosu_overlay_current, daemon=True,
                          name="tosu-overlay").start()
+        threading.Thread(target=self._check_engine, daemon=True, name="engine-check").start()
+
+    def _check_engine(self):
+        """Log what runs here once, for the reports and the setup page."""
+        try:
+            if platform_compat.move_to_current_engine():
+                logger.warning("settings of an older version used the Legacy engine: now ISOR Rewrite")
+                coordinator = self.runtime.get("coordinator")
+                if coordinator is not None:
+                    coordinator.set_engine("isor")
+            logger.info("engine check: %s", platform_compat.engine_check())
+        except Exception:  # noqa: BLE001
+            logger.warning("engine check failed", exc_info=True)
 
     def _someone_watches(self) -> bool:
         server = self._server
@@ -347,7 +396,7 @@ class LiveSession:
         """Until the window's X, Ctrl+C or the panel's Stop button.  Main thread."""
         self._want_window, self._want_server = bool(window), bool(server) or not window
         self._open_panel_at_start = open_panel
-        if not window:
+        if not window or not platform_compat.IS_WINDOWS:
             if not self._open_server(open_panel):
                 print("DanOverlay: port %s is already in use. Is DanOverlay already running?\n"
                       "Use --port to pick another one." % self.port, file=sys.stderr)

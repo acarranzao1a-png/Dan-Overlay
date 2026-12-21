@@ -290,7 +290,7 @@ def _make_handler(server: OverlayWebServer):
             qs = parse_qs(url.query)
 
             if path == "/obs":
-                return self._obs()
+                return self._obs(qs)
             if path == "/":
                 pinned = (qs.get("skin") or [None])[0]
                 skin = pinned or str(server.current_skin() or "1")
@@ -351,13 +351,15 @@ def _make_handler(server: OverlayWebServer):
                 return self._json(500, {"error": str(exc)})
             return self._json(200, {"result": result})
 
-        def _obs(self):
+        def _obs(self, qs=None):
             """The OBS source: one fixed address that shows what the OBS menu
             (setup page or OBS dock) says.  The page comes back here by itself
             when the menu changes (shim.js, "obs_updated")."""
             from urllib.parse import urlencode
             opt = server.obs_options() or {}
             params = {"obs": "1"}
+            if ((qs or {}).get("preview") or [""])[0] == "1":
+                params["preview"] = "1"          # the setup page's preview: no spectrum
             background = {"transparent": "1", "text": "text"}.get(opt.get("background"))
             if background:
                 params["transparent"] = background

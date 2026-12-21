@@ -43,8 +43,8 @@
   const beatOn = () => root.dataset.pulseBeat !== "off";
   const bgOn = () => root.dataset.pulseBg !== "off";
   const barsOn = () => root.dataset.pulseBars !== "off";
-  const canAnimate = !!(emb && emb.animate) && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const MOTION = canAnimate ? 1 : 0.3;
+  // "Reduce Motion" in the settings (never the Windows animation setting)
+  const canAnimateNow = () => !!(emb && emb.animate) && !document.documentElement.classList.contains("reduce-motion");
 
   // ── colours ──────────────────────────────────────────────────────────────
   // From the website (dans.js): a = accent, base = card colour, g = gradient
@@ -234,7 +234,7 @@
   // two rings, and slanted ticks burst out in the dan's colours.
   for (let i = 0; i < 12; i++) bits.appendChild(document.createElement("i"));
   function land() {
-    if (!canAnimate) return;
+    if (!canAnimateNow()) return;
     const E = { easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
     emb.animate([
       { transform: "scale(1.6)", filter: "blur(10px) brightness(2.6)", opacity: 0 },
@@ -432,7 +432,7 @@
   }
   // A ring leaves the emblem on the strong beats
   function ringOut(s) {
-    if (!beatOn() || !canAnimate) return;
+    if (!beatOn() || !canAnimateNow()) return;
     const r = rings[ringIx++ % rings.length];
     r.animate([{ opacity: 0.8 * s, transform: "scale(0.82)" }, { opacity: 0, transform: `scale(${(1.5 + 0.4 * s).toFixed(2)})` }],
       { duration: 620, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
@@ -598,8 +598,8 @@
   let lastK = -1;
   const paintBg = window.BeatGrid.background({ art, scrim, light });
   function applyBeat() {
-    paintBg(kick * MOTION, window.BeatGrid.bgPower(), lightGain);
-    const k = beatOn() ? kick * MOTION : 0;
+    paintBg(kick * (canAnimateNow() ? 1 : 0.3), window.BeatGrid.bgPower(), lightGain);
+    const k = beatOn() ? kick * (canAnimateNow() ? 1 : 0.3) : 0;
     if (Math.abs(k - lastK) < 0.004) return;
     lastK = k;
     if (k < 0.004) {

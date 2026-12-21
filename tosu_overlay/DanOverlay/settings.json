@@ -40,25 +40,23 @@
     "uniqueID": "background",
     "type": "options",
     "title": "Background",
-    "description": "Map background, transparent (only the overlay is drawn) or text only (the skin's panels are removed too).",
+    "description": "Text only (just the letters and numbers over the game) or the map's background behind the skin.",
     "options": [
-      "Transparent",
       "Text only",
       "Map background"
     ],
-    "value": "Transparent"
+    "value": "Text only"
   },
   {
     "uniqueID": "scaling",
     "type": "options",
     "title": "Scaling",
-    "description": "Free: exact skin size (or drag corner in Interact). Locked: fits overlay box proportionally with crisp zoom. Fill: stretches freely to overlay box.",
+    "description": "Locked: keeps its shape and grows with the overlay box, sharp. Free: stretches with the box, like a picture.",
     "options": [
-      "Free",
       "Locked",
-      "Fill"
+      "Free (stretch)"
     ],
-    "value": "Free"
+    "value": "Locked"
   },
   {
     "uniqueID": "host",
