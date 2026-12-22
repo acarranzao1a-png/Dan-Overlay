@@ -166,6 +166,14 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
 | **OBS** | Streaming and recording | ✅ | ✅ |
 | **Window** | Etterna, a second monitor, playing on Linux | ✅ | ✅ |
 
+### Everything is set from the panel
+
+You connect tosu or OBS once. After that, **every DanOverlay option is changed from its own panel** and shows up in them right away: there is no need to open tosu's settings or the source's properties in OBS.
+
+- **tosu and OBS each have their tab**, so they can look different: skin, background, format, size and when it shows, with a live preview.
+- **Fine-tune** (blur, brightness, logo, dan size and each skin's extras) is shared with the window: change it once and it changes everywhere.
+- **Only the place on screen is set outside the panel:** you move the overlay in tosu's in-game editor, or in your OBS scene.
+
 ### tosu, while you play
 
 1. **Open [tosu](https://tosu.app)** next to osu!. The panel finds it by itself.
@@ -176,7 +184,9 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
   <img src="docs/assets/screens/panel-tosu.webp" alt="Control panel, tosu tab: three steps to connect it, live preview and options" width="820">
 </p>
 
-If a change in the panel does not reach tosu, open DanOverlay's settings in tosu's dashboard and leave **Settings from** on **DanOverlay's setup page**.
+**That is all you need tosu's dashboard for.** From here on, change everything in DanOverlay's panel: tosu follows it by itself. The options DanOverlay has inside tosu's dashboard can stay as they come.
+
+<sub>Does a change not reach tosu? In its dashboard, DanOverlay's <b>Settings from</b> must be on <b>DanOverlay's setup page</b>, as it comes by default.</sub>
 
 **On Linux** tosu works too: it gives DanOverlay the map you are playing, for the window and OBS. Only step 3 is different, because tosu's own in-game overlay is [Windows only for now](https://github.com/tosuapp/tosu#in-game-overlay); use the window over the game instead.
 
@@ -185,6 +195,8 @@ If a change in the panel does not reach tosu, open DanOverlay's settings in tosu
 1. In the panel's **OBS** tab, press **Copy**. The link never changes.
 2. In OBS, under **Sources**, press **+**, choose **Browser** and paste the link in **URL**.
 3. Set **Width 800** and **Height 450**: that fits every skin. Then move it and resize it as you like.
+
+From then on, change the skin and its options in the panel and OBS updates by itself, even while you are live. There is no need to paste the link again.
 
 <p align="center">
   <img src="docs/assets/screens/panel-obs.webp" alt="Control panel, OBS tab: the link to copy, live preview, options and the 14 skins" width="820">
