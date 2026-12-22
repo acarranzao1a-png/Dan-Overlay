@@ -261,12 +261,16 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
   <img src="docs/assets/screens/linux-processes.webp" alt="Process list on Bazzite: DanOverlay's main process at 49 MB and its window at 309 MB, of which 237 MB are shared" width="820">
 </p>
 
-How to read it: the **RES** column is the memory each process is using, in KB.
+**What the user saw:** it works well, and DanOverlay stays at around **49 to 52 MB with the window open**, clearly less than in the earlier betas, even without switching to OBS mode.
 
-- **49 MB, the main process:** the engine, which reads the map and works out its dan. In **OBS / tosu** mode, without the window, this is the part that stays running.
-- **309 MB, its window:** the browser engine (Qt) that draws the skin. 237 MB of it are *shared* (the **SHR** column): memory that other processes can be using too. A Qt helper process, further down that list, adds 163 MB (120 MB shared).
+**Why it is so low:** a few seconds after the last map, DanOverlay hands the memory it is not using back to Linux. What it needs comes back by itself with the next map.
 
-It is one moment on one computer, as an example; yours will vary.
+**How to read the list:** **RES** is the memory of each process, in KB.
+
+- **49 MB, the main process:** the engine that reads the map and works out its dan. This is the figure the user reports.
+- **309 MB, its window:** the Qt browser engine that draws the skin, listed apart. 237 MB of it are *shared* (**SHR**), memory other processes can be using too. A Qt helper further down the list adds 163 MB (120 MB shared). In **OBS / tosu** mode neither of them runs.
+
+One user's test on one computer, as an example; yours will vary.
 
 ### Installing it on Linux
 
