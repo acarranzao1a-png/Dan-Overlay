@@ -209,7 +209,7 @@ There is a **large, real gap** between **Full Fit** and **Unseen**:
 
 ## 4. Benchmark Results (December 19, 2026)
 
-Evaluated on **December 19, 2026** against [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark) (**1,295** Rice/Hybrid + **102** LN = **1,397** total). Because external engines abstain on different subsets, fair head-to-head comparisons use the **exact 1,106-map shared intersection (`&cap; Koishi`)** alongside each engine's coverage of all 1,295 Rice/Hybrid charts.
+Evaluated on **December 19, 2026** against [Leo_Black's VSRG DanEstimation Benchmark](https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark) (**1,295** Rice/Hybrid + **102** LN = **1,397** total; raw row-by-row predictions exported in [ISOR_Rewrite_FullFit.csv](ISOR_Rewrite_FullFit.csv) and [ISOR_Rewrite_Unseen.csv](ISOR_Rewrite_Unseen.csv)). Because external engines abstain on different subsets, fair head-to-head comparisons use the **exact 1,106-map shared intersection (`&cap; Koishi`)** alongside each engine's coverage of all 1,295 Rice/Hybrid charts.
 
 ### 4.1 Overall Leaderboard
 
@@ -377,6 +377,8 @@ Stating weaknesses plainly avoids overpromising:
 src/08_isor_engine/
 ├── __init__.py                   # Public package exports (analyze_beatmap_isor, warmup, ...)
 ├── isor_engine.py                # Public DanOverlay facade, +0.5 DP scale mapping & singleton loader
+├── ISOR_Rewrite_FullFit.csv      # Dec 19, 2026 shipped-model benchmark CSV (1,397 rows; 88.9% <= ±0.20, MAE 0.0910 on ALL 1,295)
+├── ISOR_Rewrite_Unseen.csv       # Dec 19, 2026 held-out OOF benchmark CSV (1,397 rows; 65.3% <= ±0.20, MAE 0.2025 on ALL 1,295)
 ├── README.md                     # This document
 ├── assets/                       # Regenerated Dec 19, 2026 benchmark charts (13 PNGs)
 └── isor_core/
