@@ -53,6 +53,7 @@ class LiveSession:
         self._server = None
         self._window = None
         self._hiding = False            # the window is closing because the mode changed
+        self._saver = None              # memory_saver, once the services run
         self._services_started = False
         self._mode_lock = threading.RLock()
         self._wake = threading.Event()
@@ -106,8 +107,25 @@ class LiveSession:
 
     def state(self) -> dict:
         return {"mode": self.mode, "can_switch": self.can_switch, "modes": list(self.modes),
-                "window_kind": "desktop" if platform_compat.IS_WINDOWS else "browser",
+                "window_kind": self._window_kind(),
                 "server": self._server is not None and self._server.pages_on, "port": self.port}
+
+    @staticmethod
+    def _window_kind() -> str:
+        if platform_compat.IS_WINDOWS:
+            return "desktop"
+        import app_window
+        return "own" if app_window.has_own_window() else "browser"
+
+    def show_window(self) -> dict:
+        """Opened a second time: the window comes forward, or comes back."""
+        window = self._window
+        if window is not None:
+            bring = getattr(window, "bring", None)
+            if bring is not None:
+                bring()
+            return dict(self.state(), status="ok")
+        return self.set_mode("window")
 
     def set_mode(self, mode: str) -> dict:
         """Change what is on, now, and remember it for the next start."""
@@ -115,7 +133,7 @@ class LiveSession:
             raise ValueError("unknown mode %r" % mode)
         if mode not in self.modes:
             return dict(self.state(), status="error",
-                        message="On Linux the window is a browser window: it needs OBS / tosu on.")
+                        message="On Linux the window needs OBS / tosu on: pick Both.")
         with self._mode_lock:
             if self._stopping.is_set():
                 return dict(self.state(), status="error", message="DanOverlay is closing.")
@@ -138,8 +156,7 @@ class LiveSession:
                 return dict(self.state(), status="error", message=self._port_message())
             url = self._server.url + "__compat/panel.html"
         try:
-            import webbrowser
-            webbrowser.open(url)
+            platform_compat.open_url(url)
         except Exception:  # noqa: BLE001
             return dict(self.state(), status="error", message="Open %s in your browser." % url)
         return dict(self.state(), status="ok", url=url)
@@ -281,23 +298,26 @@ class LiveSession:
             self.request_stop()
 
     def _run_browser_window(self):
-        """Linux: closing the window by hand leaves OBS / tosu on."""
+        """Linux (app_window.py).  Closing its own window closes the program,
+        like on Windows; closing a browser's window leaves OBS / tosu on."""
         import app_window
+        end = "failed"
         try:
-            shown = app_window.open_window(self)
+            end = app_window.open_window(self)
         finally:
             self._window = None
         with self._mode_lock:
-            hidden, self._hiding = self._hiding, False
-            if not hidden:
+            self._hiding = False
+            if end != "hidden":
                 self._want_window = False
-                if shown:
-                    self._remember("background")
-        if not shown and not hidden:
-            self._stop_event_wait(2.0)    # no browser: do not try again at once
-
-    def _stop_event_wait(self, seconds: float):
-        self._stopping.wait(seconds)
+        if self._saver is not None:
+            self._saver.again()
+        if end == "closed":
+            self.request_stop()
+        elif end == "failed" and not self._stopping.is_set():
+            # never without a sign of life: the setup page says what is on
+            logger.warning("no window could be opened: %s", app_window.window_problem() or "see window.log")
+            self.open_panel()
 
     # ── services ─────────────────────────────────────────────────────────────
 
@@ -346,6 +366,12 @@ class LiveSession:
         threading.Thread(target=self._keep_tosu_overlay_current, daemon=True,
                          name="tosu-overlay").start()
         threading.Thread(target=self._check_engine, daemon=True, name="engine-check").start()
+        try:
+            from memory_saver import MemorySaver
+            self._saver = MemorySaver(bus, stop, window=lambda: self._window)
+            self._saver.start()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("memory saver unavailable: %s", exc)
 
     def _check_engine(self):
         """Log what runs here once, for the reports and the setup page."""
@@ -429,7 +455,7 @@ class LiveSession:
                       "Use --port to pick another one." % self.port, file=sys.stderr)
                 return 2
             self.start_services()
-            print("\n  DanOverlay is running (no window)")
+            print("\n  DanOverlay is running%s" % ("" if window else " (no window)"))
             print("  Overlay (OBS browser source / browser): %s" % self._server.url)
             print("  Setup (OBS links, install in tosu):     %s__compat/panel.html" % self._server.url)
             print("  Press Ctrl+C to stop.\n", flush=True)

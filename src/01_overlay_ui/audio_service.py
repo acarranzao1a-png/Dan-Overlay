@@ -167,14 +167,14 @@ class AudioService:
                     has_audio = viz._samples is not None
                     loaded_md5 = viz._loaded_md5
 
-                # The song's whole low-end curve, once per song and only for a
+                # The song's whole low-end and energy curves, once per song and only for a
                 # page that draws the pulses (Course skin: which parts are calm)
                 if (has_audio and loaded_md5 and loaded_md5 != self._envelope_md5
                         and time.monotonic() < self._spectrum_until):
                     self._envelope_md5 = loaded_md5
-                    low = viz.low_envelope()
-                    if low:
-                        bus.emit(AUDIO_ENVELOPE, {"md5": loaded_md5, "step_ms": 100, "low": low})
+                    envelope = viz.song_envelope()
+                    if envelope:
+                        bus.emit(AUDIO_ENVELOPE, {"md5": loaded_md5, "step_ms": 100, **envelope})
 
                 if has_audio and advancing:
                     wall = time.time()

@@ -146,7 +146,6 @@ html.compat-transparent-text .px-msd-lbl { color: var(--ink); }
 html.compat-transparent-text .cx-glow,
 html.compat-transparent-text .px-glow,
 html.compat-transparent-text .px-ruler,
-html.compat-transparent-text .px-sweep { display: none !important; }
 html.compat-transparent-text .px-hud { --rule-w: 0px !important; }
 html.compat-transparent-text .px-diff { background: none !important; border-color: transparent !important; padding-left: 0; }
 /* result splashes: over the bare scene, with nothing else showing through */

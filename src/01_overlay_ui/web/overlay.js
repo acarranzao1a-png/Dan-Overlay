@@ -285,8 +285,46 @@ let prog_finishTimeout = null;
 // reporting state 7, and every report used to show it again (and stack
 // timers that hid it), so it blinked in a loop.
 let prog_resultShown = false;
+let prog_resultId = "";     // the score on the results screen: another one shows its own
+
+// The splash compares the play with the map's dan at the rate it was played.  A
+// score opened from song select can have another rate than the menu, and its dan
+// takes a moment to compute: the splash waits for it (_danRate: map and rate of
+// the dan on screen, _danWanted: those of the map selected now).
+let _danRate = "", _danWanted = "", _resultWaiting = null, _resultTimer = 0;
+function _showSkinResult(r) {
+  clearTimeout(_resultTimer);
+  if (r && _danRate !== _danWanted) {
+    _resultWaiting = r;
+    _resultTimer = setTimeout(() => { _danRate = _danWanted; _showSkinResult(_resultWaiting); }, 3000);
+    return;
+  }
+  _resultWaiting = null;
+  if (!r) return;
+  const m = _lastMapPayload || {}, speed = Number(m.mod_speed) || 1, label = String(m.mod_label || "");
+  const usual = { HT: 0.75, DT: 1.5, NC: 1.5 }[label];
+  const mod = !label || label === "NM" ? "" : usual && Math.abs(speed - usual) > 0.001 ? `${label} ${+speed.toFixed(2)}×` : label;
+  try { window.__danSkinResult({ ...r, mod }); } catch (err) { console.error(err); }
+}
+function _danArrived() {
+  _danRate = _danWanted;
+  if (_resultWaiting) _showSkinResult(_resultWaiting);
+}
+// "2 PAUSES" under PAUSED, in every skin: the pauses of this play so far
+function _pauseCount(n) {
+  const text = n > 0 ? `${n} PAUSE${n > 1 ? "S" : ""}` : "";
+  let el = ui.pausedOverlay.querySelector(".paused-overlay-count");
+  if (!el) {
+    el = document.createElement("span");
+    el.className = "paused-overlay-count";
+    ui.pausedOverlay.appendChild(el);
+  }
+  if (el.textContent !== text) el.textContent = text;
+}
 let prog_isPaused = false;
-// Stall-based in-game pause detection (tosu keeps game_state=2 during pause)
+// Pauses come from the bridge (tosu_source.py, _PauseWatch).  Without it (tosu's
+// own JSON) a song that stands still for a while is taken for one.
+let prog_pauses = null;     // how many this play has; null: no play
 let prog_lastSeenMs = -1;   // last currentMs value we received
 let prog_playingAt = 0;    // performance.now() when currentMs last changed
 const PAUSE_STALL_MS = 700;  // ms of no time advance before treating as paused
@@ -573,6 +611,7 @@ let _settings = {
   pulseOffset: 0,    // skin 13: ms the visualizer is shown later (+) or earlier (-)
   pulseBg: true,     // skins 13 and 14: the map background pulses with the beat
   pulseBgPower: 50,  // skins 13 and 14: how strong that pulse is, 0-100
+  dropFx: true,      // skins 13 and 14: sparks where the song drops (beat/drops.js)
   showGraph: true,   // skin 14: note density graph in the normal view
   // Off: every animation plays.  Windows' "best performance" setting asks
   // pages for less motion; that is no reason to drop the overlay's own.
@@ -701,6 +740,7 @@ async function _loadSettings() {
     if (typeof saved.pulseBars === "boolean") _settings.pulseBars = saved.pulseBars;
     if (typeof saved.pulseOffset === "number") _settings.pulseOffset = Math.max(-250, Math.min(250, Math.round(saved.pulseOffset)));
     if (typeof saved.pulseBg === "boolean") _settings.pulseBg = saved.pulseBg;
+    if (typeof saved.dropFx === "boolean") _settings.dropFx = saved.dropFx;
     if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
     if (typeof saved.reduceMotion === "boolean") _settings.reduceMotion = saved.reduceMotion;
@@ -792,6 +832,7 @@ function _applySettings() {
   // Skins 13 and 14: background pulse;  skin 14: density graph
   document.documentElement.dataset.pulseBg = _settings.pulseBg === false ? "off" : "on";
   document.documentElement.dataset.pulseBgPower = String(_settings.pulseBgPower ?? 50);
+  document.documentElement.dataset.dropFx = _settings.dropFx === false ? "off" : "on";
   document.documentElement.dataset.graph = _settings.showGraph === false ? "off" : "on";
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   _applyShowWhen();
@@ -1654,6 +1695,22 @@ function _renderSecondaryMetric(secondary, secondaryUnit) {
 
 let _lastPayload = null;
 
+// What a chart asks for, from its MSD skillsets: JACK, TECH, SPEED, STAMINA, or
+// HYBRID when the best two are practically tied.  The small weights and the tie
+// were fitted on packs whose name says the type (half of them kept apart: 84 %
+// right without HYBRID, 94 % with it).
+function _chartType(skillsets) {
+  const v = (k) => Number(skillsets && skillsets[k]) || 0;
+  const kinds = [
+    ["JACK", Math.max(v("jackspeed"), v("chordjack")) * 1.03],
+    ["TECH", v("technical") * 1.02],
+    ["SPEED", v("stream")],
+    ["STAMINA", Math.max(v("jumpstream"), v("handstream"), v("stamina"))],
+  ].sort((a, b) => b[1] - a[1]);
+  if (!(kinds[0][1] > 0)) return "";
+  return kinds[0][1] - kinds[1][1] < 0.02 * kinds[0][1] ? "HYBRID" : kinds[0][0];
+}
+
 function _renderAnalysisPayload(payload) {
   _lastPayload = payload;
   const metricInfo = _metricDisplay(payload);
@@ -1959,6 +2016,8 @@ let _sunnyAnimReqs = {};
 let _sunnyDotsInterval = null;
 
 function _startSunnyDotsAnimation() {
+  // skins 13 and 14 animate the wait themselves: these dots would land on their MSD
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
   _stopSunnyDotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2096,6 +2155,7 @@ function _updateSunnyRebirthSkin(payload) {
 let _skin8DotsInterval = null;
 
 function _startSkin8DotsAnimation() {
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;   // as above
   _stopSkin8DotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2680,6 +2740,8 @@ function _startProposalsComputingAnimation() {
   if (_CURRENT_SKIN === "13" && danEl13) danEl13.textContent = "ANALYZING";
 
   clearInterval(_proposalsCalcInterval);
+  // skins 13 and 14 animate the wait themselves (their skin.js)
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
   _proposalsCalcInterval = setInterval(() => {
     pct = Math.min(99, pct + Math.floor(Math.random() * 12 + 4));
     const randInt = Math.floor(Math.random() * 20 + 1).toString().padStart(2, '0');
@@ -2930,7 +2992,11 @@ function _updateProposalsSkin(payload) {
     if (catEl) catEl.textContent = category;
 
     // Animated DP
-    _animateProposalDP(_lastDisplayedProposalDP || 0, dpVal, 600);
+    if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {       // 13 moves it with its ruler
+      const [whole, rest] = dpVal.toFixed(2).split(".");
+      document.querySelectorAll('[data-bind="dp-int"]').forEach(el => el.textContent = whole);
+      document.querySelectorAll('[data-bind="dp-dec"]').forEach(el => el.textContent = `.${rest}`);
+    } else _animateProposalDP(_lastDisplayedProposalDP || 0, dpVal, 600);
     _lastDisplayedProposalDP = dpVal;
 
     // Etterna mode detection & sync
@@ -3000,9 +3066,12 @@ function _updateProposalsSkin(payload) {
     // The payload already carries the values.
     const bpm = Math.round(Number(payload.bpm || payload.max_bpm || payload.bpm_common || 0));
     if (bpm > 0) document.querySelectorAll('[data-bind="bpm"], #ui-bpm').forEach(el => el.textContent = bpm);
-    if (isEtterna) {
-      document.querySelectorAll('[data-bind="len"], #ui-len').forEach(el => el.textContent = "--:--");
-    } else {
+    // a skin may be counting the time left in it (data-live): it puts data-len back
+    const writeLen = (text) => document.querySelectorAll('[data-bind="len"], #ui-len').forEach(el => {
+      el.dataset.len = text;
+      if (!el.dataset.live) el.textContent = text;
+    });
+    {
       // The analysis carries the chart's length (duration_s, in song time), not
       // total_ms: without this LEN never showed on the skins that have it
       const rate = Number(_lastMapPayload?.mod_speed) || 1;
@@ -3010,8 +3079,8 @@ function _updateProposalsSkin(payload) {
       if (totalS > 0) {
         const m = Math.floor(totalS / 60);
         const s = String(totalS % 60).padStart(2, "0");
-        document.querySelectorAll('[data-bind="len"], #ui-len').forEach(el => el.textContent = `${m}:${s}`);
-      }
+        writeLen(`${m}:${s}`);
+      } else if (isEtterna) writeLen("--:--");
     }
 
     // Shift LEDs (UI-11) & Barcode (UI-12)
@@ -3046,6 +3115,7 @@ function _updateProposalsSkin(payload) {
           tierCount: tierInfo.count, tierName: tierInfo.name,
           palette: Array.isArray(palette) ? palette.slice() : [],
           reformLabel: category === "REFORM 4K" ? String(payload.dan_label || "") : "",
+          chartType: _chartType(payload.skillsets),
         });
       } catch (_) { }
     }
@@ -3521,7 +3591,7 @@ function applyProgressData(payload) {
     || (typeof _etternaRunning !== "undefined" && _etternaRunning)
     || document.body.classList.contains("game-etterna");
 
-  // ── Stall-based in-game pause detection (osu! only — in Etterna there is no in-game pause) ──
+  // ── In-game pause (osu! only — in Etterna there is no in-game pause) ──
   if (currentMs !== prog_lastSeenMs) {
     prog_lastSeenMs = currentMs;
     prog_playingAt = performance.now();
@@ -3529,8 +3599,9 @@ function applyProgressData(payload) {
   const isStalled = !isEtternaMode
     && state === 2
     && prog_wasPlaying
-    && currentMs > 0
-    && (performance.now() - prog_playingAt) > PAUSE_STALL_MS;
+    && (typeof payload.paused === "boolean" ? payload.paused
+      : currentMs > 0 && (performance.now() - prog_playingAt) > PAUSE_STALL_MS);
+  prog_pauses = !isEtternaMode && Array.isArray(payload.pauses) ? payload.pauses.length : null;
 
   const isPlaying = playing && !isStalled;
 
@@ -3555,12 +3626,22 @@ function applyProgressData(payload) {
     // Player paused mid-song!
     // Since they are still in the session, we DO NOT set prog_wasPlaying to false.
     prog_isPaused = true;
-    if (ui.pausedOverlay) ui.pausedOverlay.classList.add("is-visible");
+    if (ui.pausedOverlay) {
+      ui.pausedOverlay.classList.add("is-visible");
+      _pauseCount(prog_pauses || 0);
+    }
     ui.progressWrap.classList.remove("showing", "finished");
     ui.progressResult.classList.remove("failed");
   } else {
     // Not playing and not stalled -> Game exited, finished, or failed
     if (state !== 7 && !prog_wasPlaying) prog_resultShown = false;   // left the results
+    if (state !== 7) { prog_resultId = ""; _showSkinResult(null); }
+    else {
+      if (payload.results_ready === false) return;                   // tosu is still reading the score
+      const id = String(payload.result_id || "");
+      if (id && prog_resultId && id !== prog_resultId) prog_resultShown = false;
+      if (id) prog_resultId = id;
+    }
     if (prog_wasPlaying || (state === 7 && !prog_resultShown)) {
       prog_wasPlaying = false;
       const remainingMs = Math.max(0, fullMs - currentMs);
@@ -3659,7 +3740,7 @@ function applyProgressData(payload) {
         prog_resultShown = true;
         // Skins 13 and 14 draw their own result splash (web/result/)
         if (typeof window.__danSkinResult === "function") {
-          try { window.__danSkinResult({ acc: finalAcc, failed: isFailed, grade: finalGrade }); } catch (err) { console.error(err); }
+          _showSkinResult({ acc: finalAcc, failed: isFailed, grade: finalGrade, pauses: prog_pauses ?? undefined });
           return;
         }
 
@@ -3989,6 +4070,7 @@ function applyFromPythonBridge(payload) {
         setIntroStage("done");
       }
       _lastMapPayload = payload;
+      _danWanted = `${payload.md5 || payload.title}|${payload.version}|${payload.mod_label}|${payload.mod_speed}`;
       lastDanRaw = "";
       // Use md5 as primary key so this always agrees with applyBeatmapData
       const mapKey = payload.md5 || buildMapKey(payload.artist, payload.title, payload.version);
@@ -4104,6 +4186,7 @@ function applyFromPythonBridge(payload) {
       }
       _lastAnalysisPayload = payload;
       _renderAnalysisPayload(payload);
+      _danArrived();
       setChartButtonReady(true);
       // ── Density graph (ui-3 skin) ───────────────────────────────────
       const durationMs = (payload.duration_s || 0) * 1000;
@@ -6274,6 +6357,9 @@ function _ensureVisualCfgControls() {
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Sparks</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgDropFxChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
@@ -6291,6 +6377,9 @@ function _ensureVisualCfgControls() {
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Sparks</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgDropFxChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
@@ -6323,6 +6412,8 @@ function _ensureVisualCfgControls() {
     if (bgRow) musicSec.appendChild(bgRow);
     const powerRow = document.getElementById("cfgPulseBgPowerSlider")?.closest(".cfg-row");
     if (powerRow) musicSec.appendChild(powerRow);
+    const dropRow = document.getElementById("cfgDropFxChk")?.closest(".cfg-row");
+    if (dropRow) musicSec.appendChild(dropRow);
     if (offsetRow) musicSec.appendChild(offsetRow);
     visualSec.after(musicSec);
   }
@@ -6377,7 +6468,7 @@ function _ensureVisualCfgControls() {
     });
   }
   // Skin 13 switches apply and save at once, like Green Screen
-  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {
+  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {
     const chk = document.getElementById(id);
     if (!chk) return;
     chk.checked = _settings[key] !== false;
@@ -6433,6 +6524,8 @@ function _renderCfgPanel() {
   if (pulseBarsChk) pulseBarsChk.checked = _settings.pulseBars !== false;
   const pulseBgChk = document.getElementById("cfgPulseBgChk");
   if (pulseBgChk) pulseBgChk.checked = _settings.pulseBg !== false;
+  const dropFxChk = document.getElementById("cfgDropFxChk");
+  if (dropFxChk) dropFxChk.checked = _settings.dropFx !== false;
   const powSlider = document.getElementById("cfgPulseBgPowerSlider");
   if (powSlider) powSlider.value = _settings.pulseBgPower ?? 50;
   const powNum = document.getElementById("cfgPulseBgPowerNum");
@@ -7428,6 +7521,128 @@ function _updateDensityProgress(currentMs) {
     _p2PrevScreenX = curX;
     _p2PrevScreenY = curY;
   });
+})();
+
+// ── Gradients that drift: one clock for all, a frame only when it shows ─────
+// The dan's name and the sublevel marks carry a gradient that slides for ever.
+// The window draws without the GPU, where every frame costs the whole window,
+// whatever moved: two small gradients took most of the overlay's CPU.  Most of
+// those frames changed no colour at all (a 5th Dan drifts through some 12 levels
+// of 255 a second, drawn 60 times).
+// So these animations are stepped here, all in the same frame, as often as their
+// colours need: more for a sharp gradient, less for a soft one, none while the
+// element cannot be seen.  Anything that moves (text, pulses, playhead, entries)
+// keeps the screen's own rate.
+(() => {
+  if (typeof document.getAnimations !== "function" || typeof Element.prototype.getAnimations !== "function") return;
+  const TEXT_STEP = 1.5, MARK_STEP = 4;        // colour levels (of 255) one step may change; a mark is tiny
+  const MIN_FPS = 6, MAX_FPS = 30, LOOK_MS = 400;
+  const list = new Map();                      // Animation -> { t0, fps, seen }
+  let timer = 0, lookedAt = 0;
+
+  const pct = (v) => {                         // "220%" -> 2.2; "0px" is 0 % too; other lengths: unknown
+    const m = /^(-?[\d.]+)(%|px)?$/.exec(String(v).trim());
+    return !m ? null : m[2] === "%" ? Number(m[1]) / 100 : Number(m[1]) === 0 ? 0 : null;
+  };
+  const MOVES = new Set(["backgroundPosition", "backgroundPositionX", "backgroundPositionY"]);
+  const NOT_A_PROPERTY = new Set(["offset", "computedOffset", "easing", "composite"]);
+
+  // a slow, endless slide of a background and nothing else
+  function drifts(anim) {
+    const fx = anim.effect;
+    if (!fx || !fx.target || !anim.animationName) return false;
+    const t = fx.getTiming();
+    if (t.iterations !== Infinity || !(Number(t.duration) > 1500)) return false;
+    return fx.getKeyframes().every((k) => Object.keys(k).every((p) => MOVES.has(p) || NOT_A_PROPERTY.has(p)));
+  }
+
+  // the steepest colour change of a gradient, in levels per whole gradient
+  function steepest(image) {
+    const stops = [];
+    for (const m of String(image).matchAll(/(rgba?|color)\(([^)]*)\)\s*(-?[\d.]+%)?/g)) {
+      const n = m[2].replace(/^\s*[a-z][\w-]*\s/, "").split(/[\s,/]+/).filter(Boolean).map(Number);
+      const c = m[1] === "color" ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3);
+      stops.push({ c: [...c, (Number.isFinite(n[3]) ? n[3] : 1) * 255], at: m[3] ? pct(m[3]) : null });
+    }
+    if (stops.length < 2) return 0;
+    let most = 0;
+    for (let i = 1; i < stops.length; i++) {
+      const at = (k) => stops[k].at ?? k / (stops.length - 1);
+      const jump = Math.max(...stops[i].c.map((v, c) => Math.abs(v - stops[i - 1].c[c])));
+      most = Math.max(most, jump / Math.max(0.02, at(i) - at(i - 1)));
+    }
+    return most;
+  }
+
+  // how often it has to be drawn for no step to be noticed
+  function rate(anim) {
+    const fx = anim.effect, cs = getComputedStyle(fx.target, fx.pseudoElement || null);
+    const size = cs.backgroundSize.split(",")[0].trim().split(/\s+/).map(pct);
+    const seconds = Number(fx.getTiming().duration) / 1000, keys = fx.getKeyframes();
+    let speed = 0;                             // whole gradients per second
+    ["backgroundPositionX", "backgroundPositionY"].forEach((p, axis) => {
+      const s = size[axis];
+      if (!s || s === 1) return;
+      for (let i = 1; i < keys.length; i++) {
+        const a = pct(keys[i - 1][p]), b = pct(keys[i][p]), dt = (keys[i].computedOffset - keys[i - 1].computedOffset) * seconds;
+        if (a === null || b === null) { speed = Infinity; return; }
+        if (dt > 0) speed = Math.max(speed, Math.abs(b - a) * Math.abs(1 - s) / s / dt * (keys[i - 1].easing === "linear" ? 1 : 1.7));
+      }
+    });
+    const r = fx.target.getBoundingClientRect(), tiny = Math.max(r.width, r.height) < 40;
+    const fps = steepest(cs.backgroundImage) * speed / (tiny ? MARK_STEP : TEXT_STEP);
+    return Math.max(MIN_FPS, Math.min(MAX_FPS, Number.isFinite(fps) ? fps : MAX_FPS));
+  }
+
+  function visible(el) {
+    if (!el.isConnected) return false;
+    return typeof el.checkVisibility !== "function" || el.checkVisibility({
+      opacityProperty: true, visibilityProperty: true, checkOpacity: true, checkVisibilityCSS: true });
+  }
+
+  function look(now) {
+    lookedAt = now;
+    for (const [anim, d] of list) {
+      if (anim.playState === "idle" || !anim.effect || !anim.effect.target) { list.delete(anim); continue; }
+      d.seen = visible(anim.effect.target);
+      if (d.seen) d.fps = rate(anim);
+    }
+  }
+
+  function tick() {
+    timer = 0;
+    if (!list.size) return;
+    const now = performance.now();
+    if (now - lookedAt >= LOOK_MS) look(now);
+    let fps = 0;
+    for (const [anim, d] of list) {
+      if (!d.seen) continue;
+      // its element changed style: setting the time would bring it back
+      if (anim.playState === "idle") { list.delete(anim); continue; }
+      anim.currentTime = now - d.t0;
+      fps = Math.max(fps, d.fps);
+    }
+    if (list.size) timer = setTimeout(tick, fps ? 1000 / fps : LOOK_MS);
+  }
+
+  function take(anim) {
+    if (list.has(anim) || !drifts(anim)) return;
+    anim.pause();
+    list.set(anim, { t0: performance.now() - (Number(anim.currentTime) || 0), fps: MAX_FPS, seen: true });
+    lookedAt = 0;
+    if (!timer) timer = setTimeout(tick, 0);
+  }
+
+  document.addEventListener("animationstart", (e) => {
+    const el = e.target;
+    if (!el || !el.getAnimations) return;
+    try {
+      for (const a of el.getAnimations({ subtree: !!e.pseudoElement })) if (a.animationName === e.animationName) take(a);
+    } catch (_) { }
+  }, true);
+  for (const a of document.getAnimations()) { try { take(a); } catch (_) { } }
+  window.__gradientClock = () => [...list].map(([a, d]) => ({
+    name: a.animationName, on: a.effect.target.id || a.effect.target.className, fps: Math.round(d.fps * 10) / 10, seen: d.seen, state: a.playState }));
 })();
 
 // ── Export Chart Logic ───────────────────────────────────────────────────────

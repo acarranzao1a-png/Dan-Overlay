@@ -238,7 +238,8 @@ def _open_file(path):
         elif sys.platform == "darwin":
             subprocess.Popen(["open", path])
         else:
-            subprocess.Popen(["xdg-open", path])
+            import platform_compat
+            subprocess.Popen(["xdg-open", path], env=platform_compat.system_env())
         return True
     except Exception:
         return False

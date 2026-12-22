@@ -34,11 +34,11 @@
   if (!hud) return;
   const $ = (id) => document.getElementById(id);
   const emb = $("px-emb"), embImg = $("px-emb-img"), embTxt = $("px-emb-txt");
-  const glow = $("px-glow"), beam = $("px-beam"), bits = $("px-bits"), art = $("px-art"), scrim = $("px-tint"), light = $("px-light");
+  const glow = $("px-glow"), beam = $("px-beam"), art = $("px-art"), scrim = $("px-tint"), light = $("px-light");
   const rings = [$("px-ring-a"), $("px-ring-b")];
   const track = $("px-ruler-track"), ruler = track ? track.parentElement : null;
   const diff = $("px-diff"), diffTrack = $("px-diff-track"), diffSrc = hud.querySelector('[data-bind="map-diff"]');
-  const cv = $("px-vis");
+  const cv = $("px-vis"), nameEl = hud.querySelector(".px-name");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const beatOn = () => root.dataset.pulseBeat !== "off";
   const bgOn = () => root.dataset.pulseBg !== "off";
@@ -187,52 +187,68 @@
     const cur = Math.floor(v);
     items.forEach((it, i) => it.classList.toggle("on", i + 1 === cur));
   }
-  if (ruler) new ResizeObserver(() => { if (rulerDp && !scanning) placeRuler(rulerDp, "now"); }).observe(ruler);
+  if (ruler) new ResizeObserver(() => { if (scanning || pull) measureRuler(); else if (rulerDp) placeRuler(rulerDp, "now"); }).observe(ruler);
 
-  // ── analysing: the ruler races through the dans, the emblems flick by ────
-  let scanning = false, scanRaf = 0, scanT0 = 0, scanLastSwap = 0, scanIx = 0, landPending = false;
+  // ── analysing: like tuning a radio.  The ruler sweeps, and the number and the
+  // (grey) emblem are the ones under its pointer; the result pulls it in ──────
+  const dpInt = hud.querySelector(".px-dp-int"), dpDec = hud.querySelector(".px-dp-dec"), msdEls = [...hud.querySelectorAll(".px-msd, #danSecondaryVal")];
+  const MID = 11.8, SWING = 6.4;
+  let scanning = false, landPending = false, scanT0 = 0, scanPh = 0, scanIx = -1, dial = 0, pull = null, geoR = null, lastData = null, wave = 0;
+  function tune(v) {
+    dial = v;
+    if (geoR && geoR.h) track.style.transform = `translateY(${(geoR.h / 2 - (RULER_MAX - v) * geoR.step).toFixed(1)}px)`;
+    const [whole, rest] = v.toFixed(2).split(".");
+    dpInt.textContent = whole.padStart(2, "0"); dpDec.textContent = `.${rest}`;
+  }
+  const measureRuler = () => { geoR = track && ruler ? { h: ruler.clientHeight, step: step() } : null; };
   function startScan() {
     if (scanning) return;
     scanning = true;
     landPending = true;
+    pull = null;
     scanT0 = performance.now();
+    scanPh = Math.asin(clamp(((dial || rulerDp || MID) - MID) / SWING, -1, 1));
+    scanIx = -1;
+    measureRuler();
+    if (track) track.style.transition = "none";
     items.forEach((it) => it.classList.remove("on"));
-    const tick = (now) => {
-      if (!scanning) return;
-      const t = (now - scanT0) / 1000;
-      if (track && ruler && hud.dataset.mode === "reform") {
-        const v = 10.5 + 9.4 * Math.sin(t * 3.4);
-        track.style.transition = "none";
-        track.style.transform = `translateY(${(ruler.clientHeight / 2 - (RULER_MAX - v) * step()).toFixed(1)}px)`;
-      }
-      // the emblems flick by (Reform, and the very first map); a text
-      // emblem of another mode just breathes
-      if (now - scanLastSwap > 80 && (hud.dataset.mode === "reform" || hud.dataset.mode === "idle")) {
-        scanLastSwap = now;
-        scanIx = (scanIx + 1 + Math.floor(Math.random() * 5)) % EMBLEMS.length;
-        setEmblemImage(EMBLEMS[scanIx]);
-      }
-      scanRaf = requestAnimationFrame(tick);
-    };
-    scanRaf = requestAnimationFrame(tick);
+    hud.style.setProperty("--a", "141, 151, 173"); hud.style.setProperty("--a2", "93, 104, 128");
+    accent = [141, 151, 173]; accent2 = [93, 104, 128];
+    // the numbers of the map before are not this one's
+    for (const el of msdEls) if (/\d/.test(el.textContent)) { el.dataset.was = el.textContent; el.textContent = "--.--"; }
+    wake();
   }
-  function stopScan() {
-    scanning = false;
-    if (scanRaf) cancelAnimationFrame(scanRaf);
-    scanRaf = 0;
+  // once per frame, from the loop that draws everything
+  function scanStep(now) {
+    if (scanning && canAnimateNow()) {
+      const v = MID + SWING * Math.sin((now - scanT0) / 1000 * 1.75 + scanPh);
+      tune(v);
+      const i = clamp(Math.floor(v) - 1, 0, 19);
+      // (Reform, and the very first map; a text emblem of another mode stays)
+      if (i !== scanIx && (hud.dataset.mode === "reform" || hud.dataset.mode === "idle")) { scanIx = i; setEmblemImage(EMBLEMS[i]); }
+    } else if (pull) {
+      const u = clamp((now - pull.t0) / 720, 0, 1), c = 1.1, e = 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2;
+      if (u < 1) tune(pull.a + (pull.b - pull.a) * e);
+      else { const { b, text } = pull; pull = null; dial = b; [dpInt.textContent, dpDec.textContent] = text; if (rulerDp) placeRuler(rulerDp, "now"); }
+    }
   }
+  function stopScan() { scanning = false; }
   new MutationObserver(() => {
     if (hud.classList.contains("is-computing")) startScan();
-    else if (scanning) stopScan();
-    if (rulerDp && !scanning) placeRuler(rulerDp, "now");     // L changed the layout
+    else if (scanning) {                          // it ended without a result: back to the last one
+      stopScan();
+      for (const el of msdEls) if (el.dataset.was && !/\d/.test(el.textContent)) el.textContent = el.dataset.was;
+      if (lastData) { nameEl.textContent = lastData.danTitle; hud.querySelector(".px-tier-name").textContent = lastData.tierName; window.__danSkinData(lastData); }
+    }
+    if (rulerDp && !scanning && !pull) placeRuler(rulerDp, "now");     // L changed the layout
+    if (scanning || pull) measureRuler();
     geo = null;
     fitDiff();
   }).observe(hud, { attributes: true, attributeFilter: ["class"] });
 
   // ── the result lands ─────────────────────────────────────────────────────
   // Website "land": the emblem drops in bright and blurred, a light column,
-  // two rings, and slanted ticks burst out in the dan's colours.
-  for (let i = 0; i < 12; i++) bits.appendChild(document.createElement("i"));
+  // two rings, and dots burst out in the dan's colours.
   function land() {
     if (!canAnimateNow()) return;
     const E = { easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
@@ -252,19 +268,11 @@
       { opacity: 0.95, transform: "scale(0.55)" },
       { opacity: 0, transform: `scale(${2.0 + i * 0.6})` },
     ], { duration: 700 + i * 120, delay: 60 + i * 110, ...E, fill: "backwards" }));
-    const cols = gStops.length ? gStops.map((s) => s[1]) : ["#fff"];
-    const R = (parseFloat(getComputedStyle(hud).getPropertyValue("--emb")) || 112) * 0.95;
-    Array.from(bits.children).forEach((b, i) => {
-      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
-      const d = R * (0.75 + Math.random() * 0.55);
-      const x = Math.cos(ang) * d, y = Math.sin(ang) * d * 0.8;
-      b.style.background = cols[i % cols.length];
-      b.animate([
-        { opacity: 1, transform: "translate(0, 0) skewX(-20deg) scale(0.6)" },
-        { opacity: 1, transform: `translate(${(x * 0.7).toFixed(1)}px, ${(y * 0.7).toFixed(1)}px) rotate(${(ang * 57).toFixed(0)}deg) skewX(-20deg)`, offset: 0.5 },
-        { opacity: 0, transform: `translate(${x.toFixed(1)}px, ${(y + 14).toFixed(1)}px) rotate(${(ang * 57 + 90).toFixed(0)}deg) skewX(-20deg) scale(0.4)` },
-      ], { duration: 680 + i * 18, delay: 80, easing: "ease-out", fill: "backwards" });
-    });
+    // the marks one by one, and the same dots as a drop's
+    marks.querySelectorAll(".px-m").forEach((m, i) => m.animate(
+      [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 320 + i * 130, easing: "ease-out", fill: "backwards" }));
+    const cell = emb.parentElement;
+    drops.pop(cell.offsetLeft + cell.offsetWidth / 2, cell.offsetTop + cell.offsetHeight / 2, emb.offsetWidth * 0.72);
   }
 
   // ── data from overlay.js (_updateProposalsSkin) ──────────────────────────
@@ -272,6 +280,7 @@
   window.__danSkinData = (d) => {
     if (!d) return;
     const wasScanning = scanning || landPending;
+    lastData = d;
     stopScan();
     landPending = false;
     const cat = String(d.category || "");
@@ -305,8 +314,16 @@
     const key = `${mode}|${label || d.danTitle}|${cat}`;
     if (mode === "reform") {
       rulerDp = Number(d.dp) || 1;
-      placeRuler(rulerDp, wasScanning ? "spring" : "glide");
-    }
+      if (!wasScanning || !canAnimateNow()) placeRuler(rulerDp, "glide");
+    } else rulerDp = 0;
+    if (wasScanning && dial && canAnimateNow()) {      // the number and the ruler, pulled in together
+      const cur = clamp(Math.floor(rulerDp), 1, 20);
+      if (rulerDp) items.forEach((it, i) => it.classList.toggle("on", i + 1 === cur));
+      measureRuler();
+      pull = { a: dial, b: rulerDp ? clamp(rulerDp, 1, 20.999) : Number(d.dp) || 0, t0: performance.now(), text: [dpInt.textContent, dpDec.textContent] };
+      nameEl.animate([{ clipPath: "inset(-8% 100% -8% 0)" }, { clipPath: "inset(-8% -2%)" }], { duration: 560, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+      wake();
+    } else { pull = null; dial = Number(d.dp) || 0; }
     if (wasScanning || key !== lastKey) land();
     lastKey = key;
     fitDiff();
@@ -448,6 +465,18 @@
       if (b.ring) ringOut(b.s);
     },
   });
+  // the drops of the song: a puff of dots from below, and the emblem swells
+  const drops = window.Drops.create({
+    before: hud.querySelector(".px-ruler"), offsetMs, wake: () => wake(), look: () => gStops.map(([, c]) => c),
+    onDrop: (s) => {
+      decay = 0.32; lightGain = 1;
+      kick = Math.max(kick, s);
+      ringOut(s);
+      emb.animate([{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.06 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
+        { duration: 640, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+    },
+  });
+  const inPlay = () => beatGrid.clock.state === 2 && beatGrid.clock.playing;
   const notMine = (p) => !!(p && p.md5 && mapMd5 && p.md5 !== mapMd5);
   window.__danSkinMap = (p) => {
     const md5 = String((p && p.md5) || "");
@@ -456,14 +485,15 @@
     splash.hide();
     mapSpec = null;
     beatGrid.reset();
+    drops.setChart(null);
   };
-  window.__danSkinCourse = (p) => { if (p && !notMine(p)) beatGrid.setChart(p); };
-  window.__danSkinEnvelope = (p) => { if (!notMine(p)) beatGrid.setEnvelope(p); };
+  window.__danSkinCourse = (p) => { if (p && !notMine(p)) { beatGrid.setChart(p); drops.setChart(p); } };
+  window.__danSkinEnvelope = (p) => { if (!notMine(p)) { beatGrid.setEnvelope(p); drops.setAudio(p); } };
   window.__danSkinPlay = (p) => {
     if (!p) return;
     followResult(p);
     beatGrid.report(p);
-    if (beatGrid.active() && (beatOn() || bgOn())) wake();
+    if ((beatGrid.active() && (beatOn() || bgOn())) || (drops.planned() && inPlay())) wake();
   };
 
   // A kick is a jump in low-end energy well above what the last half second
@@ -519,6 +549,11 @@
       let v = 0;
       for (let i = Math.floor(a); i < Math.ceil(z) && i < N; i++) v = Math.max(v, shown[i]);
       lv[j] = v;
+    }
+    // analysing: a wave runs along the bars, out from the middle
+    if (wave > 0.01) {
+      const at = ((performance.now() - scanT0) / 900) % 1.35 - 0.15;
+      for (let j = 0; j < SIDE; j++) lv[j] = Math.max(lv[j], wave * 0.75 * Math.exp(-90 * (j / SIDE - at) ** 2));
     }
   }
   function draw(dt = 0) {
@@ -642,9 +677,12 @@
     if (kick < 0.002) kick = 0;
     const beating = beatOn() || bgOn();
     if (beating) beatGrid.step(now); else beatGrid.forget();
+    drops.step(beatGrid.songNow(), inPlay());
+    scanStep(now);
+    wave = scanning && canAnimateNow() ? Math.min(1, wave + dt * 4) : Math.max(0, wave - dt * 5);
     applyBeat();
     draw(dt);
-    let any = kick > 0 || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
+    let any = (scanning && canAnimateNow()) || pull || wave > 0 || kick > 0 || drops.active() || (drops.planned() && inPlay()) || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
     if (!any) for (let i = 0; i < N; i++) if (shown[i] > 0.002) { any = true; break; }
     if (any) raf = requestAnimationFrame(frame);
     else if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
@@ -654,7 +692,7 @@
     prev = performance.now();
     raf = requestAnimationFrame(frame);
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && (queue.length || beatGrid.active())) wake(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (queue.length || beatGrid.active() || scanning || pull)) wake(); });
 
   // Tell Python this page draws the spectrum (it computes it only on demand)
   async function askSpectrum() {

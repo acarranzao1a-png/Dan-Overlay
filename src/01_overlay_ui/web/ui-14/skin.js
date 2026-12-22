@@ -93,6 +93,7 @@
     const kinds = spec.q >= 0 ? QUINT[spec.q][2] : [];
     const marks = kinds.length ? `<span class="cx-marks"><span class="cx-ink">${kinds.map((k) => `<i class="cx-m ${k}"></i>`).join("")}</span></span>` : "";
     el.innerHTML = body + marks;
+    host.classList.toggle("has-marks", kinds.length > 0);
   }
   const reformSpec = (lv) => ({ img: image(lv.i), look: LOOK[lv.i], q: lv.q, fx: LOOK[lv.i].fx });
 
@@ -173,8 +174,11 @@
         const x0 = ((bs - t0) / (t1 - t0)) * W, x1 = ((be - t0) / (t1 - t0)) * W;
         g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(x0, 0, x1 - x0, H);
       }
-      path(g); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fillStyle = "rgba(255,255,255,.045)"; g.fill();
-      path(g); g.strokeStyle = "rgba(255,255,255,.2)"; g.lineWidth = 1.2 * d; g.stroke();
+      path(g); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fillStyle = "rgba(255,255,255,.06)"; g.fill();
+      // a soft dark edge under the line: it reads on a bright picture too
+      g.lineJoin = "round";
+      path(g); g.strokeStyle = "rgba(5,10,24,.34)"; g.lineWidth = 3.4 * d; g.stroke();
+      path(g); g.strokeStyle = "rgba(238,242,250,.46)"; g.lineWidth = 1.3 * d; g.stroke();
       this.lit = mk(); g = this.lit.getContext("2d");
       const fill = g.createLinearGradient(0, 0, 0, H);
       fill.addColorStop(0, hexA(look.a, 0.38)); fill.addColorStop(1, hexA(look.a, 0));
@@ -215,7 +219,7 @@
   }
   const nmGraph = new Graph($("nm-graph"), 3);
   const csGraph = new Graph($("cs-graph"), 4);
-  csGraph.marks = () => (P ? P.pauses.map((p) => p.ms) : null);
+  csGraph.marks = nmGraph.marks = () => (P ? P.pauses.map((p) => p.ms) : null);
 
   // ── state ────────────────────────────────────────────────────────────────
   const D = { ready: false, reform: false, dp: 0, look: BRAND, spec: null, title: "", key: "" };   // the analysis
@@ -231,6 +235,20 @@
     },
   });
   const CLK = beatGrid.clock, songNow = beatGrid.songNow;
+  // the drops of the song: a puff of dots from below, and the emblem swells
+  const drops = window.Drops.create({
+    before: $("cx-nm"), offsetMs: () => offsetMs(), wake: () => wake(),
+    look: () => stopsOf((D.look || BRAND).stops).map((s) => s.c),
+    onDrop: (s) => {
+      const wrap = courseOn ? pfWrap : nmWrap;
+      decay = 0.32; lightGain = 1;
+      kick = Math.max(kick, s);
+      ringOut(wrap, s);
+      wrap.querySelector(".cx-emb").animate(
+        [{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.14 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
+        { duration: 640, easing: EASE });
+    },
+  });
   let P = null;   // the play in progress (marathon bookkeeping)
 
   const nps = (t) => {
@@ -248,30 +266,91 @@
   }
   const stages = () => (course && course.stages) || [];
 
-  // ── analysing: the emblems flick by until the result lands ───────────────
-  let scanning = false, scanTimer = 0;
+  // ── analysing: grey emblems pass by until the result lands ───────────────
+  const IDLE = { a: "#8d97ad", stops: "#8d97ad, #eef2fa" };
+  const nmStats = hud.querySelector(".nm-stats"), statEls = [...nmStats.querySelectorAll("b")];
+  let scanning = false, scanTimer = 0, ghosts = null, lastData = null;
   function startScan() {
     if (scanning) return;
     scanning = true;
-    nmDan.className = "nm-dan cx-shimmer"; nmDan.textContent = "ANALYZING"; delete nmDan.dataset.len;
-    nmSub.textContent = "—";
-    nmKick.textContent = "Analyzing";
-    let last = -1;
+    nmDan.className = "nm-dan cx-shimmer"; nmDan.textContent = "ANALYZING"; nmDan.dataset.len = "l"; nmDan.style.fontSize = "";
+    nmKick.textContent = D.cat || "DanOverlay";
+    paint(hud, IDLE); paint(nmWrap, IDLE);
+    nmWrap.classList.remove("has-marks");
+    // the numbers of the map before are not this one's (what is counting down stays)
+    for (const el of statEls) if (/\d/.test(el.textContent) && !el.dataset.live) { el.dataset.was = el.textContent; el.textContent = el.textContent.replace(/\d+/g, "--"); }
+    drops.fade();                                 // the last result's dots are not this map's
+    if (!ghosts) ghosts = Array.from({ length: 20 }, (_, i) => { const g = new Image(); g.src = image(i); return g; });
+    const two = [0, 1].map(() => { const g = document.createElement("span"); g.className = "nm-ghost"; return g; });
+    nmEmb.replaceChildren(...two);
+    let i = Math.floor(Math.random() * 20), k = 0;
+    // one melts into the next
+    const next = () => {
+      i = (i + 3) % 20; k ^= 1;
+      const on = two[k], off = two[k ^ 1], src = `url("${new URL(image(i), location.href).href}")`;
+      on.style.webkitMaskImage = src; on.style.maskImage = src;
+      on.style.opacity = 0.8; off.style.opacity = 0;
+      if (!canAnimateNow()) return;
+      on.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 0.8, transform: "none" }], { duration: 200, easing: "ease-out" });
+      off.animate([{ opacity: 0.8, transform: "none" }, { opacity: 0, transform: "scale(1.04)" }], { duration: 200, easing: "ease-out" });
+    };
+    next();
     clearInterval(scanTimer);
-    scanTimer = setInterval(() => {
-      let i; do { i = Math.floor(Math.random() * 20); } while (i === last);
-      last = i;
-      setEmblem(nmEmb, reformSpec({ i, q: -1 }));
-    }, 80);
+    scanTimer = setInterval(next, 260);
   }
   function stopScan() { scanning = false; clearInterval(scanTimer); }
   new MutationObserver(() => {
     if (hud.classList.contains("is-computing")) startScan();
+    else if (scanning) {                          // it ended without a result: back to the last one
+      for (const el of statEls) if (el.dataset.was && !/\d/.test(el.textContent)) el.textContent = el.dataset.was;
+      if (lastData) window.__danSkinData(lastData); else stopScan();
+    }
+    fitDan();
   }).observe(hud, { attributes: true, attributeFilter: ["class"] });
+
+  // wide: a name longer than its room is made smaller, never cut
+  let danFit = "";
+  function fitDan() {
+    const wide = hud.classList.contains("expanded"), key = `${wide}|${scanning}|${nmDan.textContent}`;
+    if (key === danFit) return;
+    danFit = key;
+    nmDan.style.fontSize = "";
+    if (!wide || scanning) return;
+    const room = nmDan.clientWidth, need = nmDan.scrollWidth;
+    if (need > room + 1) nmDan.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(nmDan).fontSize) * room / need * 2) / 2}px`;
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { danFit = ""; fitDan(); });
+
+  // a number climbs to its value; something else writing there takes over
+  function climb(el, delay) {
+    const text = el.textContent, m = text.match(/^(\d+(?:\.(\d+))?)(\D*)$/);
+    if (!m || !canAnimateNow() || el.dataset.live) return;
+    const to = +m[1], dec = (m[2] || "").length, t0 = performance.now() + delay;
+    let mine = text;
+    const step = (t) => {
+      if (el.textContent !== mine) return;
+      const u = clamp((t - t0) / 520, 0, 1);
+      mine = u < 1 ? (to * (1 - (1 - u) ** 4)).toFixed(dec) + m[3] : text;
+      el.textContent = mine;
+      if (u < 1) requestAnimationFrame(step);
+    };
+    step(performance.now());
+  }
+  // the result lands: colours, the name opens, the marks one by one, the numbers climb
+  function reveal(wide) {
+    if (!canAnimateNow()) return;
+    nmDan.animate([{ clipPath: wide ? "inset(-8% 50%)" : "inset(-8% 100% -8% 0)" }, { clipPath: "inset(-8% -2%)" }], { duration: 560, easing: EASE });
+    nmSub.parentElement.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 160, easing: EASE, fill: "backwards" });
+    nmEmb.querySelectorAll(".cx-m").forEach((m, i) => m.animate(
+      [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 320 + i * 130, easing: "ease-out", fill: "backwards" }));
+    statEls.forEach((el, i) => climb(el, i * 50));
+    if (!courseOn) drops.pop(nmWrap.offsetLeft + nmWrap.offsetWidth / 2, nmWrap.offsetTop + nmWrap.offsetHeight / 2, nmWrap.offsetWidth * 0.8);
+  }
 
   window.__danSkinData = (d) => {
     if (!d) return;
     const wasScanning = scanning;
+    lastData = d;
     stopScan();
     const cat = String(d.category || "");
     const label = String(d.reformLabel || "");
@@ -279,6 +358,7 @@
     const q = count >= 1 && count <= 5 ? count - 1 : -1;
     D.dp = Number(d.dp) || 0;
     D.reform = !!label;
+    D.cat = cat.replace(/\s*4K$/, " 4K");
     let spec;
     if (D.reform) {
       const lv = level(D.dp);
@@ -297,10 +377,16 @@
     nmDan.textContent = D.title || "—";
     const n = Array.from(nmDan.textContent).length;
     if (n > 13) nmDan.dataset.len = "l"; else if (n > 9) nmDan.dataset.len = "m"; else delete nmDan.dataset.len;
+    fitDan();
     nmSub.textContent = String(d.tierName || "").toUpperCase() || "—";
-    nmKick.textContent = `${cat.replace(/\s*4K$/, " 4K") || "DanOverlay"} · estimated dan`;
+    nmKick.textContent = `${cat.replace(/\s*4K$/, " 4K") || "DanOverlay"} · `;
+    // the type of a rice chart; a long-note course is graded on something else
+    const type = /\bLN\b/.test(cat) ? "" : String(d.chartType || "");
+    if (type) nmKick.appendChild(document.createElement("b")).textContent = type;
+    else nmKick.append("estimated dan");
     const key = `${D.title}|${cat}|${q}`;
     if (wasScanning || key !== D.key) land(nmWrap);
+    if (wasScanning) reveal(hud.classList.contains("expanded"));
     D.key = key;
     D.ready = true;
     if (nmGraph.ok || curve) buildNormalGraph(false);
@@ -310,11 +396,12 @@
 
   // ── a map was selected ───────────────────────────────────────────────────
   window.__danSkinMap = (p) => {
+    mapRate = Number(p && p.mod_speed) || 1;
     const md5 = String((p && p.md5) || "");
     if (md5 && md5 === mapMd5) return;          // same chart (a mod change re-sends it)
     mapMd5 = md5;
     G++;
-    course = null; curve = null; beatGrid.reset();
+    course = null; curve = null; beatGrid.reset(); drops.setChart(null);
     nmGraph.ok = false; csGraph.ok = false;
     const cv = $("nm-graph"); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
     hud.classList.remove("no-chart");
@@ -360,6 +447,7 @@
     if (!p) return;
     if (p.md5 && mapMd5 && p.md5 !== mapMd5) return;
     course = p;
+    drops.setChart(p);
     if (!p.available || !Array.isArray(p.nps)) {
       curve = null;
       hud.classList.add("no-chart");
@@ -582,8 +670,7 @@
   window.__danSkinResult = (r) => {
     if (courseOn) return;
     const map = D.ready && !scanning ? { ...D.spec, title: D.title, sub: nmSub.textContent, reform: D.reform, dp: D.dp } : null;
-    // the pauses of the play, as the marathons show them (none: "NO PAUSES")
-    splash.show({ ...r, map, pauses: P ? P.pauses.length : undefined });
+    splash.show({ ...r, map });
   };
   function followResult(p) {
     const state = Number(p.game_state) || 0;
@@ -634,15 +721,34 @@
   function hideFinal() { clearTimeout(finTimer); fin.classList.remove("show"); fin.setAttribute("aria-hidden", "true"); }
 
   // ── tosu: time, state and judgement counts (~every 150 ms) ───────────────
+  // ── LEN in the menus; while playing, LEFT: the time to the last note ──────
+  // In real time (DT runs it faster, HT slower); it stands still in a pause.
+  let mapRate = 1;
+  const lenEl = hud.querySelector('.nm-stats [data-bind="len"]'), lenCap = lenEl.previousElementSibling;
+  function showLeft(p) {
+    const chart = course && course.last_ms > 0 ? course : null;
+    const last = chart ? chart.last_ms : Number(p.end_ms) || (Number(p.total_ms) || 0) * mapRate;
+    if (Number(p.game_state) !== 2 || !(last > 0)) {
+      if (!lenEl.dataset.live) return;
+      delete lenEl.dataset.live;
+      lenCap.textContent = "LEN";
+      lenEl.textContent = lenEl.dataset.len || "--:--";
+      return;
+    }
+    // before the first note it waits at the whole length, the LEN of the menu
+    const first = chart ? chart.first_ms || 0 : Number(p.first_ms) || 0;
+    const s = Math.ceil(clamp(last - songNow(), 0, last - first) / mapRate / 1000 - 0.5);
+    const text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (!lenEl.dataset.live) { lenEl.dataset.live = "1"; lenCap.textContent = "LEFT"; }
+    if (lenEl.textContent !== text) lenEl.textContent = text;
+  }
+
   window.__danSkinPlay = (p) => {
     if (!p) return;
     const state = Number(p.game_state) || 0;
-    const ms = Number(p.ms) || 0;
     followResult(p);
-    const { moving, stalled } = beatGrid.report(p);
-    if (moving) { if (P && P.paused && state === 2) P.paused = false; }      // resumed
-    // the song stopped in the middle of a play: a pause (Dan courses forbid them)
-    else if (state === 2 && stalled > 450) notePause(ms, Number(p.total_ms) || 0);
+    beatGrid.report(p);
+    showLeft(p);
 
     if (state === 2) {
       leftAt = 0;
@@ -657,40 +763,40 @@
       // screen has not come yet gets a moment first
       if (!leftAt) leftAt = performance.now();
       if (!P || P.results || V.phase !== "summary" || performance.now() - leftAt > 4000) {
+        const marked = P && P.pauses.length;
         P = null; hideFinal();
         if (courseOn) exitCourse();
+        if (marked) nmGraph.draw(drawMs(), true);      // its pauses go with it
       }
     }
+    followPauses(p);
     tick();
     wake();
   };
 
-  // A pause, at the song time where the song stopped: a line on the stage's
-  // graph, the count in the status line, the stage bar and the results
-  function notePause(ms, total) {
-    const st = stages();
-    // the song also stands still while the map loads and before it starts (twice):
-    // only a play with notes already judged can be paused
-    if (!P || P.paused || !P.N) return;
-    if (!st.length) {
-      // a normal map: counted for its result splash (the end of the song is not a pause)
-      P.paused = true;
-      if (!(total > 0 && ms >= total - 1500)) P.pauses.push({ ms, stage: 0 });
-      wake();
-      return;
+  // The pauses of the play (counted in tosu_source.py): a red line on the graph
+  // where the song stopped, and the count.  A normal map shows it next to LEFT, a
+  // marathon in the status line, the stage bar and the results (courses forbid them)
+  const pzTag = document.createElement("i");
+  pzTag.className = "pz nm-pz";
+  lenCap.after(pzTag);
+  function followPauses(p) {
+    const list = P && Array.isArray(p.pauses) ? p.pauses : null, had = P ? P.pauses.length : 0;
+    if (P) P.paused = !!p.paused;
+    if (list && list.length !== had) {
+      const st = stages();
+      P.pauses = list.filter((ms) => !st.length || ms >= st[0].start).map((ms) => {
+        let k = 0;
+        for (let i = 0; i < st.length; i++) if (ms >= st[i].start - 1500) k = i;
+        return { ms, stage: k };
+      });
+      (courseOn ? csGraph : nmGraph).draw(drawMs(), true);
+      if (P.pauses.length > had && canAnimateNow()) {
+        (courseOn ? $("cs-status") : pzTag).animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
+      }
     }
-    if (ms < st[0].start) return;
-    P.paused = true;
-    if (ms >= st[st.length - 1].end) return;   // the end of the song is not a pause
-    let k = 0;
-    for (let i = 0; i < st.length; i++) if (ms >= st[i].start - 1500) k = i;
-    P.pauses.push({ ms, stage: k });
-    if (courseOn) {
-      csGraph.draw(drawMs(), true);
-      const s = $("cs-status");
-      if (canAnimateNow()) s.animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
-    }
-    wake();
+    const n = pauseCount(), text = n && Number(p.game_state) === 2 ? `‖${n}` : "";
+    if (pzTag.textContent !== text) pzTag.textContent = text;
   }
   const pauseCount = (stage) => (P ? P.pauses.filter((p) => stage === undefined || p.stage === stage).length : 0);
   const pauseTag = (n) => (n ? ` · <span class="pz">‖ ${n} PAUSE${n > 1 ? "S" : ""}</span>` : "");
@@ -868,12 +974,18 @@
   window.__danSkinEnvelope = (p) => {
     if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return;
     beatGrid.setEnvelope(p);
+    drops.setAudio(p);
   };
 
   const paintBg = window.BeatGrid.background({ art, scrim, light });
-  let lastWrap = null;
+  let lastWrap = null, lastPulse = "";
   function applyPulse() {
     const k = kick * (canAnimateNow() ? 1 : 0.3), wrap = courseOn ? pfWrap : nmWrap;
+    // the tail of a pulse moves hundredths of a pixel and less than one level of
+    // colour a frame: drawn again once that adds up to something
+    const step = Math.round(k / 0.008), look = `${step}|${courseOn}|${beatOn()}|${window.BeatGrid.bgPower()}`;
+    if (step && look === lastPulse) return;
+    lastPulse = look;
     if (lastWrap && lastWrap !== wrap) beat(lastWrap, 0);
     lastWrap = wrap;
     beat(wrap, beatOn() ? k : 0);
@@ -881,7 +993,7 @@
   }
   // Tell Python this page wants the spectrum (it computes it only on demand)
   async function askSpectrum() {
-    if (document.hidden || (!beatOn() && !bgOn())) return;
+    if (document.hidden || (!beatOn() && !bgOn() && !drops.waiting())) return;
     try {
       const fn = typeof _waitForPywebviewMethod === "function"
         ? await _waitForPywebviewMethod("want_spectrum", 3000)
@@ -904,9 +1016,13 @@
     else if (nmGraph.ok && nmGraph.reveal >= 1) nmGraph.draw(ms);
     hear(now, dt);
     if (beatOn() || bgOn()) beatGrid.step(now); else beatGrid.forget();
+    drops.step(songNow(), CLK.state === 2 && CLK.playing);
     applyPulse();
     const easing = courseOn && Math.abs(V.accTarget - V.accShown) > 0.005;
-    if (CLK.playing || queue.length || kick > 0 || easing || (courseOn && V.phase === "break")) raf = requestAnimationFrame(frame);
+    // the song moves something here: a playhead or the chart's beats.  Without a
+    // timeline (Etterna) it moves nothing; each report wakes the loop once more
+    const moves = CLK.playing && (courseOn || nmGraph.ok || beatGrid.planned());
+    if (moves || drops.active() || queue.length || kick > 0 || easing || (courseOn && V.phase === "break")) raf = requestAnimationFrame(frame);
   }
   function wake() {
     if (raf || document.hidden) return;

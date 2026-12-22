@@ -216,8 +216,8 @@ def _copy(value: str, as_file: bool) -> bool:
 
 
 def _open(target: str) -> None:
-    import webbrowser
-    webbrowser.open(target)
+    import platform_compat
+    platform_compat.open_url(target)
 
 
 def action(name: str) -> str:
@@ -231,7 +231,7 @@ def action(name: str) -> str:
         if sys.platform == "win32":
             subprocess.Popen('explorer /select,"%s"' % path)
         else:
-            subprocess.Popen(["xdg-open", os.path.dirname(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _open(os.path.dirname(path))
         return "Opened"
     if name == "discord":
         copied = _copy(path, as_file=True)

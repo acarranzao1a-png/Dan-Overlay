@@ -231,7 +231,9 @@ html, body {
   height:     100%;
   background: linear-gradient(90deg, transparent, var(--dan-primary), transparent);
   animation:  loadingScan 1.4s ease-in-out infinite;
+  animation-play-state: paused;      /* unseen, it still made the window draw 60 times a second */
 }
+.dan-panel.is-loading .loading-bar::after { animation-play-state: running; }
 
 /* ── Premium border overlay ───────────────────────────────── */
 .premium-border {
@@ -1445,15 +1447,29 @@ html, body {
   display:         flex;
   align-items:     center;
   justify-content: center;
-  background:      rgba(8, 10, 18, 0.62);
+  flex-direction:  column;
+  gap:             5px;
+  background:      rgba(8, 10, 18, 0.76);
   opacity:         0;
   pointer-events:  none;
-  transition:      opacity 280ms ease;
+  transition:      opacity 160ms ease-out;
 }
 
 .paused-overlay.is-visible {
   opacity: 1;
+  transition-duration: 70ms;      /* it says what is happening now */
 }
+
+/* the pauses of the play so far */
+.paused-overlay-count {
+  font-size:      10px;
+  font-weight:    700;
+  letter-spacing: 0.22em;
+  text-indent:    0.22em;
+  color:          rgba(255, 122, 134, 0.95);
+  text-shadow:    0 1px 6px rgba(0, 0, 0, 0.85);
+}
+.paused-overlay-count:empty { display: none; }
 
 .paused-overlay-text {
   font-size:      20px;
@@ -2214,5 +2230,6 @@ body.game-etterna .g3-stat-badge:has([data-mirror="mapSr"]) {
   display: none !important;
 }
 
-
-
+/* the dots of a drop (beat/drops.js), over the picture and under the texts */
+.drop-sparks[hidden] { display: none; }
+.drop-sparks { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }

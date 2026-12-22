@@ -32,6 +32,7 @@ class OverlayBridge:
         self._bus = event_bus
         self._alive = True
         self._lock = threading.Lock()
+        self._flushing = threading.Lock()   # one thread empties the queue at a time
         self._sinks: list = []
         self._quiet_from = None       # pywebview's log level while no window is open
         # Guards the last-known-state fields below as one unit, so a page that
@@ -146,12 +147,19 @@ class OverlayBridge:
                     if self._window is window:
                         self._queue.append(dict(payload))
                     return
+        self._run(window, payload)
+
+    def _run(self, window, payload):
         # evaluate_js runs OUTSIDE the lock so that shutdown() — which acquires
         # the same lock — can never deadlock while a background thread is blocked
         # inside a WebView2 JS dispatch call.
         try:
             js = "window.__overlayFromPython(" + json.dumps(payload, ensure_ascii=False) + ");"
-            window.evaluate_js(js)
+            # run_js hands the script over as it is.  evaluate_js escapes it into
+            # an eval("...") and sends a result back: for 30 messages a second
+            # (and the map's picture) that is all extra work on both sides.
+            run = getattr(window, "run_js", None) or window.evaluate_js
+            run(js)
         except Exception:
             if self._window is not window:
                 return                    # closed while this was on its way
@@ -162,23 +170,32 @@ class OverlayBridge:
         self._send(payload, window_only=True)
 
     def _flush_queue(self):
-        """Flush buffered payloads to JS now that the page is ready."""
-        with self._lock:
-            q = self._queue[:]
-            self._queue.clear()
-        if not q:
-            return
+        """Hand over what waited for the page, oldest first, and only then let
+        new messages go straight to it.  An analysis that overtook its map left
+        the page "analyzing" until another map was selected."""
         import time
-        for p in q:
-            self._send(p)
-            time.sleep(0.005)  # small gap between batched sends
+        window = self._window
+        while True:
+            with self._lock:
+                if self._window is not window:
+                    return                # closed, or another one opened
+                q, self._queue = self._queue, []
+                if not q:
+                    self._ready = True
+                    return
+            for p in q:
+                if window is not None:
+                    self._run(window, p)
+                time.sleep(0.005)  # small gap between batched sends
 
     def mark_ready(self):
         """Call from overlay_host once the page DOM has finished loading."""
-        if self._ready:
+        if self._ready or not self._flushing.acquire(blocking=False):
             return
-        self._ready = True
-        self._flush_queue()
+        try:
+            self._flush_queue()
+        finally:
+            self._flushing.release()
 
     # ── Event handlers ──────────────────────────────────────────────
 
@@ -357,6 +374,15 @@ class OverlayBridge:
             "wall": data.get("wall"),
             "hits": data.get("hits"),
             "lazer": bool(data.get("lazer", False)),
+            "results_ready": data.get("results_ready", True),
+            "result_id": data.get("result_id", ""),
+            # osu!: the play is paused now, and the song times it was paused at
+            # (None: no play).  Etterna has no pauses
+            "paused": bool(data.get("paused", False)),
+            "pauses": data.get("pauses"),
+            # Etterna: first and last note in the song (osu! has them in "course")
+            "first_ms": data.get("first_ms", 0),
+            "end_ms": data.get("end_ms", 0),
         })
 
     def _on_course_data(self, data):

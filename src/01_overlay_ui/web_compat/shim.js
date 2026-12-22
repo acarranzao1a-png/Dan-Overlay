@@ -14,6 +14,8 @@
  *   ?transparent=text  text only (the skins' panels and glows removed too)
  *   ?scale=locked      handled by stage.html (fixed aspect, more resolution)
  *   ?obs=1             the /obs page: follows the OBS menu (panel or OBS dock)
+ *   ?desk=1            the Linux window (qt_window.py): there is no stage, the
+ *                      page is the window and asks it for sizes and "on top"
  */
 (function () {
   "use strict";
@@ -24,6 +26,10 @@
   var TRANSPARENT = TRANSPARENT_TEXT || /^(1|true|yes|on|bg)$/.test(transparentArg);
   var LAYOUT_ARG = (params.get("layout") || "").toLowerCase();
   var FRAMED = params.get("frame") === "1" && window.parent !== window;
+  var DESK = params.get("desk") === "1" && window.parent === window;
+  function desk(ask) {
+    return window.__danDesk ? window.__danDesk.then(ask) : Promise.resolve(null);
+  }
   // the menu this page follows: "obs" (/obs) or "tosu" (/tosu), else none
   var MENU = params.get("obs") === "1" ? "obs" : (params.get("menu") === "tosu" ? "tosu" : "");
 
@@ -57,11 +63,18 @@
   function goToSkin(skinId) {
     var page = SKIN_PAGES[String(skinId)] || SKIN_PAGES["1"];
     var q = new URLSearchParams(window.location.search);
-    q.delete("frame");
+    if (!DESK) q.delete("frame");
     var qs = q.toString();
     // Always target the direct parent (stage.html on this origin), never window.top:
     // inside tosu, window.top is tosu's own loader page on port 24050.
     var target = FRAMED ? window.parent : window;
+    if (DESK) {                       // the window takes the new skin's size first
+      call("get_skin_dimensions").then(function (d) {
+        var l = d.skins[String(skinId)].layouts, v = (l.collapsed || l.complete || l["default"] || l.compact).viewport;
+        return desk(function (w) { w.resize(v.w, v.h); });
+      }).catch(function () { }).then(function () { window.location.href = page + (qs ? "?" + qs : ""); });
+      return;
+    }
     target.location.href = page + (qs ? "?" + qs : "");
   }
 
@@ -169,10 +182,27 @@
     get_window_width: function () { return resolved(window.innerWidth); },
   };
 
-  window.pywebview = { api: api, __compat: true };
+  if (DESK) {
+    api.set_window_size = api.set_window_size_outer = function (w, h) {
+      return desk(function (d) { d.resize(Math.round(Number(w)) || -1, Math.round(Number(h)) || -1); });
+    };
+    api.set_resize_mode = function (mode) {
+      // the sizes here have no title bar in them, so the ratio is the content's
+      var r = typeof _lockedBaseWidth === "number" && _lockedBaseHeight > 0 ? _lockedBaseWidth / _lockedBaseHeight : 0;
+      return desk(function (d) { d.setMode(String(mode), r); });
+    };
+    api.report_action = function (name) { return call("report_action", [String(name)]); };
+    api.reset_window_size = function () { return desk(function (d) { d.setMode("free", 0); d.resize(700, 320); }); };
+    api.toggle_overlay_pin = function () {
+      return desk(function (d) { return new Promise(function (ok) { d.togglePin(ok); }); });
+    };
+  }
+
+  // the Linux window shows updates and error reports itself, like the Windows one
+  window.pywebview = { api: api, __compat: !DESK };
   if (params.get("preview") === "1") document.documentElement.style.colorScheme = "dark";   // see stage.html
-  document.documentElement.classList.add("compat-browser");
-  (function () {
+  if (!DESK) document.documentElement.classList.add("compat-browser");
+  if (!DESK) (function () {
     var css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "/__compat/browser.css";
@@ -184,6 +214,12 @@
   }
 
   // ── locked / unlock / zoom reset / layout messages from stage.html ────────
+  // the format asked in the address: applied without its "Layout: ..." notice,
+  // which would show on stream every time OBS opens the page
+  function cycleQuietly() {
+    _cycleLayout();
+    try { ui.toast.classList.remove("visible"); } catch (_) { }
+  }
   function applyRequestedLayout() {
     if (!LAYOUT_ARG || LAYOUT_ARG === "default") return;
     try {
@@ -194,7 +230,7 @@
         var wantExp = LAYOUT_ARG === "expanded";
         var isExp = panel.classList.contains("is-expanded") || panel.classList.contains("expanded");
         if (wantExp !== isExp && typeof _cycleLayout === "function") {
-          _cycleLayout();
+          cycleQuietly();
         }
       } else if (sid === "10" || sid === "11" || sid === "12" || sid === "13" || sid === "14") {
         var hud = document.querySelector(".proposal-hud");
@@ -202,7 +238,7 @@
         var wantHudExp = LAYOUT_ARG === "expanded";
         var isHudExp = hud.classList.contains("expanded");
         if (wantHudExp !== isHudExp && typeof _cycleLayout === "function") {
-          _cycleLayout();
+          cycleQuietly();
         }
       } else if (sid === "1" || sid === "3" || sid === "9") {
         var mapped = LAYOUT_ARG === "expanded" ? "complete"
@@ -399,7 +435,9 @@
   var source = null;
   var downTimer = null;
   function open() {
-    source = new EventSource("/events");
+    // where this page is, for the control panel's "Showing now"
+    var place = params.get("preview") === "1" ? "preview" : MENU || (params.get("tosu") === "1" ? "tosu" : "");
+    source = new EventSource("/events" + (place ? "?from=" + place : ""));
     source.onopen = function () {
       if (downTimer) { clearTimeout(downTimer); downTimer = null; }
     };

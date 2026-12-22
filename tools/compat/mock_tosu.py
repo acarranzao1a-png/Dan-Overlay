@@ -156,6 +156,7 @@ class Play:
         # pauses: the song stops at these song times for pause_len real seconds
         self.pauses = sorted(p for p in (pauses or []) if p > self.start_ms)
         self.pause_len = pause_len
+        self.fail_at: int | None = None     # the player fails here (0 HP; the song stops)
 
     def song_ms(self) -> int:
         left = time.time() - self.t0          # real seconds since the play started
@@ -166,10 +167,13 @@ class Play:
                 break
             left -= need
             song = p
-            if left <= self.pause_len:
+            if left <= self.pause_len or p == self.fail_at:
                 return int(song)              # paused: the song time stands still
             left -= self.pause_len
         return int(song + left * 1000 * self.speedup)
+
+    def failed(self, ms: int) -> bool:
+        return self.fail_at is not None and ms >= self.fail_at
 
     def hits_at(self, ms: int) -> dict:
         n = bisect.bisect_right(self.times, ms)
@@ -206,7 +210,13 @@ class State:
         # the fallback that fetches the .osu from /files/beatmap/file.
         self.reported_songs: str = ""
         self.client = "stable"
+        self.poll = 0.1          # tosu's POLL_RATE (its default is 150 ms, the least 100)
         self.play: Play | None = None
+        # Results screen, as tosu does it: for the first moment the score is
+        # empty and has no mods.  score: one opened from song select, (mod, rate, acc)
+        self.results_delay = 0.6
+        self.results_at: float | None = None
+        self.score: tuple | None = None
 
     def start_play(self, targets: list[float], start_ms: int | None, speedup: float, hold: float,
                    pauses: list[int] | None = None, pause_len: float = 2.0):
@@ -230,6 +240,27 @@ class State:
                 self.index = (self.index + 1) % len(self.files)
             self.selected_at = time.time()
 
+    def _read_score(self, results: dict, mod: str) -> tuple[int, dict]:
+        """(menu mods number, resultsScreen): tosu repeats the score's mods in
+        the menu, and both are empty until it has read the score."""
+        if self.results_at is None:
+            self.results_at = time.time()
+        if time.time() - self.results_at < self.results_delay:
+            return 0, {"name": "", "score": 0, "accuracy": 0, "mods": {"num": 0, "str": ""}}
+        num = _MOD_BITS.get(mod, 0)
+        return num, {**results, "name": "Player", "mods": {"num": num, "str": mod}}
+
+    def payload_v2(self) -> dict:
+        """The part of tosu's v2 message DanOverlay reads: lazer's exact mods."""
+        p = self.payload()
+        res, mod, rate = p["resultsScreen"], self.mods[self.mod_index], None
+        if self.score is not None:
+            mod, rate, _ = self.score
+        arr = _lazer_array(mod, rate) if p["menu"]["mods"]["num"] or p["menu"]["state"] != 7 else []
+        return {"state": {"number": p["menu"]["state"]}, "play": {"mods": {"array": arr}},
+                "resultsScreen": {"playerName": res.get("name", ""), "score": res.get("score", 0),
+                                  "accuracy": res.get("accuracy", 0), "mods": {"array": arr}}}
+
     def payload(self) -> dict:
         with self.lock:
             path = self.files[self.index]
@@ -243,19 +274,26 @@ class State:
         elapsed = int((time.time() - selected_at) * 1000)
         game_state, current, mp3 = 5, elapsed, 180000
         gameplay, results = {}, {}
-        play = self.play
-        if play is not None:
+        play, score = self.play, self.score
+        num, rate = _MOD_BITS.get(mod, 0), None
+        if score is not None:
+            game_state, (smod, rate, acc) = 7, score
+            num, results = self._read_score({"score": int(acc * 10000), "accuracy": acc}, smod)
+        elif play is not None:
             phase = play.phase()
             ms = min(play.song_ms(), play.end_ms + 1500)
             hits = play.hits_at(ms)
             mp3 = play.end_ms + 3000
             if phase == "play":
                 game_state, current = 2, ms
-                gameplay = {"accuracy": round(Play.accuracy(hits), 2), "hits": dict(hits)}
+                gameplay = {"accuracy": round(Play.accuracy(hits), 2), "hits": dict(hits),
+                            "hp": {"normal": 0 if play.failed(ms) else 180, "smooth": 180}}
             elif phase == "results":
                 game_state, current = 7, play.end_ms + 1500
                 results = dict(hits)
                 results["accuracy"] = round(Play.accuracy(hits), 2)
+                results["score"] = 900000
+                num, results = self._read_score(results, mod)
             else:
                 with self.lock:
                     if self.play is play:
@@ -265,7 +303,7 @@ class State:
             "settings": {"folders": {"songs": self.reported_songs or self.songs}},
             "menu": {
                 "state": game_state,
-                "mods": {"num": _MOD_BITS.get(mod, 0), "str": mod},
+                "mods": {"num": num, "str": mod},
                 "bm": {
                     "md5": md5,
                     "path": {"folder": folder, "file": fname, "bg": meta["bg"]},
@@ -273,12 +311,18 @@ class State:
                                  "version": meta["version"], "difficulty": meta["version"],
                                  "mapper": meta["mapper"]},
                     "stats": {"fullSR": 0.0, "CS": meta["cs"]},
-                    "time": {"current": current, "mp3": mp3},
+                    "time": {"current": current, "full": play.end_ms if play is not None else 0, "mp3": mp3},
                 },
             },
             "gameplay": gameplay,
             "resultsScreen": results,
         }
+
+
+def _lazer_array(mod: str, rate) -> list:
+    if mod not in ("HT", "DT", "NC"):
+        return []
+    return [{"acronym": mod, **({"settings": {"speed_change": rate}} if rate else {})}]
 
 
 def _ws_frame(text: str) -> bytes:
@@ -419,12 +463,12 @@ def _make_handler(state: State, static_dir: str | None = None):
             try:
                 while alive.is_set():
                     if path == "/websocket/v2":
-                        msg = json.dumps({"menu": {"mods": {}}})
+                        msg = json.dumps(state.payload_v2())
                     else:
                         msg = json.dumps(state.payload())
                     with lock:
                         sock.sendall(_ws_frame(msg))
-                    time.sleep(0.1 if state.play is not None else 0.25)
+                    time.sleep(state.poll if state.play is not None else 0.25)
             except OSError:
                 pass
             alive.clear()

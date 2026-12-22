@@ -5,6 +5,7 @@
 # polling (0-500ms).  HTTP polling is kept as an automatic fallback when
 # websocket-client is not installed.
 
+import http.client
 import json
 import logging
 import os
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 TOSU_WS_URL = "ws://127.0.0.1:24050/ws"
 TOSU_JSON_URL = "http://127.0.0.1:24050/json"
+_TOSU_PORT = 24050
 TOSU_FILE_URL = "http://127.0.0.1:24050/files/beatmap/file"
 POLL_INTERVAL = 0.5   # seconds — only used for HTTP fallback
 _FETCHED_KEEP = 200   # .osu files kept in the download cache
@@ -89,6 +91,10 @@ def _local_osu_path(full_path: str, md5: str) -> str:
 
 _MUSIC_TIME_MIN_INTERVAL = 0.15  # min seconds between MUSIC_TIME emissions (WS)
 _v2_lazer_rate = {"speed": None, "label": None}
+# The score on the results screen, from the v2 socket: the only place with
+# lazer's exact rate.  "wanted" makes the listener read the next message at once.
+_v2_result = {"key": None, "speed": 1.0, "label": "", "mods": [], "wanted": False}
+_RESULTS_WAIT_S = 2.0   # tosu needs a moment to read a score; then go on without it
 
 try:
     import websocket as _websocket_mod
@@ -175,6 +181,73 @@ def _lazer_mods_array(data):
     return None
 
 
+def _acronyms(mods_array) -> list:
+    out = []
+    for m in mods_array if isinstance(mods_array, list) else []:
+        acr = str(m.get("acronym") or "").upper() if isinstance(m, dict) else ""
+        if acr and acr not in out:
+            out.append(acr)
+    return out
+
+
+def _bitmask_mods(num) -> tuple[float, str, list]:
+    """(speed, rate label, acronyms) of the classic mod bits."""
+    try:
+        num = int(num or 0)
+    except (TypeError, ValueError):
+        num = 0
+    mods = [name for bit, name in ((2, "EZ"), (8, "HD"), (16, "HR")) if num & bit]
+    speed, label = 1.0, ""
+    if num & 512:
+        speed, label = 1.5, "NC"
+    elif num & 64:
+        speed, label = 1.5, "DT"
+    elif num & 256:
+        speed, label = 0.75, "HT"
+    if label:
+        mods.append(label)
+    mods += [name for bit, name in ((1024, "FL"), (16777216, "FI"), (268435456, "MR")) if num & bit]
+    return speed, label, mods
+
+
+def _result_key(results) -> tuple | None:
+    """Which score the results screen shows, or None while tosu has not read it
+    (it answers with an empty score, and no mods, for a moment)."""
+    if not isinstance(results, dict):
+        return None
+    name = str(results.get("playerName") or results.get("name") or "")
+    try:
+        score = int(results.get("score") or 0)
+        accuracy = float(results.get("accuracy") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (score > 0 or accuracy > 0):
+        return None
+    return (name, score, round(accuracy, 2))
+
+
+def _score_mods(results, key, is_lazer, state) -> tuple[float, str, list] | None:
+    """The mods the score on the results screen was played with.
+
+    The menu's say nothing about it: a score opened from song select has its
+    own, and after a play the menu's can be others.  None: not known yet."""
+    mods = results.get("mods")
+    if not isinstance(mods, dict):
+        return ()                       # an older tosu: it has no such thing
+    if isinstance(mods.get("array"), list):
+        speed, label = _parse_lazer_mods(mods["array"])
+        return speed, label, _acronyms(mods["array"])
+    if is_lazer and _HAS_WEBSOCKET:
+        if _v2_result["key"] == key:
+            _v2_result["wanted"] = False
+            return _v2_result["speed"], _v2_result["label"], list(_v2_result["mods"])
+        if time.monotonic() - state["results_since"] < _RESULTS_WAIT_S:
+            _v2_result["wanted"] = True
+            return None                 # the exact rate is on its way
+        _v2_result["wanted"] = False
+    return _bitmask_mods(mods.get("num"))
+
+
 # ── Shared data extraction ─────────────────────────────────────────────────────
 
 _HIT_KEYS = ("geki", "300", "katu", "100", "50", "0")
@@ -191,6 +264,132 @@ def _hit_counts(src) -> dict | None:
         except (TypeError, ValueError):
             out[k] = 0
     return out
+
+
+class _PauseWatch:
+    """The pauses of the play in progress, for every skin, the window and OBS.
+
+    tosu has no "paused" of its own (its flag compares the song time of two
+    reads): a pause is a play whose song time stands still.  It does so for
+    other reasons too, which are not pauses: the map loading, a failed play, the
+    end of the song, and a stutter of the game (too short to be counted).
+    """
+
+    STILL_S = 0.09      # shorter is a slow frame of the game
+    LOADING_S = 0.7     # before the first judgement the song also waits for the map
+    REAL_S = 0.5        # shorter than this it was a stutter: it is taken back
+
+    def __init__(self):
+        self.ms = None              # song time of the last report
+        self.since = 0.0            # when it last moved
+        self.paused = False
+        self.pauses: list | None = None   # song times; None: no play to speak of
+        self._state = 0
+        self._left = 0.0
+        self._score = None
+        self._new_play(0, 0.0)
+        self.pauses = None
+
+    def _new_play(self, hits, now):
+        self.pauses, self.paused, self.since = [], False, now
+        self._hits, self._judged, self._ran, self._hp = hits, False, 0, False
+        self._open = False          # the last pause is still going on
+        self._over = False
+
+    def feed(self, now, game_state, ms, hits=0, hp=None, no_fail=False, end_ms=0, score=None,
+             speed=1.0) -> bool:
+        """One report.  True: something changed that the page must know at once."""
+        before = (self.paused, None if self.pauses is None else len(self.pauses))
+        was, self._state = self._state, game_state
+        if game_state == 2:
+            if was != 2 or ms < self.ms - 1000 or hits < self._hits:
+                self._new_play(hits, now)              # started, or a retry
+                self.ms = ms
+            moved = ms != self.ms
+            if moved:
+                self._ran += max(0, ms - self.ms)
+                # how long it really stood still: the time that went by minus
+                # what the song played of it
+                stood = now - self.since - (ms - self.ms) / 1000 / (speed or 1)
+                if self._open and stood < self.REAL_S and self.pauses:
+                    self.pauses.pop()                  # a stutter after all
+                self._open = self.paused = False
+                self.ms, self.since = ms, now
+            if hits != self._hits:
+                self._hits, self._judged = hits, hits > 0
+            self._hp = self._hp or bool(hp)
+            failed = self._hp and hp is not None and hp <= 0 and not no_fail
+            self._over = failed or ms <= 0 or (end_ms > 0 and ms >= end_ms)
+            if self._over:
+                self.paused = False
+            elif not moved:
+                self.stands_still(now)
+        else:
+            if was == 2:
+                self._left, self._score = now, None
+            self.paused = self._open = False
+            self.ms = ms
+            # the results are this play's if they follow it, and until another
+            # score is opened over them
+            if game_state == 7 and self.pauses is not None:
+                self._score = self._score or score
+                if (was != 2 and was != 7 and now - self._left > 5) or (score and score != self._score):
+                    self.pauses = None
+            elif game_state != 7 and now - self._left > 5:
+                self.pauses = None
+        return before != (self.paused, None if self.pauses is None else len(self.pauses))
+
+    def stands_still(self, now) -> bool:
+        """The song was read again and has not moved.  True: it is a pause."""
+        if self._state != 2 or self.paused or self._over:
+            return self.paused
+        still = now - self.since
+        if self._judged:
+            if still >= self.STILL_S:
+                self.paused = self._open = True
+                self.pauses.append(self.ms)
+        elif self._ran > 500 and still >= self.LOADING_S:
+            self.paused = True                         # shown, not counted
+        return self.paused
+
+
+class _TosuAsk:
+    """Asks tosu for the song time right now, between two of its messages."""
+
+    EVERY_S = 0.3
+
+    def __init__(self):
+        self._conn = None
+        self._last = 0.0
+
+    def song(self) -> tuple[int, int] | None:
+        """(game state, song time), or None.  About 1 ms."""
+        try:
+            if self._conn is None:
+                self._conn = http.client.HTTPConnection("127.0.0.1", _TOSU_PORT, timeout=0.15)
+            self._conn.request("GET", "/json")
+            menu = json.loads(self._conn.getresponse().read())["menu"]
+            return menu["state"], menu["bm"]["time"]["current"]
+        except Exception:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+            return None
+
+    def stopped(self, watch, gone_ms) -> bool:
+        """The song moved, but less than the time that went by: did it stop
+        `gone_ms` ago?  Waits until that is long enough to be a pause."""
+        now = time.monotonic()
+        if now - self._last < self.EVERY_S:
+            return False
+        self._last = now
+        time.sleep(max(0.025, watch.STILL_S + 0.01 - gone_ms / 1000))
+        if self.song() != (2, watch.ms):
+            return False
+        watch.since = min(watch.since, now - gone_ms / 1000)
+        return watch.stands_still(time.monotonic())
 
 
 def _extract_and_emit(data, event_bus, state):
@@ -227,11 +426,7 @@ def _extract_and_emit(data, event_bus, state):
     active_mods = []
     lazer_mods_array = _lazer_mods_array(data)
     if isinstance(lazer_mods_array, list):
-        for m in lazer_mods_array:
-            if isinstance(m, dict) and m.get("acronym"):
-                acr = str(m.get("acronym")).upper()
-                if acr not in active_mods:
-                    active_mods.append(acr)
+        active_mods = _acronyms(lazer_mods_array)
         lazer_speed, lazer_label = _parse_lazer_mods(lazer_mods_array)
         _v2_lazer_rate["speed"] = lazer_speed
         _v2_lazer_rate["label"] = lazer_label
@@ -245,29 +440,42 @@ def _extract_and_emit(data, event_bus, state):
             active_mods.append(mod_label)
     else:
         # Fallback a tosu v1 (gosumemory bitmask)
-        if mods_num & 2: active_mods.append("EZ")
-        if mods_num & 8: active_mods.append("HD")
-        if mods_num & 16: active_mods.append("HR")
-        if mods_num & 512:
-            mod_speed, mod_label = 1.5, "NC"
-            active_mods.append("NC")
-        elif mods_num & 64:
-            mod_speed, mod_label = 1.5, "DT"
-            active_mods.append("DT")
-        elif mods_num & 256:
-            mod_speed, mod_label = 0.75, "HT"
-            active_mods.append("HT")
-        else:
-            mod_speed, mod_label = 1.0, ""
-        if mods_num & 1024: active_mods.append("FL")
-        if mods_num & 16777216: active_mods.append("FI")
-        if mods_num & 268435456: active_mods.append("MR")
+        mod_speed, mod_label, active_mods = _bitmask_mods(mods_num)
 
     # Keycount
     kc = bm.get("stats", {}).get("CS", 4)
 
     # Game state + time
     game_state = menu.get("state", 0)
+
+    # Results screen: the dan is the one of the score, with the mods it was
+    # played with (HT, DT, a lazer rate), whatever the menu says now.
+    results_ready, result_key = True, None
+    if game_state == 7:
+        now = time.monotonic()
+        results = data.get("resultsScreen") or {}
+        result_key = _result_key(results)
+        if state.get("results_since") is None or result_key != state.get("result_key"):
+            if state.get("results_since") is None or result_key is not None:
+                state["results_since"] = now
+            state["result_key"] = result_key
+        waited = now - state["results_since"] >= _RESULTS_WAIT_S
+        played = _score_mods(results, result_key, is_lazer, state) if result_key else None
+        if played:
+            mod_speed, mod_label, active_mods = played
+        elif played is None:
+            # not read yet: keep what is shown (after a play, the play's own mods)
+            results_ready = waited
+            if md5 == state["last_md5"]:
+                mod_speed = state["last_mod_speed"]
+                mod_label = state.get("last_mod_label", "")
+                active_mods = list(state.get("last_mods") or [])
+    else:
+        state["results_since"] = state["result_key"] = None
+        _v2_result["wanted"] = False
+    # asked again even if tosu's next message is the same one
+    state["mods_pending"] = not results_ready
+
     time_info = bm.get("time", {})
     current_ms = time_info.get("current", 0)
     raw_total_ms = time_info.get("mp3", 0)
@@ -348,15 +556,46 @@ def _extract_and_emit(data, event_bus, state):
         # Judgement counts (Course skin: accuracy per stage of a marathon)
         "hits": hits,
         "lazer": is_lazer,
+        # results screen: False until the score and its mods are known, and
+        # which score it is (another one can be opened without leaving it)
+        "results_ready": results_ready,
+        "result_id": "|".join(map(str, result_key)) if result_key else "",
     }
     state["music_pending"] = True
-    _emit_music_time(event_bus, state)
 
-
-def _emit_music_time(event_bus, state):
-    """Send the latest MUSIC_TIME, at most once per throttle interval."""
+    # ── Pauses ──────────────────────────────────────────────────
     now = time.monotonic()
-    if now - state.get("last_music_emit", 0) < state.get("music_throttle", 0):
+    watch = state.setdefault("pause_watch", _PauseWatch())
+    seen_ms, seen_at = watch.ms, state.get("seen_at", now)
+    state["seen_at"] = now
+    end_ms = time_info.get("full", 0) or raw_total_ms - 1500      # last note, else the song
+    state["pause_args"] = dict(
+        ms=current_ms, hits=sum((hits or {}).values()),
+        hp=(gameplay.get("hp") or {}).get("normal"),
+        no_fail=bool(int(mods_num or 0) & 1) or "NF" in active_mods, end_ms=end_ms,
+        score=state["last_music"]["result_id"] or None, speed=mod_speed)
+    changed = watch.feed(now, game_state, **state["pause_args"])
+    _emit_music_time(event_bus, state, at_once=changed)
+
+    # The song stopped somewhere since the last message: the next one would say
+    # so in 100-150 ms, asking says it now.
+    ask = state.get("ask")
+    if ask and game_state == 2 and not changed and not watch.paused and seen_ms is not None:
+        gone_ms = (now - seen_at) * 1000 - (current_ms - seen_ms) / (mod_speed or 1)
+        if current_ms > seen_ms and 25 < gone_ms < 1000 and ask.stopped(watch, gone_ms):
+            state["last_music"] = dict(state["last_music"], wall=time.time())
+            _emit_music_time(event_bus, state, at_once=True)
+
+
+def _emit_music_time(event_bus, state, at_once=False):
+    """Send the latest MUSIC_TIME, at most once per throttle interval
+    (a pause and its end do not wait for it)."""
+    now = time.monotonic()
+    watch = state.get("pause_watch")
+    if watch:
+        pauses = watch.pauses
+        state["last_music"].update(paused=watch.paused, pauses=None if pauses is None else list(pauses))
+    if not at_once and now - state.get("last_music_emit", 0) < state.get("music_throttle", 0):
         return
     event_bus.emit(MUSIC_TIME, state["last_music"])
     state["music_pending"] = False
@@ -372,11 +611,15 @@ def _repeat_music_time(event_bus, state):
     last = state.get("last_music")
     if not last:
         return
+    changed = False
+    if state.get("pause_watch"):
+        state["seen_at"] = time.monotonic()
+        changed = state["pause_watch"].feed(state["seen_at"], last["game_state"], **state["pause_args"])
     if not state.get("music_pending"):
         if last["game_state"] != 2:
             return
         state["last_music"] = dict(last, wall=time.time())
-    _emit_music_time(event_bus, state)
+    _emit_music_time(event_bus, state, at_once=changed)
 
 
 # ── WebSocket transport ────────────────────────────────────────────────────────
@@ -392,7 +635,7 @@ def _run_v2_ws(stop_event):
             if msg == _last_v2[0]:
                 return
             now = time.monotonic()
-            has_speed = '"speed_change"' in msg
+            has_speed = '"speed_change"' in msg or _v2_result["wanted"]
             if not has_speed and _v2_lazer_rate["speed"] is None and (now - _last_v2[1]) < 0.5:
                 return
             if not has_speed and (now - _last_v2[1]) < 0.25:
@@ -400,6 +643,16 @@ def _run_v2_ws(stop_event):
             _last_v2[0] = msg
             _last_v2[1] = now
             data = json.loads(msg)
+            if (data.get("state") or {}).get("number") == 7:
+                # the score's mods; the menu's stay as they were
+                results = data.get("resultsScreen") or {}
+                arr = (results.get("mods") or {}).get("array")
+                key = _result_key(results)
+                if key and isinstance(arr, list):
+                    speed, label = _parse_lazer_mods(arr)
+                    _v2_result.update(speed=speed, label=label, mods=_acronyms(arr))
+                    _v2_result["key"] = key          # last: the reader looks at it first
+                return
             mods_array = _lazer_mods_array(data)
             if isinstance(mods_array, list):
                 speed, label = _parse_lazer_mods(mods_array)
@@ -439,6 +692,7 @@ def _run_ws(event_bus, stop_event):
         "connected": False,
         "last_music_emit": 0,
         "music_throttle": _MUSIC_TIME_MIN_INTERVAL,
+        "ask": _TosuAsk(),
     }
 
     event_bus.emit(OVERLAY_STATE, {"state": STATE_WAITING_TOSU, "message": "Waiting for tosu..."})
@@ -457,8 +711,8 @@ def _run_ws(event_bus, stop_event):
         try:
             # lazer's rate arrives on the v2 socket: a new one must be applied
             # even if this message did not change (song stopped in song select)
-            rate = (_v2_lazer_rate["speed"], _v2_lazer_rate["label"])
-            if msg == _last_v1[0] and rate == _last_rate[0]:
+            rate = (_v2_lazer_rate["speed"], _v2_lazer_rate["label"], _v2_result["key"])
+            if msg == _last_v1[0] and rate == _last_rate[0] and not state.get("mods_pending"):
                 _repeat_music_time(event_bus, state)   # a frozen song (pause) keeps reporting
                 return
             _last_v1[0] = msg

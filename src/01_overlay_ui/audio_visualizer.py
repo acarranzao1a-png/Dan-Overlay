@@ -380,10 +380,13 @@ class AudioVisualizer:
             out.append(int(round(val)))
         return out
 
-    def low_envelope(self, step_ms: int = 100) -> list[int] | None:
-        """Low end (30-160 Hz) of the whole loaded song, one value per step_ms,
-        0-1000 next to its loudest.  Lets the Course skin know beforehand which
-        parts are calm; about 0.1 s of work for an 8 minute song."""
+    def song_envelope(self, step_ms: int = 100) -> dict | None:
+        """The whole loaded song, one value per step_ms:
+          low     its low end (30-160 Hz), 0-1000 next to its loudest: which
+                  parts are calm (the pulses of the skins)
+          energy  low end + everything + highs, each against the song's own
+                  average, x100: where it jumps, the song drops (beat/drops.js)
+        In small blocks: about 0.3 s and 2 MB of work for a 7 minute song, once."""
         with self._lock:
             samples = self._samples
         if samples is None or len(samples) < SPEC_LONG:
@@ -391,17 +394,26 @@ class AudioVisualizer:
         n, hop = SPEC_LONG, int(SAMPLE_RATE * step_ms / 1000)
         bw = SAMPLE_RATE / n
         a, z = int(np.ceil(30 / bw)), int(160 / bw) + 1
-        win = self._spec_win[n]
+        h0, h1 = int(2500 / bw), int(5500 / bw)
+        win = (self._spec_win[n] * _INV_I16).astype(np.float32)
         starts = np.arange(0, len(samples) - n + 1, hop)
-        out = np.empty(len(starts), dtype=np.float32)
-        for i in range(0, len(starts), 512):
-            idx = starts[i:i + 512, None] + np.arange(n)[None, :]
-            out[i:i + 512] = np.abs(np.fft.rfft(samples[idx] * _INV_I16 * win, axis=1)[:, a:z]).sum(axis=1)
+        cols = np.empty((3, len(starts)), dtype=np.float32)
+        for i in range(0, len(starts), 64):
+            idx = starts[i:i + 64, None] + np.arange(n)[None, :]
+            mag = np.abs(np.fft.rfft(samples[idx] * win, axis=1))[:, :h1]
+            cols[0, i:i + 64] = mag[:, a:z].sum(axis=1)
+            cols[1, i:i + 64] = np.sqrt((mag * mag).sum(axis=1))
+            cols[2, i:i + 64] = mag[:, h0:].sum(axis=1)
         # centred windows: value k describes k * step_ms
         pad = int(round(n / 2 / hop))
-        out = np.concatenate([np.full(pad, out[0], dtype=np.float32), out])
-        top = float(out.max())
-        return [0] * len(out) if top <= 0 else np.rint(out / top * 1000).astype(int).tolist()
+        cols = np.concatenate([np.repeat(cols[:, :1], pad, axis=1), cols], axis=1)
+        top = float(cols[0].max())
+        low = [0] * cols.shape[1] if top <= 0 else np.rint(cols[0] / top * 1000).astype(int).tolist()
+        energy = np.zeros(cols.shape[1], dtype=np.float32)
+        for row, weight in zip(cols, (0.4, 0.4, 0.2)):
+            v = np.log1p(row / (float(np.percentile(row, 95)) + 1e-9) * 20)
+            energy += weight * (v - v.mean()) / (v.std() + 1e-6)
+        return {"low": low, "energy": np.rint(energy * 100).astype(int).tolist()}
 
     # ── push to JS ───────────────────────────────────────────────────
     def _push(self, window, bands: list[float] | None, active: bool,

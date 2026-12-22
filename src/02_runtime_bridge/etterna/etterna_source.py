@@ -64,10 +64,33 @@ def find_etterna_root(configured_path: str | None = None) -> Path | None:
     return None
 
 
+_kv_cache: dict[str, tuple] = {}      # path -> (mtime_ns, size, data)
+
+
 def _read_kv_file(path: Path) -> dict[str, str] | None:
-    """Read key=value state file into a dictionary."""
-    if not path.is_file():
+    """Read key=value state file into a dictionary.
+
+    Polled many times a second, while Etterna writes it once per chart or play:
+    it is opened again only when it changed.  A file written within the last
+    second is always read, as two writes can carry the same time.
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        _kv_cache.pop(str(path), None)
         return None
+    seen = _kv_cache.get(str(path))
+    if seen and seen[0] == st.st_mtime_ns and seen[1] == st.st_size:
+        return seen[2]
+    data = _parse_kv_file(path)
+    if data is not None and time.time() - st.st_mtime > 1.0:
+        _kv_cache[str(path)] = (st.st_mtime_ns, st.st_size, data)
+    else:
+        _kv_cache.pop(str(path), None)
+    return data
+
+
+def _parse_kv_file(path: Path) -> dict[str, str] | None:
     try:
         data = {}
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
@@ -268,6 +291,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
     last_music_emit_time = 0.0
     last_total_time_ms = 0
     last_first_note_audio_ms = 0.0
+    last_first_ms = last_end_ms = 0
     last_eval_ts = None
     last_playing_state = False
     gameplay_session_start_wall = None
@@ -414,6 +438,9 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
 
                     last_total_time_ms = total_time_ms
                     last_first_note_audio_ms = first_note_audio_ms
+                    # note times already are song times (sm_parser applies the offset)
+                    last_first_ms = int(first_note_beat)
+                    last_end_ms = int(first_note_beat + drain_s * 1000.0) if drain_s > 0 else 0
 
                     map_info = MapInfo(
                         md5=f"etterna_{resolved_step.stem}_{difficulty}_{meter}",
@@ -497,11 +524,14 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     elapsed_wall = now_wall - (gameplay_session_start_wall or now_wall)
                     cur_music_ms = int((gameplay_session_start_sec + elapsed_wall * rate) * 1000)
 
-                    if now_wall - last_music_emit_time >= 0.05:
+                    # the pages carry the song forward between reports
+                    if now_wall - last_music_emit_time >= 0.1:
                         last_music_emit_time = now_wall
                         event_bus.emit(MUSIC_TIME, {
                             "ms": cur_music_ms,
                             "total_ms": last_total_time_ms,
+                            "first_ms": last_first_ms,
+                            "end_ms": last_end_ms,
                             "playing": True,
                             "wall": now_wall,
                             "game_state": 2,

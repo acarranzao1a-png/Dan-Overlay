@@ -27,7 +27,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
 from pathlib import Path
 from typing import Callable
 
@@ -708,7 +707,7 @@ class UpdateManager:
         if not target or not _validate_url(target):
             target = f"https://github.com/{github_repo()}/releases"
         try:
-            webbrowser.open(target)
+            platform_compat.open_url(target)
             return {"status": "ok", "url": target}
         except Exception as exc:  # noqa: BLE001
             return {"status": "error", "message": str(exc)}

@@ -102,6 +102,51 @@ def _kiai(effects, last_ms) -> list[list[int]]:
     return out
 
 
+def _drops(starts, grid, stages, last_ms) -> list[int]:
+    """For a chart whose mapper marked no kiai: the bars where the notes jump
+    sharply to well above the rest of the chart.  Few and nearly sure, rather
+    than all: on 126 charts with kiai, 2 of every 3 picks fall on its start."""
+    from bisect import bisect_left
+
+    def nps(a, b):
+        a, b = max(0.0, a), min(float(last_ms), b)
+        return (bisect_left(starts, b) - bisect_left(starts, a)) * 1000 / max(100.0, b - a)
+    mean = nps(0, last_ms)
+    if mean <= 0 or not grid:
+        return []
+    steps = [nps(t - 500, t + 500) for t in range(0, last_ms, 500)]
+    dev = math.sqrt(sum((v - mean) ** 2 for v in steps) / len(steps)) or 1.0
+    found = []
+    for j, (t0, beat, _m) in enumerate(grid):
+        end = min(grid[j + 1][0] if j + 1 < len(grid) else last_ms, last_ms - 10000)
+        bar = beat * 4
+        if not 10 <= bar < 60000:
+            continue
+        while bar < 900:
+            bar *= 2
+        while bar > 4000:
+            bar /= 2
+        k = max(0, math.ceil((0.12 * last_ms - t0) / bar))
+        while t0 + k * bar < end - 1:
+            t = t0 + k * bar
+            k += 1
+            if any(abs(t - s["start"]) < 3000 for s in stages):
+                continue                  # a marathon's stage begins: not a drop
+            after, prior = nps(t, t + 8000), nps(t - 8000, t)
+            near, close = nps(t, t + 1500), nps(t - 1500, t)
+            if after < 2.2 * max(0.5, prior) or after < 1.3 * mean or near < 1.5 * max(0.5, close):
+                continue
+            found.append((0.6 * (after - mean) / dev + 0.4 * (after - prior) / dev + 0.4 * (near - close) / dev, t))
+    out = []
+    found.sort(reverse=True)
+    for score, t in found:
+        if len(out) >= 4 or score < 0.6 * found[0][0]:
+            break
+        if all(abs(t - u) > 15000 for u in out):
+            out.append(t)
+    return sorted(int(round(t)) for t in out)
+
+
 def _stages(notes, breaks, reds) -> list[dict]:
     starts = [n[0] for n in notes]
     cuts = []
@@ -164,6 +209,7 @@ def build_course(info: dict) -> dict:
         stages = [{"start": notes[0][0], "end": max(e for _s, e in notes),
                    "n": len(notes), "n_lazer": len(notes) + lns}]
     last_ms = max(e for _s, e in notes)
+    kiai = _kiai(info.get("effects", []), last_ms)
     return {
         "available": True,
         "marathon": marathon,
@@ -175,7 +221,8 @@ def build_course(info: dict) -> dict:
         "breaks": [list(b) for b in breaks],
         # beat grid for the pulses: [time ms, beat length ms, beats per bar]
         "timing": [[round(t, 1), round(bl, 4), m] for t, bl, m in info.get("grid", [])],
-        "kiai": _kiai(info.get("effects", []), last_ms),
+        "kiai": kiai,
+        "drops": [] if kiai else _drops([s for s, _e in notes], info.get("grid", []), stages, last_ms),
     }
 
 

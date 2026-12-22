@@ -23,8 +23,8 @@
   --base: 5, 10, 24;
 
   --ink: #f6f7fb;
-  --ink-2: rgba(246, 247, 251, 0.70);
-  --ink-3: rgba(246, 247, 251, 0.42);
+  --ink-2: rgba(246, 247, 251, 0.88);     /* secondary text: light enough for a bright map background */
+  --ink-3: rgba(246, 247, 251, 0.74);
   --line: rgba(255, 255, 255, 0.09);
 
   --wide: 'Archivo', 'Arial Black', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', system-ui, sans-serif;
@@ -108,6 +108,7 @@ body.green-screen .px-light { display: none; }
   background:
     radial-gradient(40% 120% at calc(var(--rule-w) + var(--gut) + var(--emb) / 2) 50%, rgba(var(--a), 0.26), transparent 72%),
     linear-gradient(90deg, rgba(var(--base), 0.80), rgba(var(--base), 0.55) 46%, rgba(var(--base), 0.74));
+  will-change: opacity;             /* the pulse fades it: its own layer, or it is painted again every frame */
 }
 
 /* the light of the background pulse (../beat/): from the borders, so the text
@@ -128,22 +129,6 @@ body.green-screen .px-light { display: none; }
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-/* Scan light that crosses the card while a map is analysed */
-.px-sweep {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(105deg, transparent 38%, rgba(var(--a), 0.20) 47%, rgba(255, 255, 255, 0.28) 50%, rgba(var(--a), 0.20) 53%, transparent 62%);
-  background-size: 260% 100%;
-}
-.px-hud.is-computing .px-sweep { opacity: 1; animation: pxSweep 1.05s linear infinite; }
-@keyframes pxSweep {
-  from { background-position: 130% 0; }
-  to   { background-position: -30% 0; }
 }
 
 /* ── Dan ruler (as on the website) ────────────────────────────────────── */
@@ -168,7 +153,6 @@ body.green-screen .px-light { display: none; }
     repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.34) 0 1px, transparent 1px var(--step)) right top / 11px 100% no-repeat,
     repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px calc(var(--step) / 5)) right top / 5px 100% no-repeat;
 }
-.px-hud.is-computing .px-ruler-track { filter: blur(0.6px); }
 .px-r-item {
   position: absolute;
   left: 0;
@@ -241,8 +225,6 @@ body.green-screen .px-light { display: none; }
   will-change: opacity, transform;
   pointer-events: none;
 }
-.px-hud.is-computing .px-glow { animation: pxGlowScan 0.42s ease-in-out infinite alternate; }
-@keyframes pxGlowScan { from { opacity: 0.25; } to { opacity: 0.75; } }
 .px-beam {               /* landing light column (website "beam") */
   width: calc(var(--emb) * 0.62);
   height: 260%;
@@ -258,17 +240,6 @@ body.green-screen .px-light { display: none; }
   border: 2px solid rgba(var(--a), 0.95);
   opacity: 0;
   pointer-events: none;
-}
-.px-bits { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
-.px-bits i {
-  position: absolute;
-  left: -7px;
-  top: -4px;
-  width: 14px;
-  height: 8px;
-  border-radius: 2px;
-  transform: skewX(-20deg);
-  opacity: 0;
 }
 .px-emb {
   position: relative;
@@ -286,7 +257,7 @@ body.green-screen .px-light { display: none; }
 }
 .px-emb-img[hidden], .px-emb-txt[hidden] { display: none; }
 .px-hud.is-computing .px-emb-img,
-.px-hud.is-computing .px-emb-txt { filter: blur(1.2px) saturate(0.7) brightness(1.15); opacity: 0.85; }
+.px-hud.is-computing .px-emb-txt { filter: grayscale(1) brightness(1.7); opacity: 0.62; }
 
 /* Sublevel marks on the emblem: LOW −−, MID-LOW −, MID none, MID-HIGH +,
    HIGH ++.  Solid shapes in the dan's gradient with the emblems' dark
@@ -295,13 +266,15 @@ body.green-screen .px-light { display: none; }
 .px-marks {
   position: absolute;
   top: -3%;
-  right: -15%;
+  right: -7%;
   z-index: 1;
   transform: skewX(-12deg);
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
 .px-marks[hidden] { display: none; }
+/* they stick out: letter and marks are centred together, clear of the number */
+.px-emb:has(.px-marks:not([hidden])) { left: calc(var(--emb) * -0.06); }
 .px-hud.is-computing .px-marks { opacity: 0; }
 .px-ink {
   display: flex;
@@ -429,6 +402,10 @@ body.green-screen .px-light { display: none; }
   color: var(--ink-2);
   white-space: nowrap;
 }
+/* the small text over the map's picture; the text-only mode has its own edge */
+html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-artist, .px-metric) {
+  text-shadow: 0 1px 3px rgba(5, 10, 24, 0.95), 0 0 6px rgba(5, 10, 24, 0.70);
+}
 
 .px-name-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .px-name {
@@ -451,15 +428,18 @@ body.green-screen .px-light { display: none; }
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.4));
   padding-right: 0.06em;
 }
-/* analysing: a light runs through the name */
+/* analysing: everything is grey until the result brings its colours */
 .px-hud.is-computing .px-name {
-  background: linear-gradient(90deg, var(--g), #fff, var(--g));
-  background-size: 300% 100%;
+  background: linear-gradient(90deg, #5d6880, #f6f7fb 45%, #5d6880 90%);
+  background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: pxShimmer 0.9s linear infinite;
+  animation: pxShimmer 1.1s linear infinite;
 }
-@keyframes pxShimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes pxShimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.px-hud.is-computing .px-dp { color: rgba(246, 247, 251, 0.62); }
+.px-hud.is-computing .px-tier-name { visibility: hidden; }
+.px-hud.is-computing .px-metric { opacity: 0.34; }
 .px-cat {
   flex: none;
   font-family: var(--mono);
@@ -485,9 +465,9 @@ body.green-screen .px-light { display: none; }
   font-size: 14.5px;
   line-height: 1.15;
   white-space: nowrap;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 6px;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 .px-sub { display: flex; align-items: center; gap: 9px; min-width: 0; white-space: nowrap; }
 
@@ -526,7 +506,8 @@ body.green-screen .px-light { display: none; }
   font-weight: 500;
   font-size: 11.5px;
   color: var(--ink-2);
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 6px;
   text-overflow: ellipsis;
 }
 .px-metric { flex: none; display: grid; justify-items: end; gap: 3px; }
@@ -621,11 +602,11 @@ body.green-screen .px-light { display: none; }
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 }
-.px-hud.is-computing .px-ticks i { animation: pxTick 0.6s ease-in-out infinite; }
-.px-hud.is-computing .px-ticks i:nth-child(2) { animation-delay: 0.07s; }
-.px-hud.is-computing .px-ticks i:nth-child(3) { animation-delay: 0.14s; }
-.px-hud.is-computing .px-ticks i:nth-child(4) { animation-delay: 0.21s; }
-.px-hud.is-computing .px-ticks i:nth-child(5) { animation-delay: 0.28s; }
+.px-hud.is-computing .px-ticks i { animation: pxTick 1s ease-in-out infinite; }
+.px-hud.is-computing .px-ticks i:nth-child(2) { animation-delay: 0.1s; }
+.px-hud.is-computing .px-ticks i:nth-child(3) { animation-delay: 0.2s; }
+.px-hud.is-computing .px-ticks i:nth-child(4) { animation-delay: 0.3s; }
+.px-hud.is-computing .px-ticks i:nth-child(5) { animation-delay: 0.4s; }
 @keyframes pxTick {
   0%, 100% { background: rgba(255, 255, 255, 0.13); transform: skewX(-20deg); }
   50%      { background: rgb(var(--a)); transform: skewX(-20deg) translateY(-2px); }

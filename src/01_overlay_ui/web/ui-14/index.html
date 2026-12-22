@@ -74,13 +74,13 @@
       <!-- Normal calculator -->
       <section class="cx-layer cx-nm" id="cx-nm">
         <div class="cx-embwrap" id="nm-wrap" aria-hidden="true">
-          <div class="cx-glow"></div><div class="cx-ring"></div><div class="cx-ring"></div>
+          <div class="cx-glow"></div><div class="cx-ring"></div><div class="cx-ring"></div><div class="cx-dial" id="nm-dial"></div>
           <div class="cx-emb" id="nm-emb"></div>
         </div>
         <div class="nm-id">
           <div class="cx-k" id="nm-kick">DanOverlay · Course</div>
           <div class="nm-dan cx-grad" id="nm-dan" data-len="m">DANOVERLAY</div>
-          <div class="nm-sub"><b id="nm-sub">READY</b><span class="nm-dp">DP <span data-bind="dp-int">--</span><span data-bind="dp-dec">.--</span></span></div>
+          <div class="nm-sub"><b id="nm-sub">READY</b><span class="nm-dp">DP <span data-bind="dp-int">--</span><span data-bind="dp-dec">.--</span></span><span class="nm-wait" aria-hidden="true"><i></i></span></div>
         </div>
         <div class="nm-map">
           <div class="nm-title" data-bind="map-title">Waiting for beatmap...</div>
@@ -94,6 +94,7 @@
           <div><span class="cx-k">LEN</span><b data-bind="len">--:--</b></div>
         </div>
         <canvas class="nm-graph" id="nm-graph" aria-hidden="true"></canvas>
+        <div class="nm-graph nm-scan" aria-hidden="true"><i></i></div>
       </section>
 
       <!-- Marathon (Dan ~ REFORM ~ course): live accuracy per stage -->
@@ -373,6 +374,7 @@
   <script src="../overlay.js"></script>
   <script src="../beat/pulse-plan.js"></script>
   <script src="../beat/beat-grid.js"></script>
+  <script src="../beat/drops.js"></script>
   <script src="../result/dan-levels.js"></script>
   <script src="../result/result-splash.js"></script>
   <script src="skin.js"></script>

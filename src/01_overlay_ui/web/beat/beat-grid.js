@@ -59,7 +59,7 @@
         clock.playing = true; clock.stallSince = 0; clock.wall = now;
       } else {
         if (!clock.stallSince) clock.stallSince = now;
-        if (now - clock.stallSince > 250) { clock.playing = false; clock.ms = ms; clock.wall = now; }
+        if (p.paused || now - clock.stallSince > 250) { clock.playing = false; clock.ms = ms; clock.wall = now; }
       }
       const rateChanged = speed !== clock.speed;
       clock.speed = speed; clock.lastRaw = ms; clock.state = Number(p.game_state) || 0;

@@ -9,7 +9,8 @@
  * failed map and anything under MIN_ACC show the result alone.
  *
  *   const splash = ResultSplash.create(hud)
- *   splash.show({ acc, failed, grade, map, pauses })   grade: { text, color } (Etterna)
+ *   splash.show({ acc, failed, grade, map, pauses, mod })   grade: { text, color } (Etterna)
+ *     mod: what the play was at ("HT", "DT 1.3×"); the map's dan is the one with it
  *     pauses: how many times the play was paused (Course); left out: not shown
  *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
  *   splash.update(acc)   the results screen corrected the accuracy
@@ -128,6 +129,7 @@
       pzEl.classList.toggle("bad", pz > 0);
       pzEl.textContent = pz > 0 ? `‖ ${pz} PAUSE${pz > 1 ? "S" : ""}` : "NO PAUSES";
       if (known) paint(mapEl, r.map);
+      mapEl.querySelector(".rs-k").textContent = r.mod ? `MAP · ${r.mod}` : "MAP";
       el.classList.add("show");
       el.removeAttribute("aria-hidden");
       if (canAnimateNow()) {

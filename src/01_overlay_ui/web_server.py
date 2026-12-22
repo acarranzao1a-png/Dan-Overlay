@@ -34,6 +34,7 @@ _MAX_BODY = 32 * 1024 * 1024  # chart PNGs arrive as base64
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/x-icon", ".ico")
+mimetypes.add_type("image/webp", ".webp")
 
 
 def _base_dir() -> Path:
@@ -68,21 +69,33 @@ class ClientHub:
     def __init__(self):
         self._lock = threading.Lock()
         self._clients: list[queue.Queue] = []
+        self._places: dict[int, str] = {}       # which menu's page each one is
 
-    def connect(self) -> queue.Queue:
+    def connect(self, place: str = "") -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=_CLIENT_QUEUE_MAX)
         with self._lock:
             self._clients.append(q)
+            self._places[id(q)] = place
         return q
 
     def disconnect(self, q: queue.Queue) -> None:
         with self._lock:
             if q in self._clients:
                 self._clients.remove(q)
+                self._places.pop(id(q), None)
 
     def count(self) -> int:
         with self._lock:
             return len(self._clients)
+
+    def places(self) -> dict:
+        """How many pages of OBS, of tosu and elsewhere are open now, for the
+        control panel (without its own previews)."""
+        with self._lock:
+            seen = list(self._places.values())
+        out = {"obs": seen.count("obs"), "tosu": seen.count("tosu")}
+        out["other"] = len(seen) - sum(out.values()) - seen.count("preview")
+        return out
 
     def broadcast(self, payload: dict) -> None:
         with self._lock:
@@ -150,6 +163,9 @@ def _reset_to_resync(q: queue.Queue) -> None:
 class _QuietHTTPServer(ThreadingHTTPServer):
     """A page closing mid-stream (OBS hiding a source, a tab closed) is normal:
     do not print a traceback for it."""
+    # Python's own limit is 5: two pages loading together (OBS and the game's)
+    # had connections refused, and a page without one of its scripts is broken
+    request_queue_size = 128
 
     daemon_threads = True
 
@@ -322,9 +338,10 @@ def _make_handler(server: OverlayWebServer):
                 loc = "/" + page + ("?" + rest if rest else "")
                 return self._send(302, b"", "text/plain", {"Location": loc})
             if path == "/events":
-                return self._events()
+                return self._events((qs.get("from") or [""])[0])
             if path == "/api/status":
                 return self._json(200, {"ok": True, "build": server.build, "clients": server.hub.count(),
+                                        "pages": server.hub.places(),
                                         "skins": SKIN_PAGES, "skin": server.current_skin()})
             if path == "/favicon.ico":
                 return self._serve_file(WEB_DIR, "logo.ico")
@@ -389,6 +406,8 @@ def _make_handler(server: OverlayWebServer):
                 params["layout"] = opt["layout"]
             # always given, so the window's own choice never decides for OBS / tosu
             params["show"] = opt.get("show") if opt.get("show") in ("select", "play") else "always"
+            if "preview" in params:              # a preview that hides itself explains nothing
+                params["show"] = "always"
             skin = str(opt.get("skin") or "")
             if skin not in SKIN_PAGES:            # "same as DanOverlay"
                 skin = str(server.current_skin() or "1")
@@ -396,7 +415,7 @@ def _make_handler(server: OverlayWebServer):
             page = SKIN_PAGES.get(skin, "index.html")
             return self._send(302, b"", "text/plain", {"Location": "/%s?%s" % (page, urlencode(params))})
 
-        def _events(self):
+        def _events(self, place=""):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -406,7 +425,7 @@ def _make_handler(server: OverlayWebServer):
             # When this stream ends, so does its connection: that is how the page
             # knows, and starts asking for a new one.
             self.close_connection = True
-            q = server.hub.connect()
+            q = server.hub.connect(place)
 
             def state_chunks():
                 return "".join("data: %s\n\n" % json.dumps(p, ensure_ascii=False)

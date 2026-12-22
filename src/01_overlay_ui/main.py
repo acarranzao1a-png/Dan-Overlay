@@ -1,5 +1,12 @@
 import sys
 import os
+
+if len(sys.argv) > 2 and sys.argv[1] == "--window-process":
+    # Linux: this copy is only the window of the one that started it
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import qt_window
+    sys.exit(qt_window.main(sys.argv[2:]))
+
 import traceback
 import datetime
 import platform
@@ -8,6 +15,17 @@ import platform
 # ~350 MB of virtual/private buffers across CPU cores for tiny ISOR matrices.
 for _blas_var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ.setdefault(_blas_var, "1")
+
+if sys.platform.startswith("linux"):
+    # glibc keeps a heap per thread and holds on to freed memory: two heaps, and
+    # big blocks go straight back.  Same speed, about 15 MB less.
+    try:
+        import ctypes
+        _libc = ctypes.CDLL(None)
+        for _option, _value in ((-8, 2), (-1, 128 * 1024), (-3, 128 * 1024)):   # M_ARENA_MAX, M_TRIM_, M_MMAP_THRESHOLD
+            _libc.mallopt(_option, _value)
+    except (OSError, AttributeError):   # not glibc
+        pass
 
 # Real entry point for the compiled executable. Handles startup,
 # crash logging, and debugging output when outside an IDE environment.
@@ -120,7 +138,7 @@ def _show_error_dialog(title, message):
 
 def _parse_args(argv):
     """Command-line options.  With none, DanOverlay starts the way the setup page
-    says (Windows: window + local web server by default; Linux: no window)."""
+    says (Windows: no window by default; Linux: window + local web server)."""
     import argparse
     ap = argparse.ArgumentParser(prog="DanOverlay", add_help=True)
     mode = ap.add_mutually_exclusive_group()
@@ -151,6 +169,7 @@ def _prefs() -> dict:
     try:
         sys.path.insert(0, os.path.dirname(_SELF_DIR))
         import platform_compat
+        platform_compat.first_linux_window()
         return platform_compat.load_prefs()
     except Exception:  # noqa: BLE001
         return {"start": "background",
@@ -272,14 +291,33 @@ def _show_running_copy(args) -> None:
     # it runs without a window: its setup page is the way in
     try:
         import urllib.request
-        import webbrowser
+        import platform_compat
         base = "http://127.0.0.1:%s" % args.port
         urllib.request.urlopen(base + "/api/status", timeout=2).close()
         if not args.autostart:
-            webbrowser.open(base + "/__compat/panel.html")
+            platform_compat.open_url(base + "/__compat/panel.html")
     except Exception:  # noqa: BLE001
         _show_error_dialog("DanOverlay", "DanOverlay is already running.\n\n"
                            "If you do not see it, close it in the Task Manager and open it again.")
+
+
+def _shown_by_running_copy(args) -> bool:
+    """Linux: DanOverlay was opened while it already runs (its menu entry is
+    clicked again because nothing is in sight).  That copy shows its window."""
+    if args.headless or args.autostart or os.environ.get("DANOVERLAY_ALLOW_MULTI", "").strip() == "1":
+        return False
+    import json
+    import urllib.request
+    ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open    # never through a proxy
+    base = "http://127.0.0.1:%s" % args.port
+    try:
+        with ask(base + "/api/status", timeout=1.5) as r:
+            if "clients" not in json.loads(r.read().decode("utf-8")):
+                return False
+        ask(urllib.request.Request(base + "/api/call/show_window", data=b"[]", method="POST"), timeout=5).close()
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def _acquire_single_instance(args, after_update: bool = False) -> bool:
@@ -336,11 +374,14 @@ def main():
         if updater is not None:
             updater.cleanup_stale_update_files(delay_s=20.0)
         prefs = _prefs()
-        if sys.platform != "win32" and _want_window(args, prefs):
-            # Linux: the window is a browser app window next to the server
+        if sys.platform != "win32" and not after_update and _shown_by_running_copy(args):
+            _exit_clean(0)
+        if sys.platform != "win32" and _want_window(args, prefs) \
+                and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            # Linux: the window is a process of its own next to the server (app_window.py)
             from live_session import LiveSession
             _exit_clean(LiveSession(args.host, args.port).run(
-                window=True, open_panel=_open_setup_page(args, prefs, headless=True)))
+                window=True, open_panel=_open_setup_page(args, prefs, headless=False)))
         if not _want_window(args, prefs):
             _exit_clean(_run_headless(args, _open_setup_page(args, prefs, headless=True)))
         try:

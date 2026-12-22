@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# build_linux.sh -- single-file Linux build of DanOverlay (no window).
+# build_linux.sh -- single-file Linux build of DanOverlay.
 #
-# The overlay runs as a small local server; the skins are shown by OBS
-# (Browser source), by tosu (tosu_overlay/DanOverlay) or by any browser.
+# The overlay runs as a small local server; the skins are shown in its own
+# window (Qt, src/01_overlay_ui/qt_window.py), by OBS (Browser source), by tosu
+# (tosu_overlay/DanOverlay) or by any browser.
 #
 #   ./build_linux.sh                  build dist/DanOverlay-<version>-linux-x64
 #   ./build_linux.sh --no-qsr         build without QSR (QSR is display-only)
@@ -11,6 +12,9 @@
 #                                     .NET 8 SDK to build, no .NET needed to run)
 #   FFMPEG_BIN=/path/to/ffmpeg ./build_linux.sh
 #                                     bundle a static ffmpeg binary (no system ffmpeg needed)
+#   QT_SYSLIBS=/folder ./build_linux.sh
+#                                     where the system libraries Qt needs are, when
+#                                     they are not installed (see "Qt" below)
 #
 # QSR by default: the portable qsr.dll, used when the user has a .NET 8
 # runtime, exactly like the Windows build.
@@ -62,6 +66,28 @@ if [[ ! -x "$VENV/bin/python" ]]; then
 fi
 "$VENV/bin/python" -m pip install -q --upgrade pip
 "$VENV/bin/python" -m pip install -q -r src/04_packaging_and_launch/requirements-linux.txt
+
+echo "== Qt (the window)"
+QT_DIR="$("$VENV/bin/python" -c 'import PySide6, os; print(os.path.dirname(PySide6.__file__))')"
+[[ -n "${QT_SYSLIBS:-}" ]] && export LD_LIBRARY_PATH="$QT_SYSLIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# What the window needs from this system has to be here to go into the build.
+QT_MISSING="$(ldd "$QT_DIR/Qt/lib/libQt6WebEngineCore.so.6" "$QT_DIR/Qt/plugins/platforms/libqxcb.so" \
+  | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')"
+if [[ -n "$QT_MISSING" ]]; then
+  echo "Missing system libraries for the window: $QT_MISSING"
+  echo "On Ubuntu / Debian: sudo apt install libxcb-cursor0 libnss3 libxkbcommon-x11-0 libasound2t64 \\"
+  echo "  libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libegl1 libgl1 libgbm1 \\"
+  echo "  libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-image0 libxcb-render-util0 libxcb-randr0 \\"
+  echo "  libxcb-xkb1 libdbus-1-3 libfontconfig1   (libasound2 before Ubuntu 24.04)"
+  exit 1
+fi
+# Not used by the window: developer tools, other languages, QML modules, the
+# plugins for other kinds of screens, printing and GTK.
+rm -rf -- "$QT_DIR/Qt/qml" "$QT_DIR"/Qt/plugins/{egldeviceintegrations,generic,printsupport,qmltooling,position,networkinformation}
+rm -f -- "$QT_DIR"/Qt/plugins/platformthemes/libqgtk3.so \
+  "$QT_DIR"/Qt/plugins/platforms/libq{eglfs,linuxfb,minimal,minimalegl,vkkhrdisplay,vnc}.so
+rm -f -- "$QT_DIR"/Qt/resources/qtwebengine_devtools_resources*.pak "$QT_DIR"/Qt/translations/*.qm
+find "$QT_DIR/Qt/translations/qtwebengine_locales" -name '*.pak' ! -name 'en-US.pak' -delete
 
 echo "== Native binaries (MinaCalc + ISOR Rewrite core) -> $BIN_DIR"
 mkdir -p "$BIN_DIR"
@@ -134,10 +160,14 @@ fi
 
 echo "== PyInstaller"
 SEP=":"
-"$VENV/bin/python" -m PyInstaller \
-  --noconfirm --clean --onefile \
+SPEC_DIR="$ROOT/build/spec-linux"
+mkdir -p "$SPEC_DIR"
+# --runtime-tmpdir: it unpacks about 450 MB while it runs, and /tmp is memory on
+# many distributions; /var/tmp is on disk.
+"$VENV/bin/python" -m PyInstaller.utils.cliutils.makespec \
+  --onefile \
   --name "$NAME" \
-  --specpath "$ROOT/build/spec-linux" --workpath "$ROOT/build/linux" --distpath "$ROOT/dist" \
+  --specpath "$SPEC_DIR" --runtime-tmpdir /var/tmp \
   --optimize 1 \
   --add-data "$ROOT/src/01_overlay_ui/web${SEP}web" \
   --add-data "$ROOT/src/01_overlay_ui/web_compat${SEP}web_compat" \
@@ -156,7 +186,7 @@ SEP=":"
   --hidden-import sr_core --hidden-import sr_core.algorithm --hidden-import sr_core.osu_file_parser \
   --hidden-import events --hidden-import contracts --hidden-import tosu_source \
   --hidden-import analysis_coordinator --hidden-import bridge --hidden-import audio_service \
-  --hidden-import chart_export --hidden-import web_server --hidden-import headless_host --hidden-import live_session --hidden-import app_window \
+  --hidden-import chart_export --hidden-import web_server --hidden-import headless_host --hidden-import live_session --hidden-import memory_saver --hidden-import app_window --hidden-import qt_window \
   --hidden-import audio_visualizer --hidden-import course_data \
   --hidden-import platform_compat --hidden-import error_report --hidden-import updater --hidden-import parser --hidden-import validator \
   --hidden-import feature_extractor --hidden-import primary_sr_bridge --hidden-import classifier \
@@ -171,11 +201,56 @@ SEP=":"
   --hidden-import etterna --hidden-import etterna.sm_parser \
   --hidden-import etterna.etterna_source --hidden-import etterna.etterna_installer \
   --collect-binaries numpy \
+  --hidden-import PySide6.QtWebEngineWidgets --hidden-import PySide6.QtWebChannel \
   --exclude-module webview --exclude-module pythonnet --exclude-module clr_loader \
   --exclude-module pandas --exclude-module scipy --exclude-module sklearn \
   --exclude-module matplotlib --exclude-module IPython --exclude-module pytest \
   --exclude-module tkinter \
   "$ROOT/src/01_overlay_ui/main.py"
+# Never ours, always those of each computer: the graphics libraries (they belong
+# to its driver) and the base of any desktop (glib, sound, dbus).  Ours would
+# also ask for a system as new as the one this was built on.
+"$VENV/bin/python" - "$SPEC_DIR/$NAME.spec" <<'EOF'
+import sys
+path = sys.argv[1]
+spec = open(path, encoding="utf-8").read()
+drop = """import os as _os
+_SYSTEM = ("libgbm.so", "libdrm", "libGL", "libEGL", "libOpenGL", "libva.so", "libva-", "libvulkan", "libwayland-",
+           "libglib-2", "libgobject-2", "libgio-2", "libgmodule-2", "libgthread-2", "libpcre2-8", "libmount.", "libblkid.",
+           "libselinux.", "libasound.", "libdbus-1", "libsystemd.", "libudev.", "libtinfo", "libreadline", "readline.", "termios.")
+a.binaries = [b for b in a.binaries if not _os.path.basename(b[0]).startswith(_SYSTEM)]
+pyz = PYZ("""
+assert spec.count("pyz = PYZ(") == 1, "PyInstaller writes its spec files differently now"
+open(path, "w", encoding="utf-8").write(spec.replace("pyz = PYZ(", drop))
+EOF
+"$VENV/bin/python" -m PyInstaller --noconfirm --clean \
+  --workpath "$ROOT/build/linux" --distpath "$ROOT/dist" "$SPEC_DIR/$NAME.spec"
+
+# The oldest system it can run on (glibc).  2.38 = Ubuntu 24.04, Mint 22,
+# Fedora 39, Debian 13.  Built on an older system it asks for less.
+GLIBC_MIN="$("$VENV/bin/python" - "$ROOT/dist/$NAME" <<'EOF'
+import os, re, subprocess, sys, tempfile
+from PyInstaller.archive.readers import CArchiveReader
+arc, top = CArchiveReader(sys.argv[1]), (0, "")
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "lib")
+    for name in arc.toc:
+        if ".so" not in os.path.basename(name):
+            continue
+        data = arc.extract(name)
+        if data[:4] == b"\x7fELF":
+            with open(path, "wb") as fh:
+                fh.write(data)
+            out = subprocess.run(["objdump", "-p", path], capture_output=True, text=True).stdout
+            top = max(top, (max((int(v) for v in re.findall(r"GLIBC_2\.(\d+)", out)), default=0), os.path.basename(name)))
+print(top[0], top[1])
+EOF
+)"
+if (( ${GLIBC_MIN%% *} > ${GLIBC_LIMIT:-38} )); then
+  echo "It would only start on very new systems: ${GLIBC_MIN#* } needs glibc 2.${GLIBC_MIN%% *}."
+  echo "Leave that library out (above), or build on an older system. GLIBC_LIMIT=${GLIBC_MIN%% *} accepts it."
+  exit 1
+fi
 
 mkdir -p dist/tosu_overlay/DanOverlay
 cp tosu_overlay/DanOverlay/* dist/tosu_overlay/DanOverlay/
@@ -193,12 +268,22 @@ DanOverlay ${APP_VERSION} for Linux
 
 1. Double-click "DanOverlay" (if your file manager only opens it as text:
    right-click -> Run, or "Allow executing file as program" in its properties).
-2. Your browser opens the DanOverlay setup page. From there:
+2. The DanOverlay window opens. Move it anywhere, resize it by its border.
+   Click it and press:
+     Tab  keep it on top of the game, full screen too. It loses its title bar
+          then: put the mouse on it to drag it, "Unpin" it or close it.
+     R    lock its proportions
+   Closing the window closes DanOverlay.
+3. The first time, your browser also opens the setup page. From there:
    - copy the link for OBS (Sources -> + -> Browser),
-   - or press "Install in tosu",
    - "Add DanOverlay to the applications menu" and "Start when I log in"
-     make it one click from then on.
-3. To stop it, use "Stop DanOverlay" on that page.
+     make it one click from then on,
+   - pick "OBS / tosu" to run it without the window.
+
+While playing, use the window: tosu's own in-game overlay exists on Windows
+only. That is a limit of tosu, not a problem of your computer.
+
+If the window does not open, the reason is in ~/.config/DanOverlay/window.log
 
 Needs tosu running (https://tosu.app) for osu!.
 ${FFMPEG_NOTE}
@@ -211,5 +296,7 @@ echo
 echo "Build complete:"
 echo "  dist/${NAME}.tar.gz   <- what users download (extract, double-click DanOverlay)"
 echo "  dist/$NAME            (the same program, unpacked)"
+echo "  size: $(du -h "dist/${NAME}.tar.gz" | cut -f1)"
+echo "  runs on glibc 2.${GLIBC_MIN%% *} and newer"
 echo "  OBS:  Browser source -> http://127.0.0.1:24051/   (the setup page builds the link)"
 echo "  tosu: the setup page installs it with one button"

@@ -151,8 +151,20 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             return {"status": "stopping"}
         return {"status": "unsupported"}
 
+    def _now():
+        """The selected map and its dan, for the control panel."""
+        with state_lock:
+            info, result = chart_state.get("map_info"), chart_state.get("analysis_result")
+        if info is None:
+            return None
+        out = {"title": info.title, "artist": info.artist, "version": info.version, "mod": info.mod_label or ""}
+        if result is not None:
+            out["dan"] = " ".join(str(x) for x in (getattr(result, "dan_label", ""), getattr(result, "sublevel", "")) if x)
+        return out
+
     def status():
         return {"platform": platform_compat.platform_tag(),
+                "now": _now(),
                 "mode": session.mode if session is not None else None,
                 "engine": platform_compat._ENGINE_CHECK,
                 "game": platform_compat.game_running()}
@@ -160,6 +172,10 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
     # Window / OBS + tosu / both, while running (live_session.py)
     def get_run_mode():
         return session.state() if session is not None else {"can_switch": False}
+
+    def show_window():
+        """DanOverlay was opened again while it runs (Linux, main.py)."""
+        return session.show_window() if session is not None else {"status": "error"}
 
     def set_run_mode(mode: str):
         if session is None:
@@ -366,7 +382,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "open_release_page": open_release_page,
         "welcome_seen": welcome_seen,
         "get_run_mode": get_run_mode,
-        "set_run_mode": set_run_mode,
+        "set_run_mode": set_run_mode, "show_window": show_window,
         "open_control_panel": open_control_panel,
         "quit": quit_app,
         "status": status,
@@ -417,8 +433,7 @@ def start_web_server(bridge, api: dict, host: str, port: int, open_panel: bool =
     bridge.add_sink(hub.broadcast)
     if open_panel:
         try:
-            import webbrowser
-            webbrowser.open(server.url + "__compat/panel.html")
+            platform_compat.open_url(server.url + "__compat/panel.html")
         except Exception:  # noqa: BLE001
             pass
     try:

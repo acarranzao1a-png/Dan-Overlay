@@ -405,6 +405,8 @@ def _prepare_webview():
         "--disable-software-rasterizer "
         "--disable-gpu-sandbox "
         "--no-sandbox "
+        # drawing is on the CPU anyway: a thread instead of one more process
+        "--in-process-gpu "
         "--allow-file-access-from-files"
     )
 

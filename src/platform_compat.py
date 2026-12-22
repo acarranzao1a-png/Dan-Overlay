@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0-beta.3"
+APP_VERSION = "4.0-beta.10"
 # 4.0's main skin: Course.  A new install starts with it; an older one moves
 # to it once (platform_compat.first_start_40), and can pick another after.
 DEFAULT_SKIN = "14"
@@ -138,7 +138,9 @@ def apply() -> dict:
 _PREF_DEFAULTS = {
     # 4.0: without the window by default (tosu and OBS show it); the window is
     # one choice away in the setup page and in the overlay's own settings
-    "start": "background",   # "window" | "background" | "window_only"
+    # (Linux: with it, tosu has no in-game overlay there)
+    "start": "background" if IS_WINDOWS else "window",   # "window" | "background" | "window_only"
+    "linux_window_40": False,            # Linux: moved once to starting with the window
     "open_panel": True,      # open the setup page when started without a window
     "welcomed": False,       # the setup page was shown once
     "obs": {},               # what the /obs page shows: {skin, layout, background, scale, show}
@@ -242,6 +244,22 @@ def first_start_40() -> bool:
     return changed
 
 
+def first_linux_window() -> bool:
+    """Once, on Linux: copies that started without a window, the only choice
+    there was, start with it now that the program has one of its own."""
+    if IS_WINDOWS:
+        return False
+    prefs = load_prefs()
+    if prefs.get("linux_window_40"):
+        return False
+    moved = prefs.get("start") == "background"
+    try:
+        save_prefs(linux_window_40=True, **({"start": "window"} if moved else {}))
+    except OSError:
+        pass
+    return moved
+
+
 # ── the engine that runs, on this computer ───────────────────────────────────
 
 def move_to_current_engine() -> bool:
@@ -337,6 +355,57 @@ def _dotnet8_installed() -> bool:
     return False
 
 
+# ── programs of the system, started from this one ───────────────────────────
+
+def system_env() -> dict:
+    """The environment for a program that is not ours (a browser, xdg-open).
+    The one-file Linux build runs with its own libraries first in line; a
+    browser that inherits that loads the wrong ones and may not open at all."""
+    env = os.environ.copy()
+    if IS_WINDOWS or not getattr(sys, "frozen", False):
+        return env
+    original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original:
+        env["LD_LIBRARY_PATH"] = original
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    for key in [k for k in env if k.startswith("_PYI_") or k == "_MEIPASS2"]:
+        env.pop(key)
+    return env
+
+
+def open_url(target: str) -> None:
+    """Open an address (or a folder) with the program the person uses for it."""
+    import webbrowser
+    if IS_WINDOWS or not getattr(sys, "frozen", False):
+        webbrowser.open(target)
+        return
+
+    def go():
+        import shutil
+        import subprocess
+        chosen = [c for c in os.environ.get("BROWSER", "").split(os.pathsep)[:1] if c]
+        for cmd in chosen + ["xdg-open", "gio open", "x-www-browser", "firefox", "google-chrome",
+                             "chromium", "brave-browser", "microsoft-edge"]:
+            parts = cmd.split()
+            if not shutil.which(parts[0]):
+                continue
+            try:
+                proc = subprocess.Popen(parts + [target], env=system_env(), stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        start_new_session=True)
+                if proc.wait(timeout=6) == 0:
+                    return
+            except subprocess.TimeoutExpired:
+                return                    # still running: it is the browser itself
+            except OSError:
+                continue
+        logging.getLogger(__name__).warning("no browser could be opened for %s", target)
+    import logging
+    import threading
+    threading.Thread(target=go, daemon=True, name="open-url").start()
+
+
 # ── how to launch this very program again (autostart, menu entry) ────────────
 
 def launch_command() -> list[str]:
@@ -423,7 +492,8 @@ def _desktop_entry(cmd: list[str]) -> str:
     exec_line = " ".join('"%s"' % p.replace('"', '\\"') for p in cmd)
     return ("[Desktop Entry]\nType=Application\nName=DanOverlay\n"
             "Comment=Dan estimation overlay for osu!mania and Etterna (OBS, tosu, browser)\n"
-            "Exec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\n" % (exec_line, _icon_png()))
+            "Exec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\nStartupWMClass=DanOverlay\n"
+            % (exec_line, _icon_png()))
 
 
 def menu_entry_path() -> Path:
@@ -566,6 +636,10 @@ def tosu_overlay_status() -> dict:
            "bundled_version": _overlay_version(bundled), "installed_version": None}
     if static is not None:
         out["installed_version"] = _overlay_version(static / "DanOverlay")
+    exe = _tosu_exe_windows() if IS_WINDOWS and static is not None else None
+    if exe:             # its in-game overlay on or off; None when tosu.env does not say
+        value = _read_env_value(Path(exe).parent / "tosu.env", "ENABLE_INGAME_OVERLAY")
+        out["ingame"] = None if value is None else value.lower() == "true"
     return out
 
 
