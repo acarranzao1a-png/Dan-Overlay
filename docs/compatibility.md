@@ -11,25 +11,30 @@ behaviour was changed for this.
 
 ```
 tosu ──► DanOverlay (Python engine, unchanged) ──► local web server :24051
-                                                    ├─► the window (Windows, as before)
+                                                    ├─► the window (Windows and Linux)
                                                     ├─► OBS Browser source
                                                     ├─► tosu overlay (tosu_overlay/DanOverlay)
                                                     └─► any browser tab
 ```
 
-* The web server is started by the app itself, with the window (Windows,
-  default) or without it (`--no-window`, the default on Linux).
+* The web server is started by the app itself, with the window (the default on
+  Linux) or without it (`--no-window`).
 * It serves the same skin files the window loads. A small script,
   `src/01_overlay_ui/web_compat/shim.js`, is injected into each page so the
   skins see the same `pywebview.api` and receive the same payloads as in the
-  window, over Server-Sent Events. `overlay.js` and the twelve skins are not
-  modified.
+  window, over Server-Sent Events. The skins are not modified.
 * Every connected page gets the same data at the same time.
 
 ## For users: one click
 
 * **Windows:** double-click `DanOverlay.exe`, as always. The first time, the
   setup page opens in the browser (`http://127.0.0.1:24051/__compat/panel.html`).
+  At the top, the selected map with its dan and a button for its chart. Below,
+  one tab each for **tosu**, **OBS** and the **window**, with what it is doing
+  now ("Showing now" comes from the pages that are really open), and
+  **Settings** (starting, updates). Only the chosen tab is on screen; its three
+  connection steps fold once it has shown DanOverlay. `#tosu`, `#obs`,
+  `#startup` (the window), `#settings` and `#updates` open a tab directly.
   It has:
   * the OBS link, built from three choices (skin, background, scaling), with a Copy button;
   * **Install in tosu**: copies the overlay into tosu's `static` folder, found
@@ -47,7 +52,7 @@ tosu ──► DanOverlay (Python engine, unchanged) ──► local web server 
     never opens the browser;
   * **Open this page when DanOverlay starts without a window**.
 * **Linux:** extract `DanOverlay-<version>-linux-x64.tar.gz` and double-click
-  `DanOverlay`. The same page opens, with an extra button: **Add DanOverlay to
+  `DanOverlay`. Its window opens and, the first time, the same page, with an extra button: **Add DanOverlay to
   the applications menu** (`~/.local/share/applications`). "Start when I log
   in" uses `~/.config/autostart`. On Linux, tosu's overlays live in
   `~/.local/share/tosu/static` unless `~/.config/tosu/tosu.env` says otherwise.
@@ -103,7 +108,7 @@ The desktop window keeps them.
 | From source | `python src/01_overlay_ui/main.py [--no-window]` |
 
 With no option, a launch follows the setup page's choice (Windows default:
-window; Linux: no window). Options: `--port N` (default 24051, or
+no window; Linux: window). Options: `--port N` (default 24051, or
 `DANOVERLAY_PORT`), `--host ADDR` (default `127.0.0.1`; use `0.0.0.0` only to
 reach it from another PC), `--no-server` (window only), `--open` / `--no-open`
 (the setup page), `--autostart` (used by the login entry: never opens it).
@@ -129,10 +134,12 @@ Two OBS sources can show two different skins at once.
 Add a **Browser source**, paste a URL from the table, and set the width and
 height shown in the panel (the skin's largest layout; smaller layouts leave the
 rest of the source transparent). OBS draws transparent pages over the scene.
-The setup page's OBS menu has a live preview (off until you turn it on, and
-paused while the page is hidden) and the overlay's own settings for the chosen
-skin: background blur and brightness, logo, dan size and that skin's extras.
-They are the same settings as the window's.
+The setup page's OBS tab has a live preview (only the open tab's runs, and it
+pauses while the page is hidden; in the OBS dock it is off until you turn it
+on) and, under **Fine-tune**, the overlay's own settings for the chosen skin:
+background blur and brightness, logo, dan size and that skin's extras. They are
+the same settings as the window's. The skin pictures are in
+`src/01_overlay_ui/web_compat/skins/N.webp` (a new skin needs its own).
 
 ### tosu
 
@@ -148,10 +155,26 @@ loader: it shows the overlay served by the DanOverlay app and, when the app is
 not running, a short message until it is.
 
 * tosu's in-game overlay exists on Windows only (a tosu limitation).
-* On Linux use OBS, or open the overlay in a browser window.
+* On Linux, play with DanOverlay's own window (below) and stream with OBS.
 
 ## Linux
 
+Which distributions work, and from which version, is in
+[the README](../README.md#windows-and-linux).
+
+* The window is a small Qt program carried by the build
+  (`src/01_overlay_ui/qt_window.py`), in a process of its own that shows the
+  local server's pages one to one. **Tab** pins it: on X11 and XWayland it
+  leaves the window manager's care, because a full-screen game covers windows
+  that only ask to stay above. It then has no title bar; a small bar with Unpin
+  and Close shows under the mouse. Its place and the pin are remembered.
+  Closing it closes DanOverlay. Opening DanOverlay again brings it forward.
+  On a Wayland session without XWayland it works as a normal window, but
+  nothing can put itself on top.
+* If the graphics driver brings the window down it opens again without the
+  graphics card; if that fails too, a Chrome / Chromium / Brave / Edge app
+  window is used, and otherwise the setup page opens. The reason is in
+  `~/.config/DanOverlay/window.log`.
 * osu! data comes from tosu, which runs on Linux (osu!stable through Wine /
   osu-winello, osu!lazer AppImage or Flatpak).
 * The selected `.osu` is read from the path tosu reports. When that path is
@@ -169,6 +192,11 @@ not running, a short message until it is.
   finds them (they are not tracked: a binary built on a newer glibc would not
   run on older distributions).
 * Settings live in `~/.config/DanOverlay/settings.json`.
+* Memory: 12 s after the last map, DanOverlay pages itself out (`memory_saver.py`),
+  like it empties its working set on Windows. With zram, or swap on an SSD, "OBS /
+  tosu" rests at about 30 MB instead of about 90; what is needed comes back by
+  itself. Without swap, or with it on a hard disk, only the program's code leaves
+  the memory. `DANOVERLAY_PAGE_OUT=0` turns it off, `1` forces it.
 * The audio visualizer uses the system `ffmpeg` when installed.
 * Etterna's automatic bridge installation is Windows-only, as before.
 * Build on an older distribution (for example Ubuntu 22.04) so the executable
@@ -176,8 +204,11 @@ not running, a short message until it is.
   Mint 21+: an executable runs on the glibc it was built with or newer. The
   workflow `.github/workflows/build-linux.yml` (started by hand) builds inside
   an Ubuntu 22.04 container with Python 3.13 and current Rust. A build made on
-  a very new system (for example WSL with Ubuntu 26.04) only runs on equally
-  new systems.
+  WSL with Ubuntu 26.04 needs glibc 2.38 (Ubuntu 24.04, Mint 22, Fedora 39,
+  Debian 13 or newer). `build_linux.sh` prints the oldest glibc the result runs
+  on, and stops when a library would ask for more than 2.38.
+* The window needs Qt's system libraries on the building computer: the script
+  lists the missing ones. It makes the download about 190 MB.
 
 ## Proving that nothing moved
 

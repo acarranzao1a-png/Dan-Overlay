@@ -33,7 +33,7 @@
 </p>
 
 <!-- DanOverlay 4.0 — beta / prototype branch (testing phase, not an official release yet) -->
-<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype)</b> — currently in testing phase, not an official release yet.</sub></p>
+<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype)</b> — currently in testing phase, not an official release yet.<br>The releases page still offers 3.3.1 (Windows). To try 4.0, on Windows or Linux, <a href="#building-from-source">build it from this branch</a>.</sub></p>
 
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
@@ -71,12 +71,12 @@
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <h4>12 skins</h4>
-      Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
+      <h4>14 skins</h4>
+      <b>Course</b> (the 4.0 default, made for marathons too) and <b>Pulse</b>, plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
     </td>
     <td width="33%" valign="top">
       <h4>OBS, tosu and Linux</h4>
-      The same skins and engine without a window: as an <b>OBS Browser source</b>, inside <b>tosu</b>, or in any browser, with a transparent background. On Windows and Linux.
+      The same skins and engine without a window: as an <b>OBS Browser source</b>, inside <b>tosu</b>, or in any browser, with a transparent background. On <a href="#windows-and-linux">Windows and Linux</a>.
     </td>
     <td width="33%" valign="top">
       <h4>Every ladder</h4>
@@ -94,7 +94,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Small and light</h4>
-      One <b>71 MB</b> file. Bounded caches and capped thread pools keep idle memory at <b>~58–74 MB</b> with <code>--no-window</code>.
+      One file: about <b>90 MB</b> on Windows, <b>200 MB</b> on Linux (it carries its own window). A few seconds after the last map it hands its idle memory back to the system.
     </td>
   </tr>
 </table>
@@ -105,7 +105,7 @@
 
 ## Setting it up
 
-The `.exe` runs as it is, with no installer. What you do depends on the game.
+DanOverlay runs as it is, with no installer. The first time, it opens its **control panel** in your browser. What you do next depends on the game.
 
 <table>
   <tr>
@@ -116,15 +116,18 @@ The `.exe` runs as it is, with no installer. What you do depends on the game.
     <td valign="top">
       <b>1 · Open osu!</b><br><sub>Stable or lazer, at song select.</sub><br><br>
       <b>2 · Run <a href="https://tosu.app">tosu</a></b><br><sub>A small background program that reads osu!'s memory. The overlay needs it.</sub><br><br>
-      <b>3 · Run DanOverlay.exe</b><br><sub>It finds tosu on its own. Select a map and the dan shows up.</sub>
+      <b>3 · Run DanOverlay</b><br><sub>It finds tosu on its own. In the panel, pick where to see it: <a href="#tosu-while-you-play">tosu</a>, <a href="#obs-while-you-stream">OBS</a> or the <a href="#window-on-your-desktop">window</a>.</sub>
     </td>
     <td valign="top">
-      <b>1 · Run DanOverlay.exe</b><br><sub>It detects your Etterna install and the themes you have.</sub><br><br>
+      <b>1 · Run DanOverlay.exe</b><br><sub>It detects your Etterna install and the themes you have (Windows). In the panel, turn the <a href="#window-on-your-desktop">window</a> on.</sub><br><br>
       <b>2 · Let it bridge your theme</b><br><sub>Til Death, Rebirth, Simply Love and <code>_fallback</code>. A <code>.dan_backup</code> is kept.</sub><br><br>
       <b>3 · Play</b><br><sub>Dan, MSD, Wife% and grade update live, rates included.</sub>
     </td>
   </tr>
 </table>
+
+> [!WARNING]
+> **Known issue in the 4.0 betas:** many Etterna `.sm` charts are rejected as out of range and show no dan. osu! maps are not affected. Until it is fixed, use 3.3.1 for Etterna.
 
 > [!TIP]
 > On a custom Etterna theme the bridge could not patch, follow the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md) or ask on Discord (`agent_ale`).
@@ -151,20 +154,126 @@ The `.exe` runs as it is, with no installer. What you do depends on the game.
 
 <img src="docs/assets/ticks.png" height="9" alt="">
 
-## On stream: OBS, tosu and Linux
+## Where you see it: tosu, OBS or a window
 
-DanOverlay also runs a small local server, so the same skins can be shown where a web page can: an **OBS Browser source**, tosu's overlay system (including its in-game overlay on Windows), or a normal browser tab. The engine is the very same one the window uses.
+DanOverlay runs a small local server, so the same skins show wherever a web page can. The engine and the numbers are the same in all of them.
 
-The first time, the **control panel** opens in your browser at `http://127.0.0.1:24051/__compat/panel.html`. From there:
+The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while DanOverlay runs. It shows the current map and its dan, says what each place is doing, and gives you three steps to connect the one you pick. Everything changes live, with no restart.
 
-| | |
-| :--- | :--- |
-| **OBS** | Copy one address into a Browser source (`800 × 450` fits every skin). It follows your active skin, text only or with the map behind, Locked or Free (stretched) size, with a live preview, the skin's own settings and a button for the chart PNG in the menu. |
-| **tosu** | **Install in tosu** copies the overlay into tosu's `static` folder; the setup page then has a tosu menu like the OBS one (skin, look, size, when it shows, live preview); it turns into *Update* when a newer one is bundled. After DanOverlay updates itself, the copy in tosu is renewed on its own. |
-| **Window** | Show it in the window, in OBS / tosu without the window (about 140 MB less RAM), or in both. Changes while it runs, with no restart. Optionally starts at login. |
-| **Linux** | Extract `DanOverlay-<version>-linux-x64.tar.gz` and double-click `DanOverlay`. The panel can add it to your applications menu. |
+| | Best for | Windows | Linux |
+| :--- | :--- | :---: | :---: |
+| **tosu** | Playing osu!, drawn inside the game | ✅ | — *(tosu's in-game overlay is Windows only for now)* |
+| **OBS** | Streaming and recording | ✅ | ✅ |
+| **Window** | Etterna, a second monitor, playing on Linux | ✅ | ✅ |
 
-Everything else, including scaling modes and URL options, is in [docs/compatibility.md](docs/compatibility.md).
+### tosu, while you play
+
+1. **Open [tosu](https://tosu.app)** next to osu!. The panel finds it by itself.
+2. In the panel's **tosu** tab, press **Install in tosu**. DanOverlay keeps that copy up to date from then on.
+3. In tosu's dashboard (`http://127.0.0.1:24050`), turn on **Settings → Overlay → In-Game Overlay**. Back in osu!, <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> opens tosu's editor: add **DanOverlay** and place it where you like.
+
+<p align="center">
+  <img src="docs/assets/screens/panel-tosu.webp" alt="Control panel, tosu tab: three steps to connect it, live preview and options" width="820">
+</p>
+
+If a change in the panel does not reach tosu, open DanOverlay's settings in tosu's dashboard and leave **Settings from** on **DanOverlay's setup page**.
+
+### OBS, while you stream
+
+1. In the panel's **OBS** tab, press **Copy**. The link never changes.
+2. In OBS, under **Sources**, press **+**, choose **Browser** and paste the link in **URL**.
+3. Set **Width 800** and **Height 450**: that fits every skin. Then move it and resize it as you like.
+
+<p align="center">
+  <img src="docs/assets/screens/panel-obs.webp" alt="Control panel, OBS tab: the link to copy, live preview, options and the 14 skins" width="820">
+</p>
+
+The background is transparent, so the overlay sits right over the game. These are the three looks of the Course skin, as OBS receives them:
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/assets/screens/obs-text-only.webp" alt="Text only" width="100%"><br><sub><b>Text only</b>: letters and numbers over the game</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/screens/obs-map.webp" alt="With the map behind" width="100%"><br><sub><b>Map</b>: with the map's own background</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/assets/screens/obs-wide.webp" alt="Wide format" width="60%"><br><sub><b>Wide</b> format</sub></td>
+  </tr>
+</table>
+
+You can also change the skin from inside OBS: the panel gives you a second link for **Docks → Custom Browser Docks**.
+
+### Window, on your desktop
+
+A normal window you can move anywhere. <kbd>Tab</kbd> keeps it on top of the game; with Etterna, play in windowed or borderless mode. OBS can capture the window too, or use the link above.
+
+<p align="center">
+  <img src="docs/assets/screens/panel-window.webp" alt="Control panel, Window tab: what is on, the window's keys and its skins" width="820">
+</p>
+
+**There is no in-game overlay for Etterna yet**, only tosu has one, for osu!. That is why the window was made much lighter in 4.0, with the same design and still at 60 FPS:
+
+| Window on Windows (588 × 227) | Memory before | Now | CPU before | Now |
+| :--- | :---: | :---: | :---: | :---: |
+| Etterna, Course skin | 188 MB | **84 MB** | 65 % | **19 %** |
+| osu!, Course skin with beat pulses | 253 MB | **71 MB** | 83 % | **58 %** |
+
+<sub>Old and new builds measured at the same time on one PC. Memory as in Task Manager, CPU as a share of one core.</sub>
+
+If you do not need the window, **Only tosu and OBS** is the lightest option.
+
+Scaling modes, URL options and command line are in [docs/compatibility.md](docs/compatibility.md).
+
+<br>
+
+<img src="docs/assets/ticks.png" height="9" alt="">
+
+## Windows and Linux
+
+**Windows:** 10 or 11, 64-bit. The window needs WebView2, which Windows usually has already.
+
+**Linux:** 64-bit (x86-64) desktop with **glibc 2.38 or newer**. `ldd --version` tells you yours.
+
+| Distribution | Works from | glibc |
+| :--- | :--- | :---: |
+| **Fedora**, Nobara, Bazzite | Fedora 39 base | 2.38 |
+| **Ubuntu**, Kubuntu, Pop!_OS | 24.04 | 2.39 |
+| **Linux Mint** | 22 | 2.39 |
+| **Debian** | 13 | 2.41 |
+| **openSUSE** | Leap 15.6, Tumbleweed | 2.38 |
+| **RHEL**, AlmaLinux, Rocky | 10 | 2.39 |
+| **Arch**, CachyOS, EndeavourOS, Manjaro | up to date | 2.44 |
+
+<sub>The table comes from the glibc each system ships and what the 4.0-beta.10 build asks for. Confirmed so far: <b>Bazzite</b> by a tester, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
+
+**Too old for the ready-made build:** Ubuntu 22.04, Mint 21, Pop!_OS 22.04, Debian 12 and RHEL 9. Building with `./build_linux.sh` on that same system makes one that fits it. Alpine and other musl systems are not supported.
+
+### Running on Bazzite
+
+<p align="center">
+  <img src="docs/assets/screens/linux-bazzite.webp" alt="DanOverlay 4.0-beta.7 in its own window on Bazzite, with a Zeta Low map" width="560">
+</p>
+
+DanOverlay 4.0-beta.7 in its own window, on KDE Plasma (Wayland), with osu! and OBS open. In that tester's `top`:
+
+| Process | Memory (RES) | of it shared | CPU (one core) |
+| :--- | :---: | :---: | :---: |
+| DanOverlay, main process | **48 MB** | 25 MB | 10 % |
+| DanOverlay, the window | 302 MB | 231 MB | 6 % |
+| QtWebEngine, draws the skin | 159 MB | 117 MB | 2 % |
+
+<sub>One moment on one PC, not a benchmark. Shared memory is counted again in every process, so the rows do not add up to the real total. Without the window (<b>OBS / tosu</b> mode) only the main process stays.</sub>
+
+### Installing it on Linux
+
+1. Extract `DanOverlay-<version>-linux-x64.tar.gz` and double-click **DanOverlay**. Its window opens and, the first time, the control panel too.
+2. Run [tosu](https://tosu.app) for osu! data. osu!stable works through Wine (osu-winello), osu!lazer as AppImage or Flatpak.
+3. Press <kbd>Tab</kbd> on the window to keep it over the game, and add the OBS link if you stream.
+
+On Wayland without XWayland the window works, but it cannot stay on top of a full-screen game. Etterna's automatic bridge installation is Windows only.
+
+### What comes next
+
+Wider Linux support (older distributions included), an even lighter window, and an in-game option for players who do not use tosu.
 
 <br>
 
@@ -328,7 +437,7 @@ flowchart TD
         WV["WebView2\nChromium renderer"]
         JS["overlay.js\nstate machine\nScoring modes\nEngine selector"]
 
-        subgraph SKINS["12 Built-In Skins"]
+        subgraph SKINS["14 Built-In Skins"]
             S1["ui-1 Modern"]
             S2["ui-2 Classic"]
             S3["ui-3 Density Graph"]
@@ -341,6 +450,8 @@ flowchart TD
             S10["ui-10 Orbital Island"]
             S11["ui-11 Tachometer"]
             S12["ui-12 Brutalist Ticker"]
+            S13["ui-13 Pulse"]
+            S14["ui-14 Course"]
         end
 
         AV["audio_visualizer.py\nffmpeg decode\nFFT bands"]
@@ -834,7 +945,7 @@ Entry point. Sets up:
 
 #### `overlay_host.py`
 Window launcher. Creates the pywebview window with:
-- **12 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
+- **14 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
 - **Dynamic engine switching** — live coordination with `AnalysisCoordinator.set_engine()`
 - **Frameless toggle** — Win32 `SetWindowLong` to remove/add title bar
 - **Aspect-ratio lock** — subclasses the Win32 WndProc to intercept `WM_SIZING`
@@ -1271,7 +1382,7 @@ flowchart TD
 
 ```bash
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install -r src/04_packaging_and_launch/requirements.txt
 .venv\Scripts\python src/01_overlay_ui/main.py
 ```
 
@@ -1280,7 +1391,7 @@ python -m venv .venv
 ```bash
 build.bat          # single-file executable
 build.bat --dev    # --onedir, faster to compile
-build_linux.sh     # Linux .tar.gz
+./build_linux.sh   # Linux .tar.gz (run it on Linux)
 ```
 
 <sub>The build checks that every required file exists (config JSONs, msd.exe, ffmpeg, web assets) before compiling.</sub>
