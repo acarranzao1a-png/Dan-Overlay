@@ -162,7 +162,7 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
 
 | | Best for | Windows | Linux |
 | :--- | :--- | :---: | :---: |
-| **tosu** | Playing osu!, drawn inside the game | ✅ | — *(tosu's in-game overlay is Windows only for now)* |
+| **tosu** | Playing osu! | ✅ inside the game | ✅ reads osu! for the window and OBS |
 | **OBS** | Streaming and recording | ✅ | ✅ |
 | **Window** | Etterna, a second monitor, playing on Linux | ✅ | ✅ |
 
@@ -177,6 +177,8 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
 </p>
 
 If a change in the panel does not reach tosu, open DanOverlay's settings in tosu's dashboard and leave **Settings from** on **DanOverlay's setup page**.
+
+**On Linux** tosu works too: it gives DanOverlay the map you are playing, for the window and OBS. Only step 3 is different, because tosu's own in-game overlay is [Windows only for now](https://github.com/tosuapp/tosu#in-game-overlay); use the window over the game instead.
 
 ### OBS, while you stream
 
@@ -243,25 +245,17 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 | **RHEL**, AlmaLinux, Rocky | 10 | 2.39 |
 | **Arch**, CachyOS, EndeavourOS, Manjaro | up to date | 2.44 |
 
-<sub>The table comes from the glibc each system ships and what the 4.0-beta.10 build asks for. Confirmed so far: <b>Bazzite</b> by a tester, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
+<sub>The table comes from the glibc each system ships and what the 4.0-beta.10 build asks for. Tried so far: <b>Bazzite</b>, by a user during testing, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
 
 **Too old for the ready-made build:** Ubuntu 22.04, Mint 21, Pop!_OS 22.04, Debian 12 and RHEL 9. Building with `./build_linux.sh` on that same system makes one that fits it. Alpine and other musl systems are not supported.
 
-### Running on Bazzite
+### An example on Linux
 
 <p align="center">
-  <img src="docs/assets/screens/linux-bazzite.webp" alt="DanOverlay 4.0-beta.7 in its own window on Bazzite, with a Zeta Low map" width="560">
+  <img src="docs/assets/screens/linux-bazzite.webp" alt="DanOverlay in its own window on Bazzite, showing a Zeta Low map" width="560">
 </p>
 
-DanOverlay 4.0-beta.7 in its own window, on KDE Plasma (Wayland), with osu! and OBS open. In that tester's `top`:
-
-| Process | Memory (RES) | of it shared | CPU (one core) |
-| :--- | :---: | :---: | :---: |
-| DanOverlay, main process | **48 MB** | 25 MB | 10 % |
-| DanOverlay, the window | 302 MB | 231 MB | 6 % |
-| QtWebEngine, draws the skin | 159 MB | 117 MB | 2 % |
-
-<sub>One moment on one PC, not a benchmark. Shared memory is counted again in every process, so the rows do not add up to the real total. Without the window (<b>OBS / tosu</b> mode) only the main process stays.</sub>
+<p align="center"><sub>A user running DanOverlay on <b>Bazzite</b> during the 4.0 tests (beta.7), working correctly with osu! and OBS open.<br>Just an example of use: its main process was at about 49 MB at that moment, with the window counted apart.</sub></p>
 
 ### Installing it on Linux
 
