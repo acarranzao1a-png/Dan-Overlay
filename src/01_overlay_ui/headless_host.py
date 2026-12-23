@@ -89,10 +89,11 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             except Exception:  # noqa: BLE001
                 logger.debug("on_skin_change failed", exc_info=True)
 
-    def want_spectrum():
-        # Heartbeat of a page that draws the 128-band spectrum (Pulse skin)
+    def want_spectrum(kind="spectrum"):
+        # Heartbeat of a page that draws the 128-band spectrum (Pulse skin), or
+        # only the bars ("bands")
         from events import SPECTRUM_WANTED
-        event_bus.emit(SPECTRUM_WANTED, {})
+        event_bus.emit(SPECTRUM_WANTED, {"kind": str(kind)})
         return True
 
     def get_skin_dimensions():
@@ -367,6 +368,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "save_settings": save_settings,
         "get_skin_dimensions": get_skin_dimensions,
         "want_spectrum": want_spectrum,
+        "get_map_picture": lambda width=1920, height=1080: bridge.map_picture(width, height),
         "check_osu_running": check_osu_running,
         "save_chart": save_chart,
         "on_generate_chart": on_generate_chart,
@@ -390,7 +392,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
 
 
 def start_error_reports(mode: str, chart_state: dict, state_lock, notify):
-    """Errors of this session go to a file on the desktop (error_report.py)."""
+    """Errors of this session go to a file in a folder on the desktop (error_report.py)."""
     import error_report
 
     def context():

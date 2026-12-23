@@ -129,7 +129,7 @@ local function checkAndUpdate()
 
     if not steps then return end
 
-    local chartKey = (song:GetDisplayMainTitle() or "") .. "::" .. stepFile .. "::" .. tostring(steps:GetDifficulty() or "") .. "::" .. tostring(steps:GetMeter() or "")
+    local chartKey = (song:GetDisplayMainTitle() or "") .. "::" .. stepFile .. "::" .. tostring(steps:GetDifficulty() or "") .. "::" .. tostring(steps:GetMeter() or "") .. "::" .. (steps:GetDescription() or "") .. "::" .. tostring(steps:GetStepsType() or "")
     local rate = 1.0
     pcall(function()
         if getCurRateValue then rate = getCurRateValue() end
@@ -142,11 +142,101 @@ local function checkAndUpdate()
     end
 end
 
+-- ── Where the preview of the selected song is ──────────────────────────────
+-- The sample of the menu, or the whole chart in the theme's chart preview.
+-- DanOverlay counts by the clock from the last position written here (the file's
+-- own time says when), so this writes only when that stops being true: the music
+-- starts, loops, is moved by hand, is paused, changes its speed or stops.
+local MENU_FILE = "Save/DanOverlayMenu.txt"
+local JUMP_S = 0.06          -- this far from where it should be, it was moved...
+local JUMP_FRAMES = 3        -- ...unless it was only a slow frame of the game
+local DRIFT_S = 0.012        -- a slow difference between the two clocks
+local START_WAIT_S = 2.0     -- the longest a song is waited for
+local WRITE_GAP_S = 0.05
+
+local heard = nil            -- what the game was asked to play: { dir, file, waiting, asked }
+local said = nil             -- what the file says: { on, paused, pos, at, rate }
+local lastPos, lastAt = nil, nil
+local drift, away = 0, 0
+local leaving = false
+
+local function sayPreview(on, paused, pos, at, rate)
+    if said and at - said.at < WRITE_GAP_S and on and said.on then return end  -- the next frame
+    said = { on = on, paused = paused, pos = pos, at = at, rate = rate }
+    drift, away = 0, 0
+    pcall(function()
+        File.Write(MENU_FILE,
+            "sounding=" .. (on and "1" or "0") .. "\n" ..
+            "paused=" .. (paused and "1" or "0") .. "\n" ..
+            "music_seconds=" .. tostring(pos) .. "\n" ..
+            "rate=" .. tostring(rate) .. "\n" ..
+            "song_dir=" .. (on and heard.dir or "") .. "\n" ..
+            "file=" .. (on and heard.file or "") .. "\n")
+    end)
+end
+
+-- The game was asked to play the selected song: it has to load it first
+local function previewAsked()
+    local song, steps = GAMESTATE:GetCurrentSong(), GAMESTATE:GetCurrentSteps()
+    if not song then heard = nil return end
+    local file = ""
+    pcall(function() file = (steps or song):GetPreviewMusicPath() or "" end)
+    heard = { dir = song:GetSongDir() or "", file = file, waiting = true, asked = GetTimeSinceStart() }
+end
+
+local function followPreview()
+    if leaving then return end
+    local top = SCREENMAN:GetTopScreen()
+    if not top or not top.GetSampleMusicPosition then return end
+    local at, pos, rate = GetTimeSinceStart(), top:GetSampleMusicPosition(), lastRateVal
+    local step, dt = pos - (lastPos or pos), at - (lastAt or at)
+    lastPos, lastAt = pos, at
+
+    -- A folder of the wheel, or another song: that music is not this one's
+    local song = GAMESTATE:GetCurrentSong()
+    if heard and (not song or song:GetSongDir() ~= heard.dir) then heard = nil end
+    -- Until it sounds the game counts on from the music before, then jumps
+    if heard and heard.waiting and (step < -0.02 or step > dt * 2 + 0.5 or at - heard.asked > START_WAIT_S) then
+        heard.waiting = false
+    end
+    if not heard or heard.waiting then
+        if said and said.on then sayPreview(false, false, pos, at, rate) end
+        return
+    end
+
+    local paused = top.IsSampleMusicPaused and top:IsSampleMusicPaused() or false
+    if not said.on or said.paused ~= paused or said.rate ~= rate then
+        sayPreview(true, paused, pos, at, rate)
+        return
+    end
+    local off = pos - (said.pos + (paused and 0 or (at - said.at) * rate))
+    away = math.abs(off) > JUMP_S and away + 1 or 0
+    if away >= JUMP_FRAMES then
+        sayPreview(true, paused, pos, at, rate)
+    elseif away == 0 and not paused then
+        -- a slow frame reads a late position: one alone hardly counts
+        local e = math.max(-0.01, math.min(0.01, off - drift))
+        drift = drift + e * math.min(dt, 0.017) * 4
+        if math.abs(drift) > DRIFT_S and at - said.at > 0.5 then
+            sayPreview(true, paused, pos - off + drift, at, rate)
+        end
+    end
+end
+
+local function leave()
+    if leaving then return end
+    sayPreview(false, false, 0, GetTimeSinceStart(), lastRateVal)
+    leaving = true
+end
+
 return Def.ActorFrame {
     BeginCommand = function(self)
         checkAndUpdate()
+        -- also says that no play is going on, however the last one ended
+        sayPreview(false, false, 0, GetTimeSinceStart(), lastRateVal)
         local elapsed = 0
         self:SetUpdateFunction(function(actor, delta)
+            followPreview()
             elapsed = elapsed + delta
             if elapsed >= 0.08 then
                 elapsed = 0
@@ -154,6 +244,10 @@ return Def.ActorFrame {
             end
         end)
     end,
+
+    PlayingSampleMusicMessageCommand = function(self) previewAsked() end,
+    OffCommand = function(self) leave() end,
+    CancelCommand = function(self) leave() end,
 
     CurrentSongChangedMessageCommand = function(self) checkAndUpdate() end,
     CurrentStepsChangedMessageCommand = function(self) checkAndUpdate() end,

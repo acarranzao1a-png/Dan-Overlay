@@ -35,7 +35,8 @@ _SELF_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SELF_DIR not in sys.path:
     sys.path.insert(0, _SELF_DIR)
 
-# Log file is saved next to the executable (frozen) or at repo root (dev).
+# Only for an error that error_report.py could not save: next to the executable
+# (frozen) or at the repo root (dev).
 if getattr(sys, "frozen", False):
     _EXE_DIR = os.path.dirname(sys.executable)
 else:
@@ -70,13 +71,20 @@ def _write_crash_log(exc_type=None, exc_value=None, exc_tb=None, extra_msg=""):
 
 
 def _report(exc_type, exc, tb, where=""):
-    """The same error as a report on the desktop.  Returns its path, or None."""
+    """Saves a fatal error in the reports' folder on the desktop, or next to the
+    program if that cannot be done.  Returns the report's path, or None."""
+    path = None
     try:
         sys.path.insert(0, os.path.dirname(_SELF_DIR)) if os.path.dirname(_SELF_DIR) not in sys.path else None
         import error_report
-        return error_report.record_exception(exc_type, exc, tb, where)
+        if error_report.is_closing():
+            return None                                # only the noise of ending
+        path = error_report.record_exception(exc_type, exc, tb, where)
     except Exception:  # noqa: BLE001
-        return None
+        pass
+    if not path:
+        _write_crash_log(exc_type, exc, tb, extra_msg=where)
+    return path
 
 
 def _crash_dialog(error, path):
@@ -84,7 +92,7 @@ def _crash_dialog(error, path):
     text = "DanOverlay closed because of an error.\n\n%s\n\n" % error
     if not path:
         return _show_error_dialog("DanOverlay", text + "Details: %s" % _CRASH_LOG)
-    text += "A report was saved on your desktop:\n%s\n\n" % path
+    text += "A report was saved in a folder on your desktop:\n%s\n\n" % path
     if sys.platform != "win32":
         return _show_error_dialog("DanOverlay", text + "Please send it to the developer on Discord.")
     import ctypes
@@ -100,7 +108,6 @@ def _global_excepthook(exc_type, exc_value, exc_tb):
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc_value, exc_tb)
         return
-    _write_crash_log(exc_type, exc_value, exc_tb, extra_msg="Excepcion no controlada (excepthook)")
     _report(exc_type, exc_value, exc_tb)
     sys.__excepthook__(exc_type, exc_value, exc_tb)
 
@@ -408,11 +415,9 @@ def main():
                        f"Run with the project's .venv Python instead:\n  \"{venv_py}\" \"{_SELF_DIR}\\main.py\"")
                 print(msg, file=sys.stderr)
                 sys.exit(1)
-        _write_crash_log(*sys.exc_info(), extra_msg="Missing module at launch")
         _crash_dialog(e, _report(*sys.exc_info(), where="start"))
         sys.exit(1)
     except Exception as e:
-        _write_crash_log(*sys.exc_info(), extra_msg="Crash in overlay_host.launch()")
         _crash_dialog(e, _report(*sys.exc_info(), where="running"))
         sys.exit(1)
 

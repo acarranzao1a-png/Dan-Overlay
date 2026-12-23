@@ -26,7 +26,7 @@ for _sub in ("02_runtime_bridge", "07_model", "08_isor_engine", os.path.join("03
 
 from events import (
     MAP_CHANGED, ANALYSIS_STARTED, ANALYSIS_COMPLETE,
-    ANALYSIS_ERROR, OVERLAY_STATE,
+    ANALYSIS_ERROR, OVERLAY_STATE, STAR_RATING,
 )
 from contracts import AnalysisResult, STATE_ANALYZING, STATE_ERROR
 
@@ -42,6 +42,7 @@ class AnalysisCoordinator:
     """
 
     _DEBOUNCE_S = 0.04
+    _STARS_DELAY_S = 0.3
 
     def __init__(self, event_bus, cache_size=64):
         self._bus = event_bus
@@ -52,6 +53,10 @@ class AnalysisCoordinator:
         self._current_token = None
         self._lock = threading.Lock()
         self._active_engine = self._read_engine_from_settings()
+        # Star rating of an Etterna chart: the latest one asked for
+        self._stars_job = None
+        self._stars_event = threading.Event()
+        self._stars_thread = None
 
         event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
 
@@ -134,7 +139,7 @@ class AnalysisCoordinator:
 
     def _on_map_changed(self, map_info, force=False):
         engine = self._active_engine
-        diff_ver = getattr(map_info, "version", "") or ""
+        diff_ver = getattr(map_info, "chart_id", "") or getattr(map_info, "version", "") or ""
         cache_key = (
             getattr(map_info, "md5", "") or "",
             map_info.path,
@@ -166,6 +171,7 @@ class AnalysisCoordinator:
         # Cache hit — return instantly without debounce.
         if not force and cache_key in self._cache:
             self._bus.emit(ANALYSIS_COMPLETE, self._cache[cache_key])
+            self._want_stars(map_info, token, self._cache[cache_key])
             return
 
         # Already being computed.  A duplicate MAP_CHANGED for the same map and
@@ -225,7 +231,7 @@ class AnalysisCoordinator:
                 continue
 
             engine = self._active_engine
-            diff_ver = getattr(map_info, "version", "") or ""
+            diff_ver = getattr(map_info, "chart_id", "") or getattr(map_info, "version", "") or ""
             cache_key = (
                 getattr(map_info, "md5", "") or "",
                 map_info.path,
@@ -287,6 +293,7 @@ class AnalysisCoordinator:
                         self._cache.pop(old, None)
 
                 self._bus.emit(ANALYSIS_COMPLETE, result)
+                self._want_stars(map_info, token, result)
 
             except Exception as exc:
                 with self._lock:
@@ -312,6 +319,64 @@ class AnalysisCoordinator:
                 with self._lock:
                     if self._inflight_key == cache_key:
                         self._inflight_key = None
+
+    # ── star rating of Etterna charts ────────────────────────────────
+
+    def _want_stars(self, map_info, token, result):
+        """osu! gives its own star rating; an Etterna chart gets Sunny's.  It is
+        worked out after the dan, so it never delays it."""
+        if getattr(map_info, "game", "osu") != "etterna" or result.sunny_sr > 0 or result.error:
+            return
+        with self._lock:
+            self._stars_job = (map_info, token, result)
+            if self._stars_thread is None:
+                self._stars_thread = threading.Thread(
+                    target=self._stars_loop, daemon=True, name="etterna-stars")
+                self._stars_thread.start()
+        self._stars_event.set()
+
+    def _stars_loop(self):
+        while True:
+            self._stars_event.wait()
+            self._stars_event.clear()
+            # Passing over charts in the song wheel: only the one it stops at
+            if self._stars_event.wait(self._STARS_DELAY_S):
+                continue
+            with self._lock:
+                job, self._stars_job = self._stars_job, None
+                if job is None or job[1] != self._current_token:
+                    continue
+            map_info, token, result = job
+            try:
+                sr = self._sunny_stars(map_info)
+            except Exception:  # noqa: BLE001
+                logger.debug("star rating failed for %s", map_info.path, exc_info=True)
+                continue
+            if sr <= 0:
+                continue
+            result.sunny_sr = sr            # the cached result keeps it
+            with self._lock:
+                if token != self._current_token:
+                    continue
+            self._bus.emit(STAR_RATING, {
+                "md5": map_info.md5, "mod_speed": map_info.mod_speed, "sr": round(sr, 2)})
+
+    @staticmethod
+    def _sunny_stars(map_info) -> float:
+        from pipeline import _ensure_osu_path_for_c_engines
+        from primary_sr_bridge import analyze_primary_sr
+
+        chart = getattr(map_info, "chart_id", "") or map_info.version or ""
+        path, is_temp = _ensure_osu_path_for_c_engines(map_info.path, difficulty=chart)
+        try:
+            res = analyze_primary_sr(path, mod="NM", rate=map_info.mod_speed)
+            return float(res.get("sr", 0.0) or 0.0) if res.get("success") else 0.0
+        finally:
+            if is_temp:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
     def clear_cache(self):
         """Force-clear the result cache."""

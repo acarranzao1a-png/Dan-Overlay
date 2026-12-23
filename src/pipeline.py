@@ -386,9 +386,10 @@ def _load_parsed_chart(file_path: str, difficulty: str = "") -> dict:
 
 
 def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, difficulty: str = "") -> tuple[str, bool]:
-    """Ensures a valid .osu path for C++/C# binary engines (Sunny SR & MinaCalc).
+    """Ensures a valid .osu path for C++/C#/Rust engines (ISOR, Sunny SR, MinaCalc, QSR).
     If file_path is already .osu, returns (file_path, False).
-    If .sm or .ssc, writes a temporary .osu and returns (temp_path, True).
+    If .sm or .ssc, writes a clean temporary .osu (supporting 4K & 7K and shifting any
+    negative #OFFSET timestamps to >= 0) and returns (temp_path, True).
     """
     ext = os.path.splitext(file_path)[1].lower()
     if ext == ".osu":
@@ -399,24 +400,50 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
 
     import tempfile
     fd, tmp_path = tempfile.mkstemp(suffix=".osu")
-    bpm = parsed.get("bpm", 120.0) or 120.0
-    beat_len = 60000.0 / bpm if bpm > 0 else 500.0
+    raw_bpm = float(parsed.get("bpm", 120.0) or 120.0)
+    bpm = raw_bpm if raw_bpm > 0.0 else 120.0
+    beat_len = 60000.0 / bpm
+    keycount = int(parsed.get("keycount_native") or (7 if parsed.get("is_7k") else 4))
+    keycount = max(1, keycount)
+
+    meta = parsed.get("metadata") or {}
+    def _clean_meta(val: str) -> str:
+        return str(val or "").replace("\r", " ").replace("\n", " ").strip()
+
+    title = _clean_meta(meta.get("title") or os.path.splitext(os.path.basename(file_path))[0])
+    artist = _clean_meta(meta.get("artist") or "")
+    version = _clean_meta(meta.get("version") or difficulty or "")
+
+    notes = parsed.get("notes") or []
+    min_t = min((int(round(t_ms)) for t_ms, _ in notes), default=0)
+    shift_ms = -min_t if min_t < 0 else 0
+
     ln_map = {}
     for ev in parsed.get("note_events", []):
-        if ev.get("event_type") == "ln_start" and ev.get("ln_end_ms"):
-            ln_map[(ev["time_ms"], ev["col"])] = ev["ln_end_ms"]
+        if ev.get("event_type") == "ln_start" and ev.get("ln_end_ms") is not None:
+            s_ms = int(round(ev["time_ms"]))
+            e_ms = int(round(ev["ln_end_ms"]))
+            if e_ms > s_ms:
+                ln_map[(s_ms, int(ev["col"]))] = e_ms
 
     lines = [
-        "osu file format v14\n\n[General]\nMode: 3\n\n[Difficulty]\nCircleSize: 4\nOverallDifficulty: 8\n\n[TimingPoints]\n",
-        f"0,{beat_len:.4f},4,2,0,0,1,0\n\n[HitObjects]\n"
+        "osu file format v14\n\n"
+        "[General]\nMode: 3\n\n"
+        f"[Metadata]\nTitle:{title}\nArtist:{artist}\nVersion:{version}\n\n"
+        f"[Difficulty]\nCircleSize: {keycount}\nOverallDifficulty: 8\n\n"
+        "[TimingPoints]\n",
+        f"0,{beat_len:.4f},4,2,0,0,1,0\n\n[HitObjects]\n",
     ]
-    for t_ms, col in parsed.get("notes", []):
-        x = int(col * 128 + 64)
-        if (t_ms, col) in ln_map:
-            end_ms = ln_map[(t_ms, col)]
-            lines.append(f"{x},192,{t_ms},128,0,{end_ms}:0:0:0:0:\n")
+    for raw_t, raw_col in notes:
+        t_i = int(round(raw_t))
+        col_i = max(0, min(keycount - 1, int(raw_col)))
+        x = int((col_i + 0.5) * 512.0 / keycount)
+        t_out = t_i + shift_ms
+        end_i = ln_map.get((t_i, col_i))
+        if end_i is not None and end_i > t_i:
+            lines.append(f"{x},192,{t_out},128,0,{end_i + shift_ms}:0:0:0:0:\n")
         else:
-            lines.append(f"{x},192,{t_ms},1,0,0:0:0:0:\n")
+            lines.append(f"{x},192,{t_out},1,0,0:0:0:0:\n")
 
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.writelines(lines)
@@ -449,7 +476,13 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     _ln_route = str(domain.get("ln_route", "rice") or "rice")
     _ln_ratio = float(domain.get("ln_ratio", 0.0) or 0.0)
     if domain.get("is_7k") or _ln_ratio > 0.18:
-        res = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate)
+        res = _analyze_map_impl_inner(
+            osu_path,
+            mod=mod,
+            strict_domain=strict_domain,
+            rate=rate,
+            difficulty=difficulty,
+        )
         if isinstance(res, dict):
             res["engine"] = "legacy"
             res["engine_requested"] = "isor"
@@ -462,34 +495,52 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
     _effective_bpm_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
 
+    engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed, difficulty=difficulty)
+
     def _safe_display():
         try:
             import display_scores as _display_scores
-            return _display_scores.collect(osu_path, _effective_bpm_rate)
+            return _display_scores.collect(
+                engine_path,
+                _effective_bpm_rate,
+                cache_path=osu_path,
+                difficulty=difficulty,
+            )
         except Exception:  # noqa: BLE001
             return {"display_metric": "off", "display_msd": None, "display_qsr": None}
 
     display_future = _PIPELINE_POOL.submit(_safe_display)
-
-    engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed)
+    _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     try:
-        raw_isor = analyze_beatmap_isor(engine_path, mod=mod, rate=rate, parsed=parsed, domain=domain)
+        raw_isor = analyze_beatmap_isor(
+            engine_path,
+            mod=mod,
+            rate=rate,
+            parsed=parsed,
+            domain=domain,
+            strict_domain=strict_domain,
+        )
         if not raw_isor or raw_isor.get("error"):
             return _error_payload(raw_isor.get("error") if raw_isor else "isor_analysis_failed")
+        # Wait for concurrent display_scores while engine_path is still on disk.
+        try:
+            _display = display_future.result()
+        except Exception:  # noqa: BLE001
+            _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     except Exception as exc:
         return _error_payload(f"isor_error: {exc}")
     finally:
-        if is_temp and os.path.exists(engine_path):
+        if is_temp:
+            # Ensure display worker is no longer reading the temp file before removal.
             try:
-                os.remove(engine_path)
-            except OSError:
+                display_future.result(timeout=5)
+            except Exception:  # noqa: BLE001
                 pass
-
-    # Display-only difficulty numbers (already computed concurrently with ISOR Rewrite).
-    try:
-        _display = display_future.result()
-    except Exception:  # noqa: BLE001
-        _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
+            if os.path.exists(engine_path):
+                try:
+                    os.remove(engine_path)
+                except OSError:
+                    pass
 
     features = raw_isor.get("features") or extract_features(parsed)
     msd_res = raw_isor.get("msd") or {}
@@ -771,18 +822,25 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         from primary_sr_bridge import analyze_primary_sr as sr_analyze
         from resource_path import resource_path
         
+        engine_path_7k, is_temp_7k = _ensure_osu_path_for_c_engines(osu_path, parsed, difficulty=difficulty)
         try:
             # Use the same bridge as the 4K path so custom lazer clock
             # rates (1.01x-2.0x, 0.5x-0.99x) scale the hit timings via a
             # temporary .osu.  The raw algo_calc call ignored `rate`,
             # so NC/DT custom rates were visually recognised but
             # factually ignored when estimating the dan.
-            algo_res = sr_analyze(osu_path, mod=mod, rate=rate)
+            algo_res = sr_analyze(engine_path_7k, mod=mod, rate=rate)
             if not algo_res.get("success", False):
                 return _error_payload(f"7k_algorithm_error: {algo_res.get('error')}")
             sr = float(algo_res.get("sr", 0.0) or 0.0)
         except Exception as exc:
             return _error_payload(f"7k_algorithm_error: {exc}")
+        finally:
+            if is_temp_7k and os.path.exists(engine_path_7k):
+                try:
+                    os.remove(engine_path_7k)
+                except OSError:
+                    pass
             
         try:
             with open(resource_path("config", "sr_means_7k.json"), "r", encoding="utf-8") as f:
@@ -876,7 +934,7 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
 
     features = extract_features(parsed)
 
-    engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed)
+    engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed, difficulty=difficulty)
 
     # ── Run MinaCalc + Primary SR in parallel ──────────────────────
     def _safe_mina():
@@ -946,10 +1004,17 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
     def _safe_display():
         try:
             import display_scores as _display_scores
-            return _display_scores.collect(osu_path, _effective_bpm_rate)
+            return _display_scores.collect(
+                engine_path,
+                _effective_bpm_rate,
+                cache_path=osu_path,
+                difficulty=difficulty,
+            )
         except Exception:
             return {"display_metric": "off", "display_msd": None, "display_qsr": None}
 
+    _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
+    display_future = None
     try:
         display_future = _PIPELINE_POOL.submit(_safe_display)
         mina_future = _PIPELINE_POOL.submit(_safe_mina)
@@ -960,12 +1025,22 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         )
         primary_core = primary_future.result()
         mina = mina_future.result()
+        try:
+            _display = display_future.result()
+        except Exception:
+            _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     finally:
-        if is_temp and os.path.exists(engine_path):
-            try:
-                os.remove(engine_path)
-            except OSError:
-                pass
+        if is_temp:
+            if display_future is not None and not display_future.done():
+                try:
+                    display_future.result(timeout=5)
+                except Exception:
+                    pass
+            if os.path.exists(engine_path):
+                try:
+                    os.remove(engine_path)
+                except OSError:
+                    pass
 
     primary_ok = isinstance(primary_core, dict) and primary_core.get("dp") is not None
 
@@ -1006,10 +1081,6 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         _sr_raw = primary_core.get("primary_sr") or {}
         merged["strain_graph"] = _sr_raw.get("strain_graph")
 
-        try:
-            _display = display_future.result()
-        except Exception:
-            _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
         merged["display_metric"] = _display.get("display_metric")
         merged["display_msd"] = _display.get("display_msd")
         merged["display_qsr"] = _display.get("display_qsr")
@@ -1038,10 +1109,6 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
             mina["ln_course"] = _safe_ln_course(
                 mina, ln_family=_ln_family, features=features,
             )
-        try:
-            _display = display_future.result()
-        except Exception:
-            _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
         mina["display_metric"] = _display.get("display_metric")
         mina["display_msd"] = _display.get("display_msd")
         mina["display_qsr"] = _display.get("display_qsr")

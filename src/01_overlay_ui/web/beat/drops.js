@@ -112,14 +112,21 @@
     cv.hidden = true;
     before.before(cv);
     const ctx = cv.getContext("2d");
-    let list = [], last = null, dots = [], lights = [], W = 0, H = 0, D = 1, chart = null, audio = null;
+    let list = [], last = null, dots = [], lights = [], W = 0, H = 0, D = 1, L = 0, T = 0, chart = null, audio = null;
 
-    function open() {
+    // area: the part of the card that is needed ([left, top, right, bottom]);  none: all of it
+    function open(area) {
       if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; dots = []; lights = []; }
       const host = cv.parentElement, d = Math.min(2, root.devicePixelRatio || 1);
-      if (!cv.hidden && W === host.clientWidth && H === host.clientHeight && D === d) return;
+      const same = !cv.hidden && W === host.clientWidth && H === host.clientHeight && D === d;
       W = host.clientWidth; H = host.clientHeight; D = d;
-      cv.width = Math.round(W * D); cv.height = Math.round(H * D);
+      let l = 0, t = 0, r = W, b = H;
+      if (area) { l = Math.max(0, Math.floor(area[0])); t = Math.max(0, Math.floor(area[1])); r = Math.min(W, Math.ceil(area[2])); b = Math.min(H, Math.ceil(area[3])); }
+      if (same) { l = Math.min(l, L); t = Math.min(t, T); r = Math.max(r, L + cv.width / D); b = Math.max(b, T + cv.height / D); }      // with what is already in the air
+      const w = Math.round((r - l) * D), h = Math.round((b - t) * D);
+      if (same && l === L && t === T && w === cv.width && h === cv.height) return;
+      L = l; T = t; cv.width = w; cv.height = h;
+      Object.assign(cv.style, { left: `${l}px`, top: `${t}px`, width: `${w / D}px`, height: `${h / D}px` });
       cv.hidden = false;
     }
     function close() { dots = []; lights = []; cv.width = cv.height = 0; cv.hidden = true; }
@@ -148,15 +155,16 @@
     // the small one: a result lands
     function pop(x, y, r) {
       if (!moves() || document.hidden) return;
-      open();
+      open([x - r * 1.35 - 28, y - r * 1.15 - 90, x + r * 1.35 + 28, y + r * 1.15 + 18]);
       add({ x, y, w: 2, n: 28, at: 0.1, cols: look(), aim: () => { const a = rnd(0, 6.283), d = r * rnd(0.75, 1.35); return [Math.cos(a) * d, Math.sin(a) * d * 0.85]; } });
       if (wake) wake();
     }
 
     function draw(now) {
       const t = now / 1000;
-      ctx.setTransform(D, 0, 0, D, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.setTransform(D, 0, 0, D, -L * D, -T * D);
       let keep = 0;
       for (const l of lights) {
         const u = t - l.t;

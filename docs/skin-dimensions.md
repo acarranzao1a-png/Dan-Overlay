@@ -52,6 +52,7 @@ The machine-readable version of this table lives in
 | **13** | Pulse | expanded (Stage) | 540 × 340 | 556 × 379 | 100% |
 | **14** | Course | compact (normal and marathon) | 572 × 188 | 588 × 227 | 100% |
 | **14** | Course | wide (L, normal and marathon) | 572 × 320 | 588 × 359 | 100% |
+| **15** | Josh type shit v2 | default (any size, 16:9 as designed) | 640 × 360 | 656 × 399 | 100% |
 
 ---
 

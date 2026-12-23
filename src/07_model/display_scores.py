@@ -93,12 +93,12 @@ def display_mode() -> str:
     return mode
 
 
-def _stat_key(path: str, rate: float) -> tuple:
+def _stat_key(path: str, rate: float, difficulty: str = "") -> tuple:
     try:
         st = os.stat(path)
-        return (os.path.abspath(path), st.st_mtime_ns, round(float(rate), 4))
+        return (os.path.abspath(path), st.st_mtime_ns, round(float(rate), 4), str(difficulty or ""))
     except OSError:
-        return (os.path.abspath(path), 0, round(float(rate), 4))
+        return (os.path.abspath(path), 0, round(float(rate), 4), str(difficulty or ""))
 
 
 def _cached(key: tuple, producer):
@@ -145,7 +145,7 @@ def _count_hit_objects(osu_path: str) -> int:
     return total
 
 
-def qsr(osu_path: str, cache_path: str | None = None) -> dict | None:
+def qsr(osu_path: str, cache_path: str | None = None, difficulty: str = "") -> dict | None:
     """Quaver Skill Rating, or None when it cannot be trusted."""
     if not os.path.isfile(_QSR):
         return None
@@ -190,10 +190,11 @@ def qsr(osu_path: str, cache_path: str | None = None) -> dict | None:
             return None
         return {"qsr": round(value, 2), "notes": notes}
 
-    return _cached(("qsr",) + _stat_key(cache_path or osu_path, 1.0), run)
+    return _cached(("qsr",) + _stat_key(cache_path or osu_path, 1.0, difficulty), run)
 
 
-def msd527(osu_path: str, rate: float = 1.0, goal: float = 0.93, mode: str = "ssr", cache_path: str | None = None) -> dict | None:
+def msd527(osu_path: str, rate: float = 1.0, goal: float = 0.93, mode: str = "ssr",
+           cache_path: str | None = None, difficulty: str = "") -> dict | None:
     """MinaCalc v527 skillsets, or None when the binary is unavailable."""
     if not os.path.isfile(_MSD527):
         return None
@@ -226,10 +227,11 @@ def msd527(osu_path: str, rate: float = 1.0, goal: float = 0.93, mode: str = "ss
         except (ValueError, TypeError):
             return None
 
-    return _cached(("msd527", goal, mode) + _stat_key(cache_path or osu_path, rate), run)
+    return _cached(("msd527", goal, mode) + _stat_key(cache_path or osu_path, rate, difficulty), run)
 
 
-def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None) -> dict:
+def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None,
+            difficulty: str = "") -> dict:
     """Everything the overlay may want to show, honouring the user's choice."""
     mode = display_mode()
     out = {"display_metric": mode, "display_msd": None, "display_qsr": None}
@@ -240,9 +242,9 @@ def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None) -> 
     if osu_path and osu_path.lower().endswith((".sm", ".ssc")):
         try:
             from pipeline import _ensure_osu_path_for_c_engines
-            temp_path, is_temp = _ensure_osu_path_for_c_engines(osu_path)
+            temp_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, difficulty=difficulty)
             try:
-                return collect(temp_path, rate, cache_path=cache_path or osu_path)
+                return collect(temp_path, rate, cache_path=cache_path or osu_path, difficulty=difficulty)
             finally:
                 if is_temp and os.path.exists(temp_path):
                     try:
@@ -252,8 +254,8 @@ def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None) -> 
         except Exception:
             pass
 
-    fut_msd = _DISPLAY_POOL.submit(msd527, osu_path, rate, cache_path=cache_path)
-    fut_qsr = _DISPLAY_POOL.submit(qsr, osu_path, cache_path=cache_path)
+    fut_msd = _DISPLAY_POOL.submit(msd527, osu_path, rate, cache_path=cache_path, difficulty=difficulty)
+    fut_qsr = _DISPLAY_POOL.submit(qsr, osu_path, cache_path=cache_path, difficulty=difficulty)
     out["display_msd"] = fut_msd.result()
     out["display_qsr"] = fut_qsr.result()
     return out

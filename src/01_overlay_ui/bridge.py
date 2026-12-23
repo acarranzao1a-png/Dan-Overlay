@@ -12,6 +12,7 @@ from events import (
     TOSU_STATUS, MAP_CHANGED, MUSIC_TIME,
     ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_ERROR,
     AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE, COURSE_DATA, AUDIO_ENVELOPE,
+    STAR_RATING,
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
 
@@ -46,6 +47,9 @@ class OverlayBridge:
         self._last_analysis_payload: dict | None = None
         self._last_course_payload: dict | None = None    # chart timeline (Course skin)
         self._last_envelope_payload: dict | None = None  # the song's low end (Course skin)
+        self._bg_path = ""                     # the selected map's picture, for map_picture()
+        self._picture = (None, "")
+        self._picture_lock = threading.Lock()
 
         # Queue: buffer events until the page confirms it's ready.
         self._ready = False
@@ -57,6 +61,7 @@ class OverlayBridge:
         event_bus.subscribe(MUSIC_TIME, self._on_music_time)
         event_bus.subscribe(ANALYSIS_STARTED, self._on_analysis_started)
         event_bus.subscribe(ANALYSIS_COMPLETE, self._on_analysis_complete)
+        event_bus.subscribe(STAR_RATING, self._on_star_rating)
         event_bus.subscribe(ANALYSIS_ERROR, self._on_analysis_error)
         event_bus.subscribe(AUDIO_BANDS, self._on_audio_bands)
         event_bus.subscribe(COURSE_DATA, self._on_course_data)
@@ -327,7 +332,46 @@ class OverlayBridge:
             logger.debug("bridge: could not read bg file %s", bg_path)
         return ""
 
+    def map_picture(self, width=1920, height=1080) -> str:
+        """The selected map's background for a page that fills a stream (skin 15):
+        as large as that page, never over 1920x1080, as a data URL.  "" without one."""
+        path = self._bg_path
+        if not path:
+            return ""
+        w, h = max(320, min(1920, int(width))), max(180, min(1080, int(height)))
+        with self._picture_lock:               # several pages ask for the same one
+            if self._picture[0] != (path, w, h):
+                self._picture = ((path, w, h), self._encode_picture(path, w, h))
+            return self._picture[1]
+
+    @staticmethod
+    def _encode_picture(path: str, w: int, h: int) -> str:
+        try:
+            import io
+            from PIL import Image
+            size = os.path.getsize(path)
+            with Image.open(path) as im:
+                scale = max(w / im.width, h / im.height)
+                kind = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}.get(im.format)
+                if scale > 0.9 and size < 2_500_000 and kind:      # it already has that size
+                    with open(path, "rb") as f:
+                        return f"data:{kind};base64," + base64.b64encode(f.read()).decode()
+                if size > 40_000_000 or im.width * im.height > 60_000_000:
+                    return ""
+                want = (round(im.width * min(1, scale)), round(im.height * min(1, scale)))
+                im.draft("RGB", want)                              # a large JPEG is read already reduced
+                im = im.convert("RGB")
+                if im.size != want:
+                    im = im.resize(want, Image.Resampling.BILINEAR, reducing_gap=2.0)
+                out = io.BytesIO()
+                im.save(out, format="JPEG", quality=88)
+                return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+        except Exception:
+            logger.debug("bridge: no large picture of %s", path)
+            return ""
+
     def _on_map_changed(self, map_info):
+        self._bg_path = map_info.bg_path or ""
         bg_data = self._encode_bg_data(map_info.bg_path) if map_info.bg_path else ""
 
         payload = {
@@ -372,6 +416,8 @@ class OverlayBridge:
             "speed": data.get("speed", 1.0),
             # when tosu's report was read: the page discounts the trip (Course skin)
             "wall": data.get("wall"),
+            # Etterna's menu: the song's preview is here now
+            "preview": bool(data.get("preview", False)),
             "hits": data.get("hits"),
             "lazer": bool(data.get("lazer", False)),
             "results_ready": data.get("results_ready", True),
@@ -419,6 +465,15 @@ class OverlayBridge:
             self._last_analysis_payload = payload
             self._last_status_payload = None
         self._send(payload)
+
+    def _on_star_rating(self, data):
+        with self._state_lock:
+            current = self._last_map_payload or {}
+            if current.get("md5") != data["md5"] or current.get("mod_speed") != data["mod_speed"]:
+                return          # stale: another map or rate is selected now
+            if self._last_analysis_payload:
+                self._last_analysis_payload["sunny_sr"] = data["sr"]      # for late pages
+        self._send({"type": "star_rating", **data})
 
     def _on_analysis_error(self, data):
         payload = {

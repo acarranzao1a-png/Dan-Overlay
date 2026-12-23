@@ -277,7 +277,7 @@ def generate_chart_from_state(runtime_state, state_lock=None):
 
         from pipeline import _load_parsed_chart, _ensure_osu_path_for_c_engines
 
-        diff_ver = getattr(map_info, "version", "") or ""
+        diff_ver = getattr(map_info, "chart_id", "") or getattr(map_info, "version", "") or ""
         parsed = _load_parsed_chart(
             str(osu_path),
             difficulty=diff_ver,
@@ -322,7 +322,20 @@ def generate_chart_from_state(runtime_state, state_lock=None):
         if not disp_msd:
             try:
                 import display_scores
-                disp_msd = display_scores.msd527(str(osu_path), rate=getattr(map_info, "mod_speed", 1.0) or 1.0)
+                engine_path_disp, is_temp_disp = _ensure_osu_path_for_c_engines(str(osu_path), parsed, difficulty=diff_ver)
+                try:
+                    disp_msd = display_scores.msd527(
+                        engine_path_disp,
+                        rate=getattr(map_info, "mod_speed", 1.0) or 1.0,
+                        cache_path=str(osu_path),
+                        difficulty=diff_ver,
+                    )
+                finally:
+                    if is_temp_disp and os.path.exists(engine_path_disp):
+                        try:
+                            os.remove(engine_path_disp)
+                        except OSError:
+                            pass
             except Exception:
                 pass
 

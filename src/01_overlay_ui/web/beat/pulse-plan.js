@@ -20,6 +20,12 @@
  * Slow passages shorter than MIN_CALM_MS are ignored, so the pulse does not
  * keep changing its mind.
  *
+ * The song has the last word (listen): where its drums hit every beat of a
+ * passage that seemed calm, every beat pulses (a build-up stays at half: it is
+ * felt so, drums and all); where only some
+ * beats pulse, they are the ones that are hit, whichever the chart counts from;
+ * and each pulse is as strong as its hit.  The beats stay where the chart has them.
+ *
  * cleanGrid() comes first: mania charts also use red lines for scroll effects
  * (4580 BPM for a few ms, the BPM doubled for one section).  Those are not the
  * music's tempo.
@@ -38,6 +44,7 @@
   const MIN_CALM_MS = 6000, MIN_FULL_MS = 3000;
   const MIN_BAR_MS = 800;                  // gimmick timing: several "bars" as one
   const FASTEST_MS = 199, SLOWEST_MS = 2500;
+  const PHRASE_MS = 7000;                  // the hits are judged over passages about this long
 
   const pct = (arr, q) => {
     if (!arr.length) return 0;
@@ -98,7 +105,9 @@
   }
 
   /* o: { curve, step, first, last, stages, grid: [{t, len, m}], kiai: [[a, b]],
-   *      speed, env: { step, low } | null }   ->   [{ t, div, loud }], one per bar */
+   *      speed, env: { step, low, hits, hitsStep } | null }
+   *   ->  [{ t, z, div, loud, shift, hits }], one per bar.  shift: which beat of
+   *   the group pulses;  hits: how hard each of its beats is hit, 0..1 (or null) */
   function build(o) {
     const { curve, step, grid } = o;
     if (!curve || !curve.length || !grid.length) return [];
@@ -121,7 +130,7 @@
       while (beat < FASTEST_MS) beat *= 2;
       for (let t = i ? g.t : g.t - Math.ceil(g.t / bar) * bar; t < to - 1; t += bar) {
         const z = Math.min(t + bar, to), mid = (t + z) / 2;
-        bars.push({ t, z, beat, song: songAt(songs, mid), kiai: (o.kiai || []).some(([x, y]) => mid >= x && mid < y) });
+        bars.push({ t, z, beat, g, shift: 0, hits: null, song: songAt(songs, mid), kiai: (o.kiai || []).some(([x, y]) => mid >= x && mid < y) });
       }
     }
     for (const b of bars) {
@@ -147,12 +156,51 @@
       if (!outside) building = build;
       const quiet = calm && d < QUIET && a < QUIET_LOW;
       if (quiet) b.div = b.beat < MID_MS ? 4 : 2;
-      else if (b.beat < FAST_MS && build) b.div = 2;
+      else if (b.beat < FAST_MS && build) { b.div = 2; b.rising = true; }
       else if (calm) b.div = b.beat < MID_MS ? 2 : 1;
       else b.div = 1;
     }
     settle(bars);
-    return bars.map(({ t, div, loud, z }) => ({ t, z, div, loud }));
+    if (env && env.hits && env.hits.length) { listen(bars, env, speed); settle(bars); }
+    return bars.map(({ t, div, loud, z, shift, hits }) => ({ t, z, div, loud, shift, hits }));
+  }
+
+  const beatOf = (b, t) => Math.round((t - b.g.t) / b.g.len);
+  /* env.hits: how hard the drums hit, 0..1 every hitsStep ms (audio_visualizer.py) */
+  function listen(bars, env, speed) {
+    const H = env.hits, S = env.hitsStep, near = (t) => { const i = Math.round(t / S); return Math.max(H[i - 1] || 0, H[i] || 0, H[i + 1] || 0); };
+    // the audio file and the chart may be some ms apart, not the same in every song
+    // of a marathon: the distance at which most beats are hit
+    const songs = new Map();
+    for (const b of bars) { if (!songs.has(b.song)) songs.set(b.song, []); songs.get(b.song).push(b); }
+    for (const list of songs.values()) {
+      const beats = [];
+      for (const b of list) for (let t = b.t; t < b.z - 1; t += b.g.len) if (t > 0) beats.push(t);
+      let best = 0, lag = 30, all = 0, n = 0;
+      for (let d = -40; d <= 90; d += 10) { let s = 0; for (const t of beats) s += H[Math.round((t + d) / S)] || 0; all += s; n++; if (s > best) { best = s; lag = d; } }
+      if (best < (all / n) * 1.12) lag = 30;               // nothing stands out
+      for (const b of list) { b.hits = []; for (let t = b.t; t < b.z - 1; t += b.g.len) b.hits.push(near(t + lag)); }
+    }
+    let i = 0;
+    while (i < bars.length) {                              // a passage: bars alike, one after the other
+      const a = bars[i]; let k = i;
+      while (k < bars.length && bars[k].g === a.g && bars[k].song === a.song && bars[k].div === a.div && !bars[k].rising === !a.rising && (bars[k].t - a.t) < PHRASE_MS) k++;
+      const part = bars.slice(i, k), before = i && bars[i - 1].g === a.g && bars[i - 1].div === a.div ? bars[i - 1].shift : 0;
+      i = k;
+      const base = beatsPerPulse(a.g, 1, speed), n = beatsPerPulse(a.g, a.div, speed);
+      if (n < 2) continue;
+      const sum = new Array(n).fill(0), cnt = new Array(n).fill(0), hit = new Array(n).fill(0);
+      for (const b of part) b.hits.forEach((v, j) => { const q = (((beatOf(b, b.t) + j) % n) + n) % n; sum[q] += v; cnt[q]++; if (v > 0.3) hit[q]++; });
+      const avg = sum.map((s, q) => (cnt[q] ? s / cnt[q] : 0));
+      let top = before % n;
+      avg.forEach((v, q) => { if (v > avg[top] * 1.25 + 0.04) top = q; });
+      if (a.div > 1 && !part.every((b) => b.rising)) {     // the beats that would be left out
+        const rest = avg.filter((_, q) => (q - top) % base === 0 && q !== top), hits = hit.filter((_, q) => (q - top) % base === 0 && q !== top), of = cnt.filter((_, q) => (q - top) % base === 0 && q !== top);
+        const share = hits.reduce((x, y) => x + y, 0) / Math.max(1, of.reduce((x, y) => x + y, 0));
+        if (rest.length && mean(rest) > avg[top] * 0.8 && share > 0.65) { for (const b of part) { b.div = 1; b.shift = ((top % base) + base) % base; } continue; }
+      }
+      for (const b of part) b.shift = top;
+    }
   }
 
   // too short to be a section: a brief calm joins its faster neighbour, a brief

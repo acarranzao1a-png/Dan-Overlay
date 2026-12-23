@@ -133,6 +133,7 @@
   }
 
   function maxLockedSize(W, H) {
+    if (mode === "fill" && skin === "15") return { w: W, h: H };     // it lays itself out in any shape
     if (base.w > 0 && base.h > 0) {
       var ratio = base.w / base.h;
       if (W / H > ratio) {

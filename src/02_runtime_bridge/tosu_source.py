@@ -89,6 +89,7 @@ def _local_osu_path(full_path: str, md5: str) -> str:
     logger.info("tosu_source: %s not readable here, using tosu's copy", full_path)
     return target
 
+_TIMES_WAIT_S = 1.0              # max seconds a map waits for its times (null in tosu)
 _MUSIC_TIME_MIN_INTERVAL = 0.15  # min seconds between MUSIC_TIME emissions (WS)
 _v2_lazer_rate = {"speed": None, "label": None}
 # The score on the results screen, from the v2 socket: the only place with
@@ -476,9 +477,19 @@ def _extract_and_emit(data, event_bus, state):
     # asked again even if tosu's next message is the same one
     state["mods_pending"] = not results_ready
 
-    time_info = bm.get("time", {})
-    current_ms = time_info.get("current", 0)
-    raw_total_ms = time_info.get("mp3", 0)
+    # tosu can name a new map before it has read its times (they come as null):
+    # they are waited for a moment, and then the map is shown without them
+    time_info = bm.get("time") or {}
+    if None in (time_info.get("current", 0), time_info.get("mp3", 0)):
+        since = state.get("times_since") or time.monotonic()
+        state["times_since"] = since
+        if time.monotonic() - since < _TIMES_WAIT_S:
+            state["mods_pending"] = True
+            return
+    else:
+        state["times_since"] = None
+    current_ms = time_info.get("current") or 0
+    raw_total_ms = time_info.get("mp3") or 0
     # Adjust total time for speed mods: DT (1.5x) makes the effective
     # duration shorter, HT (0.75x) makes it longer.  Tosu reports the
     # raw mp3 length regardless of mod, so the timer display needs this

@@ -1,5 +1,5 @@
-/* The beat of the song, shared by the skins that pulse: Pulse (ui-13) and
- * Course (ui-14).
+/* The beat of the song, shared by the skins that pulse: Pulse (ui-13), Course
+ * (ui-14) and Josh type shit v2 (ui-15).
  *
  *   const beat = BeatGrid.create({ offsetMs, onPulse, dataset })
  *   beat.reset()          another map was selected
@@ -9,17 +9,23 @@
  *   beat.heard(now)       the skin heard a kick in the audio
  *   beat.step(now)        once per frame: calls onPulse when a beat pulses
  *
- * The pulses fall on the beats of the .osu's own timing, on the song's clock.
+ * The pulses fall on the beats of the chart's own timing, on the song's clock.
  * pulse-plan.js decides, bar by bar, whether every beat pulses or every other
  * or every fourth.  Calm parts pulse softer and let go more gently.  Without a
- * chart (Etterna) active() is false and the skin pulses on the kicks it hears.
+ * timeline active() is false and the skin pulses on the kicks it hears.
+ *
+ *   const swell = BeatGrid.swell()      how a pulse looks, the same in every skin
+ *   const anim = BeatGrid.loop(frame)   the skin's one animation loop
  */
 (function (root) {
   "use strict";
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const PAINT_MS = 12;           // rendering lands on screen about a frame later
   const LATE_MS = 90, MIN_GAP_MS = 170;
-  const FEEL = { 1: { s: 0.85, decay: 0.13 }, 2: { s: 0.62, decay: 0.19 }, 4: { s: 0.42, decay: 0.30 } };
+  const FEEL = { 1: 1, 2: 0.86, 4: 0.7 };                   // strength of a pulse on every beat, every other, every fourth
+  // a pulse, in ms: it hits on its beat, up in two frames (RISE, from LEAD before),
+  // and lets go slowly: until the next one comes, and never in less than SHORTEST
+  const RISE = 34, LEAD = 10, SHORTEST = 420, LONGEST = 760;
 
   function create({ offsetMs, onPulse, dataset }) {
     const Plan = root.PulsePlan;
@@ -36,6 +42,7 @@
     // how long ago a report was read, in ms.  Another machine's clock (a browser
     // source on a second PC) differs: its offset is the smallest age ever seen
     const ages = [];
+    let starts = [];             // [when, song time minus the wall's] of the last reports
     function trip(wall) {
       if (!Number.isFinite(wall)) return 0;
       const age = Date.now() - wall * 1000;
@@ -44,22 +51,31 @@
       const lo = Math.min(...ages);
       return clamp(age - (lo < -5 || lo > 250 ? lo : 0), 0, 400);
     }
-    // the clock is carried forward between reports and nudged toward each one
+    // the clock is carried forward between reports and nudged toward them
     // (the song in play, or the preview in the menus).  A report is as old as
     // its trip from tosu_source, so the song has moved on since.
     // -> { moving, stalled: ms the song has been standing still }
     function report(p) {
       const ms = Number(p.ms) || 0, speed = Number(p.speed) || 1, now = performance.now();
-      const moving = ms !== clock.lastRaw;
+      const moving = ms !== clock.lastRaw && !p.paused;
       if (moving) {
         const here = ms + trip(p.wall) * speed;
-        const pred = songNow(), err = here - pred;
-        if (clock.playing && clock.speed === speed && Math.abs(err) < 120) clock.ms = pred + err * 0.25;
-        else clock.ms = here;
+        const pred = songNow(), err = here - pred, start = here - now * speed;
+        // a report can be late (tosu reads the game every 100-150 ms and sends it on
+        // its own time) but never early: of the last ones, the one furthest ahead is
+        // right.  Unless all the latest are far behind it: then the game stuttered
+        if (clock.playing && clock.speed === speed && err > -260 && err < 160) {
+          starts.push([now, start]);
+          while (now - starts[0][0] > 8000) starts.shift();
+          const top = (list) => Math.max(...list.map((x) => x[1])), fresh = starts.slice(-7);
+          if (fresh.length === 7 && top(starts) - top(fresh) > 110) starts = fresh;
+          clock.ms = pred + (top(starts) + now * speed - pred) * 0.5;
+        } else { starts = [[now, start]]; clock.ms = here; }
         clock.playing = true; clock.stallSince = 0; clock.wall = now;
       } else {
+        // the same time twice is a pause only if it goes on: tosu repeats itself
         if (!clock.stallSince) clock.stallSince = now;
-        if (p.paused || now - clock.stallSince > 250) { clock.playing = false; clock.ms = ms; clock.wall = now; }
+        if (!clock.playing || now - clock.stallSince > 190) { clock.playing = false; clock.ms = ms; clock.wall = now; }
       }
       const rateChanged = speed !== clock.speed;
       clock.speed = speed; clock.lastRaw = ms; clock.state = Number(p.game_state) || 0;
@@ -85,7 +101,7 @@
     }
     function setEnvelope(p) {
       if (!p || !Array.isArray(p.low)) return;
-      env = { step: Number(p.step_ms) || 100, low: p.low };
+      env = { step: Number(p.step_ms) || 100, low: p.low, hits: typeof p.hits === "string" ? Array.from(p.hits, (c) => parseInt(c, 36) / 35) : null, hitsStep: Number(p.hits_ms) || 20 };
       build();
     }
 
@@ -101,29 +117,32 @@
       const b = Math.floor((ms - r.t) / r.len + 1e-6);
       return { r, b, inBar: ((b % r.m) + r.m) % r.m };
     }
-    function onBeat(gb, now) {
-      const bar = barAt(gb.r.t + gb.b * gb.r.len + 1), n = Plan.beatsPerPulse(gb.r, bar.div, clock.speed);
+    function onBeat(gb, now, late) {
+      const at = gb.r.t + gb.b * gb.r.len, bar = barAt(at + 1), n = Plan.beatsPerPulse(gb.r, bar.div, clock.speed);
       if (dataset) dataset.beatDiv = String(bar.div);
-      if (((gb.b % n) + n) % n || bar.loud < 0.04) return;      // between pulses, or silence
+      if ((((gb.b - bar.shift) % n) + n) % n || bar.loud < 0.04) return;      // between pulses, or silence
       if (now - lastPulse < MIN_GAP_MS) return;                 // two red lines almost together
       lastPulse = now;
-      const f = FEEL[bar.div], down = gb.inBar === 0;
-      let s = f.s * (down ? 1 : 0.85) * (0.55 + 0.45 * bar.loud);
-      if (now - lastHeard < 110) s = Math.min(1, s * 1.1);      // the song hits on this beat too
-      // light: softer when the pulses come fast
-      onPulse({ s, decay: f.decay, light: clamp((gb.r.len * n / clock.speed) / 333, 0.5, 1), ring: down && s > 0.7 });
+      const down = gb.inBar === 0, gap = (gb.r.len * n) / clock.speed;
+      // as strong as the drums hit this beat; until the song has been read, by the bar
+      const hit = bar.hits ? Math.min(1, (bar.hits[Math.round((at - bar.t) / gb.r.len)] || 0) / 0.5) : down ? 1 : 0.7;
+      let s = FEEL[bar.div] * (0.74 + 0.26 * hit) * (0.8 + 0.2 * bar.loud);
+      if (now - lastHeard < 110) s = Math.min(1, s * 1.05);
+      // at: when it began, a part of a frame ago;  gap: ms to the next one;  light:
+      // softer when they come fast;  ring: on the first beat of a loud bar
+      onPulse({ s, at: now - late / clock.speed, gap, light: clamp(gap / 333, 0.5, 1), ring: down && bar.div === 1 && bar.loud > 0.6 });
     }
     const active = () => plan.length > 0 && clock.playing;
     function step(now) {
       if (!active()) { lastBeat = null; return; }
-      const ms = songNow() + (PAINT_MS - offsetMs()) * clock.speed;
+      const ms = songNow() + (PAINT_MS + LEAD - offsetMs()) * clock.speed;
       const gb = gridAt(ms);
       if (lastBeat) {
         const next = gb.r === lastBeat.r ? gb.b === lastBeat.b + 1 : ms - gb.r.t < gb.r.len;
         // a beat noticed late (the clock caught up after a hiccup) is skipped:
         // a missing pulse reads better than one off the beat
         const late = ms - (gb.r.t + gb.b * gb.r.len);
-        if (next && late < LATE_MS) onBeat(gb, now);
+        if (next && late < LATE_MS) onBeat(gb, now, late);
       }
       lastBeat = gb;
     }
@@ -132,6 +151,55 @@
       planned: () => plan.length > 0,
       heard: (now) => { lastHeard = now; },
       forget: () => { lastBeat = null; },
+    };
+  }
+
+  /* How a pulse goes: a hit, there at once and in full, that lets go slowly.  A soft
+   * way up would take the beat away, and a short way down would make it a blink.  In
+   * a fast song the next one hits before this one is quite gone.  It goes by the
+   * clock and not by the frames: it takes the same time however many there are.
+   *   hit(when, s, gap)  s: 0..1;  gap: ms to the next one, if it is known
+   *   at(now)            the pulse now, 0..1, and exactly 0 when it is over */
+  function swell() {
+    let t0 = -1e9, from = 0, top = 0, fall = 1;
+    const at = (now) => {
+      const t = now - t0;
+      if (t < RISE) { const u = 1 - Math.max(0, t) / RISE; return top + (from - top) * u * u; }
+      const u = (t - RISE) / fall;
+      return u < 1 ? top * (1 - u) ** 1.4 : 0;
+    };
+    return {
+      at,
+      hit(now, s, gap) {
+        const v = at(now), wait = gap || clamp(now - t0, 280, 640);
+        fall = clamp(wait, SHORTEST, LONGEST) - RISE;
+        if (!gap) s = 0.5 + 0.5 * s;                              // as firm as a planned one, the loud ones more
+        from = v; top = Math.max(s, v); t0 = now;
+      },
+      stop() { t0 = -1e9; },
+    };
+  }
+
+  /* The animation loop of a skin.  step(now, dt) draws one frame and answers
+   * whether there is more to come.  wake() starts it, from anywhere: called from
+   * inside a frame it asks for the next one and never starts a second loop. */
+  function loop(step) {
+    let id = 0, prev = 0, inside = false, again = false;
+    function run(now) {
+      const dt = clamp((now - prev) / 1000, 0.001, 0.1);
+      id = 0; prev = now; inside = true; again = false;
+      let more = false;
+      try { more = step(now, dt); } finally { inside = false; }
+      if ((more || again) && !id) id = requestAnimationFrame(run);
+    }
+    return {
+      wake() {
+        if (inside) { again = true; return; }
+        if (id) return;
+        prev = performance.now(); id = requestAnimationFrame(run);
+      },
+      stop() { again = false; if (id) cancelAnimationFrame(id); id = 0; },
+      get on() { return id !== 0 || inside; },
     };
   }
 
@@ -148,9 +216,9 @@
       shown = t;
       art.style.transform = t;
       // nothing behind the scrim but the game (transparent) or the key colour
-      const solid = !html.classList.contains("compat-transparent") && !document.body.classList.contains("green-screen");
+      const solid = !html.classList.contains("compat-transparent");
       scrim.style.opacity = b && solid ? (1 - 0.42 * power * b).toFixed(3) : "";
-      light.style.opacity = b ? (0.95 * power * b * gain).toFixed(3) : "";
+      light.style.opacity = b ? (0.8 * power * b * gain).toFixed(3) : "";
     };
   }
   const bgPower = () => {
@@ -160,5 +228,5 @@
     return Number.isFinite(v) ? clamp(v / 100, 0, 1) : 0.5;
   };
 
-  root.BeatGrid = { create, background, bgPower };
+  root.BeatGrid = { create, swell, loop, background, bgPower };
 })(window);

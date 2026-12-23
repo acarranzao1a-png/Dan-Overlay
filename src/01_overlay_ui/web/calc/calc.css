@@ -1,0 +1,5 @@
+/* What calc.js lays over a card (ui-13, ui-14) */
+.calc-pic { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; }
+.calc-over { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* "Text only": the edge that keeps the text readable over a game */
+html.compat-transparent-text .calc-over { filter: var(--edge-f); }

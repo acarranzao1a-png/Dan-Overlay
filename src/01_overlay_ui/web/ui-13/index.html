@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../calc/calc.css" />
   <link rel="stylesheet" href="skin.css" />
   <link rel="stylesheet" href="../result/result-splash.css" />
 </head>
@@ -67,7 +68,9 @@
       <div class="px-bg" aria-hidden="true">
         <div class="px-art" id="px-art"><div id="danBg"></div></div>
         <div class="px-tint" id="px-tint"></div>
+        <div class="px-aura"></div>
         <div class="px-light" id="px-light"></div>
+        <div class="px-kick" id="px-kick"></div>
       </div>
       <canvas class="px-vis" id="px-vis" aria-hidden="true"></canvas>
 
@@ -81,16 +84,19 @@
         <div class="px-glow" id="px-glow"></div>
         <div class="px-ring" id="px-ring-a"></div>
         <div class="px-ring" id="px-ring-b"></div>
+        <canvas class="px-flow" id="px-flow"></canvas>
         <div class="px-emb" id="px-emb">
+          <canvas class="px-shade" id="px-shade"></canvas>
           <img class="px-emb-img" id="px-emb-img" alt="">
           <span class="px-emb-txt" id="px-emb-txt" hidden></span>
+          <canvas class="px-flash" id="px-flash"></canvas>
           <span class="px-marks" id="px-marks" hidden><span class="px-ink"></span></span>
         </div>
       </div>
 
       <div class="px-main">
         <div class="px-top">
-          <div class="px-dp"><span class="px-dp-int" data-bind="dp-int">--</span><span class="px-dp-dec" data-bind="dp-dec">.--</span></div>
+          <div class="px-dp"><span class="px-dp-int" data-bind="dp-int">--</span><span class="px-dp-dec" data-bind="dp-dec">.--</span><span class="px-mod" id="px-mod"></span></div>
           <div class="px-tier">
             <span class="px-ticks" data-ticks><i></i><i></i><i></i><i></i><i></i></span>
             <span class="px-tier-name" data-bind="tier-name">READY</span>
@@ -346,12 +352,14 @@
     </div>
   </div>
 
+  <script src="../look-options.js"></script>
   <script src="../overlay.js"></script>
   <script src="../beat/pulse-plan.js"></script>
   <script src="../beat/beat-grid.js"></script>
   <script src="../beat/drops.js"></script>
   <script src="../result/dan-levels.js"></script>
   <script src="../result/result-splash.js"></script>
+  <script src="../calc/calc.js"></script>
   <script src="skin.js"></script>
 
   <div id="exportChartContainer" style="display:none;position:absolute;left:-9999px;top:-9999px;">

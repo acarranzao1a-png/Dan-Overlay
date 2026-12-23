@@ -2,6 +2,7 @@
 # direct evaluate_js calls and shared state reads.
 
 import logging
+import os
 import threading
 import time
 
@@ -18,10 +19,13 @@ SPECTRUM_STEP_MS = 1000.0 / 60.0
 # A page asks for the spectrum every few seconds; with no page asking,
 # nothing is computed or sent.
 SPECTRUM_TTL_S = 8.0
-# Song clock: tosu reports the position a few times a second; small
-# differences are absorbed gradually, big ones (seek, restart) at once.
-CLOCK_SNAP_MS = 120.0
-CLOCK_SLEW = 0.25
+# Song clock: tosu reports the position a few times a second, up to 150 ms old
+# but never early, so of the last reports the one furthest ahead is right (as in
+# beat/beat-grid.js).  Big differences (seek, restart) are taken at once.
+CLOCK_AHEAD_MS, CLOCK_BEHIND_MS = 160.0, 260.0
+CLOCK_WINDOW_S = 8.0
+CLOCK_REPEAT_S = 0.19           # tosu says the same time twice now and then: no pause yet
+CLOCK_SLEW = 0.5
 
 logger = logging.getLogger(__name__)
 
@@ -50,14 +54,18 @@ class AudioService:
         }
         self._lock = threading.Lock()
         self._spectrum_until = 0.0
+        self._audio_until = 0.0        # Etterna: a page draws something of the audio
         self._envelope_md5 = None      # song whose envelope was already sent
+        self._starts: list = []        # song clock: (wall, start) of the last reports
 
         event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
         event_bus.subscribe(MUSIC_TIME, self._on_music_time)
         event_bus.subscribe(SPECTRUM_WANTED, self._on_spectrum_wanted)
 
-    def _on_spectrum_wanted(self, _data=None):
-        self._spectrum_until = time.monotonic() + SPECTRUM_TTL_S
+    def _on_spectrum_wanted(self, data=None):
+        self._audio_until = time.monotonic() + SPECTRUM_TTL_S
+        if (data or {}).get("kind") != "bands":
+            self._spectrum_until = self._audio_until
 
     @staticmethod
     def _song_ms(state: dict, wall: float) -> float:
@@ -86,23 +94,50 @@ class AudioService:
             if moved:
                 self._state["last_time_change_mono"] = time.monotonic()
             # Smoothed song clock: one anchor that runs at the song's speed.
-            # Each report nudges it a quarter of the way; a seek, a restart,
-            # a pause or a new speed moves it at once.
-            if moved and st.get("clk_ms") is not None and st.get("clk_speed") == speed:
+            # The reports nudge it; a seek, a restart, a pause or a new speed
+            # moves it at once.
+            start = new_ms - wall * 1000.0 * speed
+            if not moved and time.monotonic() - st.get("last_time_change_mono", 0.0) < CLOCK_REPEAT_S:
+                pass
+            elif moved and st.get("clk_ms") is not None and st.get("clk_speed") == speed:
                 pred = self._song_ms(st, wall)
                 err = new_ms - pred
-                if abs(err) < CLOCK_SNAP_MS:
-                    st["clk_ms"], st["clk_wall"] = pred + err * CLOCK_SLEW, wall
+                if -CLOCK_BEHIND_MS < err < CLOCK_AHEAD_MS:
+                    self._starts = [s for s in self._starts if 0 <= wall - s[0] < CLOCK_WINDOW_S] + [(wall, start)]
+                    best, fresh = max(s[1] for s in self._starts), max(s[1] for s in self._starts[-7:])
+                    if len(self._starts) > 7 and best - fresh > 110:      # the game stuttered
+                        self._starts, best = self._starts[-7:], fresh
+                    best += wall * 1000.0 * speed
+                    st["clk_ms"], st["clk_wall"] = pred + (best - pred) * CLOCK_SLEW, wall
                 else:
+                    self._starts = [(wall, start)]
                     st["clk_ms"], st["clk_wall"] = float(new_ms), wall
             else:
+                self._starts = [(wall, start)]
                 st["clk_ms"], st["clk_wall"], st["clk_speed"] = float(new_ms), wall, speed
             self._state["music_time_ms"] = new_ms
             self._state["music_time_wall"] = data.get("wall", time.time())
-            self._state["music_playing"] = data.get("playing", False)
+            self._state["music_playing"] = data.get("playing", False) or data.get("preview", False)
             self._state["mod_speed_actual"] = data.get("speed", 1.0)
             if data.get("md5"):
                 self._state["music_md5"] = data["md5"]
+
+    def _etterna_audio(self, viz, state: dict) -> bool:
+        """Whether an Etterna song is to be heard now.
+
+        In a play, or once the preview of the selected song sounds, and only while
+        a page draws the audio: the rest of the time there is nothing decoded nor
+        kept (going through the song wheel costs nothing)."""
+        md5 = state.get("music_md5", "")
+        wanted = time.monotonic() < self._audio_until
+        if not wanted or md5 != viz._loaded_md5:
+            if viz._samples is not None:
+                with viz._lock:
+                    viz._samples = None
+                    viz._loaded_md5 = None
+                self._envelope_md5 = None       # sent again with the next song
+        return bool(wanted and state.get("music_playing") and md5 and md5 != viz._failed_md5
+                    and os.path.isfile(state.get("audio_path") or ""))
 
     def run(self):
         """Main loop.  Runs in a daemon thread.
@@ -142,12 +177,7 @@ class AudioService:
                 with self._lock:
                     state_snap = dict(self._state)
 
-                if state_snap.get("game") == "etterna":
-                    # In Etterna mode: disable FFmpeg and audio visualizer completely
-                    if viz._samples is not None:
-                        with viz._lock:
-                            viz._samples = None
-                            viz._loaded_md5 = None
+                if state_snap.get("game") == "etterna" and not self._etterna_audio(viz, state_snap):
                     if not sent_idle:
                         bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
                         sent_idle = True

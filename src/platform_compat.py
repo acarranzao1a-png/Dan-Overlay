@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0-beta.10"
+APP_VERSION = "4.0-beta.13"
 # 4.0's main skin: Course.  A new install starts with it; an older one moves
 # to it once (platform_compat.first_start_40), and can pick another after.
 DEFAULT_SKIN = "14"

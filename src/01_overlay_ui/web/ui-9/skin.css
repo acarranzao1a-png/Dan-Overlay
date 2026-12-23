@@ -53,29 +53,6 @@ main#overlay.stream-hud {
 }
 
 /* ==========================================================================
-   GREEN SCREEN CHROMA BACKGROUND FOR OBS / STREAMS
-   ========================================================================== */
-body.green-screen,
-body.green-screen main#overlay,
-main#overlay.green-screen {
-  background-color: #00ff00 !important;
-  background-image: none !important;
-  background: #00ff00 !important;
-}
-
-/* When green screen is enabled, hide map background and scrim */
-body.green-screen #danBg,
-body.green-screen .hud-scrim,
-main#overlay.green-screen #danBg,
-main#overlay.green-screen .hud-scrim {
-  display: none !important;
-  opacity: 0 !important;
-}
-
-/* Green screen keeps the text outlines (black stroke via text-shadow) so the
-   HUD stays readable over the chroma background.  No text-shadow removal. */
-
-/* ==========================================================================
    BEATMAP BACKGROUND & SCRIM OVERLAY
    ========================================================================== */
 #danBg {

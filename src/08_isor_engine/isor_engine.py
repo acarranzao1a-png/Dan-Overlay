@@ -250,6 +250,7 @@ def analyze_beatmap_isor(
     rate: Optional[float] = None,
     parsed: Optional[Dict] = None,
     domain: Optional[Dict] = None,
+    strict_domain: bool = False,
 ) -> Dict:
     """Analyze a 4K osu!mania Rice/Hybrid beatmap with ISOR Rewrite.
 
@@ -262,9 +263,11 @@ def analyze_beatmap_isor(
     rate : float or None
         Custom clock rate (e.g. from osu!lazer or Etterna). Overrides `mod` rate when set.
     parsed : dict or None
-        Pre-parsed chart dict from `parser.parsear_osu_v2` (optional).
+        Pre-parsed chart dict from `parser.parsear_osu_v2` or `etterna.parse_simfile` (optional).
     domain : dict or None
         Pre-validated domain dict from `validator.validate_domain` (optional).
+    strict_domain : bool
+        When True, reject charts failing soft validator thresholds (< 20 notes or < 5s drain).
 
     Returns
     -------
@@ -278,7 +281,15 @@ def analyze_beatmap_isor(
         return {"error": "rejected_domain"}
 
     if domain is not None and not domain.get("valid", True):
-        return {"error": "rejected_domain", "reason": domain.get("rejection_reason")}
+        # Always enforce hard 4K / minimum-notes constraints; honor strict_domain
+        # for soft thresholds (< 20 notes or < 5s drain), matching Legacy.
+        hard_invalid = (
+            not domain.get("is_4k", False)
+            or domain.get("is_7k", False)
+            or int(domain.get("note_count", 0) or 0) < 10
+        )
+        if strict_domain or hard_invalid:
+            return {"error": "rejected_domain", "reason": domain.get("rejection_reason")}
 
     rate_eff = _effective_rate(mod, rate)
     engine = get_engine()
@@ -319,8 +330,9 @@ def analyze_beatmap_isor(
     }
 
     drain_s = float(parsed_eff.get("drain_time_s", res.duration_s) or res.duration_s) if parsed_eff else float(res.duration_s)
-    title = parsed.get("title", "Unknown") if parsed else "Unknown"
-    version = parsed.get("version", "Unknown") if parsed else "Unknown"
+    _meta = (parsed.get("metadata") or {}) if isinstance(parsed, dict) else {}
+    title = (parsed.get("title") if isinstance(parsed, dict) else None) or _meta.get("title") or "Unknown"
+    version = (parsed.get("version") if isinstance(parsed, dict) else None) or _meta.get("version") or "Unknown"
     bpm_eff = float(parsed_eff.get("bpm", 0.0) or 0.0) if parsed_eff else 0.0
 
     return {

@@ -40,12 +40,8 @@ html.compat-transparent .p3-container {
 }
 
 /* chroma-key green must never win over transparency */
-html.compat-transparent body.green-screen,
 html.compat-transparent body.stage-chroma,
-html.compat-transparent body.chroma-mode,
-html.compat-transparent body.green-screen main#overlay,
-html.compat-transparent main#overlay.green-screen,
-html.compat-transparent #danPanel.green-screen {
+html.compat-transparent body.chroma-mode {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;

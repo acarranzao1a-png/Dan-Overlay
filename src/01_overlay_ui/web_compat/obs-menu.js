@@ -23,28 +23,12 @@
       select: ["Songs + play", "While choosing a song and playing; hidden in the menus"],
       play: ["Only playing", "Only while playing, through its results"] }],
   };
-  // the overlay's own settings (the same as in the window), by skin
-  var LOOK = [
-    ["blur", "Background blur", 0, 100, 0.5, 40, "map"], ["brightness", "Background brightness", 0, 100, 0.5, 82.35, "map"],
-    ["logoSize", "Logo size", 0, 100, 1, 50], ["logoOpacity", "Logo opacity", 0, 100, 1, 14],
-    ["danScale", "Dan size", 0, 100, 1, 50],
-    ["broadcastBorderBright", "Border brightness", 0, 100, 1, 75, "", "5"], ["broadcastBorderThick", "Border thickness", 0, 20, 1, 1, "", "5"],
-    ["showGraph", "Density graph", null, null, null, true, "", "14"],
-    ["pulseBeat", "Beat pulse", null, null, null, true, "", "13 14"], ["pulseBars", "Audio visualizer", null, null, null, true, "", "13"],
-    ["pulseBg", "Background pulse", null, null, null, true, "map", "13 14"],
-    ["pulseBgPower", "Background pulse strength", 0, 100, 5, 50, "map", "13 14"],
-    ["dropFx", "Drop sparks", null, null, null, true, "", "13 14"],
-    ["pulseOffset", "Sync offset (ms)", -250, 250, 5, 0, "", "13 14"],
-    ["ui6_no_vignette", "No vignette", null, null, null, false, "", "6"], ["ui6_simple_mode", "Simple mode", null, null, null, false, "", "6"],
-    ["ui6_outlines", "Outlines", null, null, null, false, "", "6"],
-    ["reduceMotion", "Reduce motion", null, null, null, false],
-  ];
   var DIMS = { "default": ["collapsed", "complete", "default", "compact"], expanded: ["expanded"],
                simplified: ["simplified"], compact: ["compact"] };
   // what each skin can do (the L key in the app)
   function layoutsOf(skin) {
     if (/^(1|3|9)$/.test(skin)) return ["default", "simplified", "compact"];
-    if (/^(2|7)$/.test(skin)) return ["default"];
+    if (/^(2|7|15)$/.test(skin)) return ["default"];
     return ["default", "expanded"];
   }
   var CSS =
@@ -77,6 +61,10 @@
     ".om-row input[type=range]:hover::-moz-range-thumb,.om-row input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 5px color-mix(in oklab,var(--a) 35%,transparent)}" +
     ".om-row input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}" +
     ".om-look{gap:18px}.om-row output{color:var(--ink)}" +
+    // which sizes move together (look-options.js, linker)
+    ".om-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.om-links>span{font-size:.9375rem;font-weight:650}" +
+    ".om-chips{display:flex;flex-wrap:wrap;gap:6px}.om-chips button{min-height:32px;padding:0 13px;border:0;border-radius:6px;font:inherit;font-size:.875rem;font-weight:650;color:var(--dim);background:var(--up2);cursor:pointer;transition:background-color .15s,color .15s}" +
+    ".om-chips button:hover{color:var(--ink)}.om-chips button[aria-pressed=true]{color:var(--on);background:var(--a)}.om-chips button:focus-visible{outline:2px solid var(--a);outline-offset:2px}" +
     ".om-btn{justify-self:start;min-height:44px;padding:0 20px;border:0;border-radius:6px;font:inherit;font-size:.9375rem;font-weight:750;color:var(--on);background:var(--a);cursor:pointer}" +
     ".om-btn:disabled{opacity:.55;cursor:default}.om-chart{display:grid;gap:9px}" +
     // the control panel's wide form
@@ -88,13 +76,16 @@
     ".om-skin span{overflow:hidden;font-size:.875rem;font-weight:650;line-height:1.3;white-space:nowrap;text-overflow:ellipsis;transition:color .15s}" +
     ".om-skin:hover{color:var(--ink)}.om-skin:hover i{box-shadow:0 0 0 1px var(--low,var(--dim))}" +
     ".om-skin[aria-pressed=true]{color:var(--ink)}.om-skin[aria-pressed=true] i{box-shadow:0 0 0 3px var(--a)}" +
-    ".om-fine{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}" +
-    ".om-fine summary{display:flex;align-items:center;gap:12px;padding:16px 2px;font-weight:700;cursor:pointer;list-style:none}" +
-    ".om-fine summary::-webkit-details-marker{display:none}.om-fine summary::after{content:'';width:9px;height:9px;margin:-4px 4px 0 auto;border:solid var(--a);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}" +
-    ".om-fine[open] summary::after{transform:translateY(4px) rotate(-135deg)}.om-fine summary small{font-size:.875rem;font-weight:500;color:var(--dim)}" +
-    ".om-fine .om-look{padding:6px 2px 26px}.om-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px clamp(24px,3.4vw,44px);align-items:start}" +
+    // the extra options: a card of its own with a button, so that closed it is still seen
+    ".om-fine{border-radius:8px;background:var(--up);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .15s}.om-fine:not([open]):hover{box-shadow:inset 0 0 0 2px var(--a)}" +
+    ".om-fine summary{display:flex;align-items:center;gap:18px;padding:20px 22px;border-radius:8px;cursor:pointer;list-style:none}.om-fine summary::-webkit-details-marker{display:none}" +
+    ".om-fine summary:focus-visible{outline:2px solid var(--a);outline-offset:2px}.om-fine summary svg{flex:none;width:30px;height:30px;color:var(--a)}" +
+    ".om-fine summary div{flex:1;min-width:0}.om-fine summary b{display:block;font-size:1.3125rem;font-weight:800;line-height:1.25}.om-fine summary small{display:block;margin-top:3px;font-size:.9375rem;font-weight:500;line-height:1.4;color:var(--dim)}" +
+    ".om-fine summary em{flex:none;min-width:142px;padding:11px 18px;border-radius:6px;font-style:normal;font-size:.9375rem;font-weight:750;line-height:1.3;text-align:center;color:var(--on);background:var(--a)}" +
+    ".om-fine summary em::before{content:'Show options'}.om-fine[open] summary em{color:var(--ink);background:var(--up2)}.om-fine[open] summary em::before{content:'Hide options'}" +
+    ".om-fine .om-look{padding:8px 22px 26px}.om-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px clamp(24px,3.4vw,44px);align-items:start}" +
     "@media (max-width:860px){.om-main{grid-template-columns:minmax(0,1fr)}.om-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.om-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}" +
-    "@media (max-width:560px){.om-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.om-cols{grid-template-columns:minmax(0,1fr)}.om-fine summary small{display:none}}";
+    "@media (max-width:560px){.om-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.om-cols{grid-template-columns:minmax(0,1fr)}.om-fine summary{flex-wrap:wrap;gap:12px 14px;padding:16px}.om-fine summary em{flex:1 1 100%}.om-fine .om-look{padding-inline:16px}}";
 
   function call(name, args) {
     return fetch("/api/call/" + name, { method: "POST", headers: { "Content-Type": "application/json" },
@@ -174,6 +165,7 @@
         return;
       }
       if (key === "skin" && layoutsOf(value === "app" ? appSkin : value).indexOf(state.options.layout) === -1) ch.layout = "default";
+      if (key === "skin" && value === "15") ch.background = "map";       // this one is the map's picture; "Text only" is one click away
       call("set_obs", [ch, profile]).then(function (o) { state.options = o; draw(); }).catch(fail);
     }
     function fail() {
@@ -200,7 +192,8 @@
         seg.appendChild(b);
       });
       box.appendChild(seg);
-      if (names[cur] && names[cur][1]) box.appendChild(el("p", "om-h", names[cur][1]));
+      var note = key === "scale" && cur === "fill" && skin === "15" ? "Fills the whole source, whatever its shape; nothing is stretched" : (names[cur] || [])[1];
+      if (note) box.appendChild(el("p", "om-h", note));
       return box;
     }
     // The overlay's own settings for the skin OBS shows (the window uses the
@@ -217,13 +210,21 @@
     function lookSection(skin) {
       var box = el("div", "om-look"), bars = el("div", "om-cols"), marks = el("div", "om-cols");
       if (!wide) box.appendChild(el("span", "om-l", "Look"));
-      LOOK.forEach(function (o) {
-        var key = o[0], skins = o[7];
-        if (skins && skins.split(" ").indexOf(skin) === -1) return;
-        if (o[6] === "map" && state.options.background !== "map") return;
+      // look-options.js: only what does something in this skin (and format)
+      // the sizes that move together, over the first of them (under the columns in the panel)
+      var sliders = {}, sizes = LookOptions.sizes(skin), from = null, links = null;
+      if (sizes.length > 1) {
+        links = el("div", "om-links");
+        links.appendChild(el("span", "", "Move together")); links.title = "These sizes change at the same time and keep their proportion";
+        links.appendChild(LookOptions.linker(skin, { box: "om-chips", chip: "" }, el, look.linkedSizes || [], function (now) { look.linkedSizes = now; saveLook("linkedSizes"); }));
+      }
+      LookOptions.list(skin, { map: state.options.background === "map", layout: own ? "" : state.options.layout }).forEach(function (o) {
+        if (links && !wide && o[0] === sizes[0][0]) box.appendChild(links);
+        var key = o[0], hint = o[7] && o[7].hint || (own && LookOptions.where(key, skin) === "wide" ? "Seen in the wide layout (L)" : "");
         var value = look[key] === undefined ? o[5] : look[key];
         var row = el("label", "om-row");
         row.appendChild(el("span", "", o[1]));
+        if (hint) row.title = hint;
         if (o[2] === null) {
           var sw = el("button", "om-sw"); sw.type = "button"; sw.setAttribute("role", "switch");
           sw.setAttribute("aria-checked", String(!!value)); sw.setAttribute("aria-label", o[1]);
@@ -238,12 +239,22 @@
           range.min = o[2]; range.max = o[3]; range.step = o[4]; range.value = value;
           var fill = function () { range.style.setProperty("--p", ((range.value - o[2]) / (o[3] - o[2]) * 100) + "%"); };
           fill();
-          range.oninput = function () { look[key] = Number(range.value); out.textContent = String(Math.round(range.value)); fill(); saveLook(key); };
+          sliders[key] = function (v) { range.value = v; out.textContent = String(Math.round(v)); fill(); };
+          range.oninput = function () {
+            var v = Number(range.value), all = {};
+            all[key] = v;
+            if (o[7] && o[7].size) {
+              if (!from) { from = {}; sizes.forEach(function (r) { from[r[0]] = look[r[0]] === undefined ? r[5] : look[r[0]]; }); }
+              all = LookOptions.resize(skin, from, look.linkedSizes || [], key, v);
+            }
+            Object.keys(all).forEach(function (k) { look[k] = all[k]; if (sliders[k]) sliders[k](all[k]); saveLook(k); });
+          };
+          range.onchange = function () { from = null; };
           row.appendChild(out); row.appendChild(range);
         }
         (!wide ? box : o[2] === null ? marks : bars).appendChild(row);
       });
-      if (wide) { box.appendChild(bars); box.appendChild(marks); }
+      if (wide) { box.appendChild(bars); if (links) box.appendChild(links); box.appendChild(marks); }
       else box.appendChild(el("p", "om-h", "The same settings as the window's."));
       return box;
     }
@@ -349,12 +360,20 @@
       for (var i = 0; i < state.skins.length; i++) if (state.skins[i][0] === skin) return state.skins[i][1] || "Skin " + skin;
       return "this skin";
     }
-    var fine = el("details", "om-fine"), main = el("div", "om-main"), skinsBox = null;
+    var fine = el("details", "om-fine"), fineNote = el("small"), main = el("div", "om-main"), skinsBox = null;
     (function () {
-      var s = el("summary", "", "Fine-tune");
-      s.appendChild(el("small", "", "Sizes, blur and effects. Shared by the window, OBS and tosu."));
+      var s = el("summary"), t = el("div");
+      s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h11M20 18h1"/><circle cx="15" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="17" cy="18" r="2.4"/></svg>';
+      t.appendChild(el("b", "", "Extra options")); t.appendChild(fineNote);
+      s.appendChild(t); s.appendChild(el("em"));
       fine.appendChild(s);
     })();
+    // what is inside, by name: the options of the chosen skin
+    function noteFine() {
+      var n = Array.from(lookBox.querySelectorAll(".om-row span"), function (x) { return x.textContent.replace(/ \(.*\)$/, ""); });
+      fineNote.textContent = (n.length > 4 ? n.slice(0, 3).join(", ") + " and " + (n.length - 3) + " more" : n.join(", ")) + ". Shared by the window, OBS and tosu.";
+      fine.hidden = !n.length;
+    }
     function drawWide() {
       var held = host.contains(document.activeElement) && document.activeElement.getAttribute("data-k");
       if (!host.contains(fine)) {
@@ -362,7 +381,8 @@
         skinsBox = skinGrid();
         main.appendChild(pv); main.appendChild(top);
         if (!own) host.appendChild(main);
-        host.appendChild(skinsBox); fine.appendChild(lookBox); host.appendChild(fine);
+        // before the skins: after them it was too far down to be found
+        fine.appendChild(lookBox); host.appendChild(fine); host.appendChild(skinsBox);
       }
       var skin = state.options.skin === "app" ? appSkin : state.options.skin;
       top.textContent = ""; lookBox.textContent = "";
@@ -375,6 +395,7 @@
         syncPreview();
       }
       if (look) lookBox.appendChild(lookSection(skin));
+      noteFine();
     }
 
     var top = el("div", "om"), lookBox = el("div"), chart = el("div", "om-chart");

@@ -18,6 +18,7 @@ flowchart LR
 
     subgraph SAVE["Etterna/Save/ Directory"]
         F_BR["DanOverlayBridge.txt<br/>(Song, Chart, Rate, Pack, MSD)"]
+        F_MN["DanOverlayMenu.txt<br/>(Preview Position)"]
         F_GP["DanOverlayGameplay.txt<br/>(Play State, Music Time)"]
         F_EV["DanOverlayEval.txt<br/>(Accuracy, Grade, Failed)"]
     end
@@ -28,9 +29,10 @@ flowchart LR
     end
 
     SSM -->|On Chart / Rate Change| F_BR
+    SSM -->|Preview starts, loops, moved, paused| F_MN
     SGP -->|On Song Start / End| F_GP
     SEV -->|On Score Screen| F_EV
-    F_BR & F_GP & F_EV --> ES --> UI
+    F_BR & F_MN & F_GP & F_EV --> ES --> UI
 ```
 
 ### The Three Lua Bridge Actors:
@@ -38,9 +40,10 @@ flowchart LR
    - Triggers whenever a song, difficulty, or rate is changed on the song wheel.
    - Extracts metadata: Song Title, Artist, Song Directory, Step File Path, Difficulty, Meter, Rate Multiplier, Background Image, and native Etterna MSD skillset ratings.
    - Writes `Save/DanOverlayBridge.txt`.
+   - Follows the preview of the selected song, the theme's chart preview included: it writes the position to `Save/DanOverlayMenu.txt` only when it starts, loops, is moved by hand, is paused, changes speed or stops. In between, DanOverlay counts from the time of the file.
 
 2. **`dan_overlay_gameplay.lua`** (`ScreenGameplay`):
-   - **Zero In-Game Overhead**: Performs exactly 2 disk writes per session (1 at song start, 1 at song finish) — **0 CPU work and 0 disk writes** while notes are actively falling.
+   - **Zero In-Game Overhead**: Writes when the screen opens, once when the song starts to sound (in the lead-in) and at the end (or when you leave with Esc) — **0 CPU work and 0 disk writes** while notes are actively falling.
    - Emits live play status, music timestamp, and active playback rate.
    - Writes `Save/DanOverlayGameplay.txt`.
 

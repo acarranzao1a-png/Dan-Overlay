@@ -52,7 +52,6 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
-body.green-screen { background-color: #00ff00 !important; }
 
 #overlay { width: 100%; height: 100%; padding: 6px; background: transparent; }
 
@@ -88,8 +87,14 @@ html[data-pulse-bars="off"] .px-hud.expanded { --viz-h: 0px; }
 .px-hud:not([data-mode="reform"]) .px-ruler { display: none; }
 
 /* Map background: blur and brightness come from Settings > Visual */
-.px-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.px-art { position: absolute; inset: 0; will-change: transform; }
+/* One layer for the whole background at rest.  Its parts have each their own only
+   while they pulse (skin.js, .beats): without a graphics card every layer as large
+   as the card is mixed again in every frame */
+.px-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; will-change: transform; }
+.px-art { position: absolute; inset: 0; }
+.px-hud.beats .px-art { will-change: transform; }
+.px-hud.beats :is(.px-tint, .px-light, .px-kick) { will-change: opacity; }
+.px-hud:not(.beats) :is(.px-light, .px-kick) { visibility: hidden; }
 .px-art #danBg {
   position: absolute;
   inset: -24px;
@@ -99,17 +104,20 @@ html[data-pulse-bars="off"] .px-hud.expanded { --viz-h: 0px; }
   opacity: 0;
   transition: opacity 0.5s ease, filter 0.25s ease;
 }
-body.green-screen .px-art,
-body.green-screen .px-light { display: none; }
 /* readability scrim in the dan's base colour, and the dan's light */
 .px-tint {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(40% 120% at calc(var(--rule-w) + var(--gut) + var(--emb) / 2) 50%, rgba(var(--a), 0.26), transparent 72%),
-    linear-gradient(90deg, rgba(var(--base), 0.80), rgba(var(--base), 0.55) 46%, rgba(var(--base), 0.74));
-  will-change: opacity;             /* the pulse fades it: its own layer, or it is painted again every frame */
+  background: linear-gradient(90deg, rgba(var(--base), 0.80), rgba(var(--base), 0.55) 46%, rgba(var(--base), 0.74));
 }
+/* the light of the dan behind its emblem: out while the next one is worked out */
+.px-aura {
+  position: absolute;
+  inset: 0 30% 0 0;                 /* no further than it reaches */
+  background: radial-gradient(57% 120% at calc(var(--rule-w) + var(--gut) + var(--emb) / 2) 50%, rgba(var(--a), 0.26), transparent 72%);
+  transition: opacity 0.45s ease;
+}
+.px-hud.calc .px-aura { opacity: 0; transition-duration: 0.15s; }
 
 /* the light of the background pulse (../beat/): from the borders, so the text
    keeps its contrast */
@@ -118,16 +126,21 @@ body.green-screen .px-light { display: none; }
   inset: 0;
   opacity: 0;
   background: radial-gradient(74% 92% at 50% 50%, transparent 30%, color-mix(in srgb, rgb(var(--a)) 62%, #fff) 135%);
-  will-change: opacity;
 }
 
-/* The website player's visualizer: kick flash + spectrum bars, whole card */
+/* The website player's visualizer: the kick's flash, from the bottom over the whole
+   card (--kr: skin.js), and the spectrum bars, in a strip as high as they are */
+.px-kick {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(80% var(--kr, 130%) at 50% 100%, rgba(var(--a), 0.30), rgba(var(--a), 0.09) 55%, transparent);
+}
 .px-vis {
   position: absolute;
-  inset: 0;
+  left: 0;
+  bottom: 0;
   z-index: 1;
   width: 100%;
-  height: 100%;
+  height: var(--viz-h);
   pointer-events: none;
 }
 
@@ -225,14 +238,15 @@ body.green-screen .px-light { display: none; }
   will-change: opacity, transform;
   pointer-events: none;
 }
-.px-beam {               /* landing light column (website "beam") */
-  width: calc(var(--emb) * 0.62);
+.px-beam {               /* landing light column (website "beam"): soft by its gradient, without a blur */
+  width: calc(var(--emb) * 0.9);
   height: 260%;
-  background: linear-gradient(to bottom, transparent, rgba(var(--a), 0.55) 35%, rgba(255, 255, 255, 0.85) 50%, rgba(var(--a), 0.55) 65%, transparent);
-  filter: blur(6px);
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.9), rgba(var(--a), 0.62) 30%, rgba(var(--a), 0.2) 62%, transparent);
   opacity: 0;
   pointer-events: none;
 }
+/* the emblem as it lands: bright and out of focus (skin.js) */
+.px-flash { position: absolute; left: -25%; top: -25%; width: 150%; height: 150%; opacity: 0; pointer-events: none; }
 .px-ring {
   width: var(--emb);
   height: var(--emb);
@@ -250,14 +264,21 @@ body.green-screen .px-light { display: none; }
   will-change: transform;
 }
 .px-emb-img {
+  position: relative;            /* over its shadow */
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
 }
+/* the drum of the wait (skin.js): the whole height of the card.  Not in .px-emb,
+   which comes in from nothing when it lands */
+.px-flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
 .px-emb-img[hidden], .px-emb-txt[hidden] { display: none; }
-.px-hud.is-computing .px-emb-img,
-.px-hud.is-computing .px-emb-txt { filter: grayscale(1) brightness(1.7); opacity: 0.62; }
+/* its shadow, drawn once (skin.js) */
+.px-shade { position: absolute; left: -25%; top: calc(-25% + 6px); width: 150%; height: 150%; opacity: 0.45; pointer-events: none; }
+.px-emb:has(.px-emb-img[hidden]) .px-shade { display: none; }
+.px-emb-img, .px-emb-txt, .px-shade { transition: opacity 0.14s linear; }
+.px-hud.calc :is(.px-emb-img, .px-emb-txt, .px-shade) { opacity: 0; }
+.px-hud.calc .px-glow { opacity: 0; transition: opacity 0.15s linear; }
 
 /* Sublevel marks on the emblem: LOW −−, MID-LOW −, MID none, MID-HIGH +,
    HIGH ++.  Solid shapes in the dan's gradient with the emblems' dark
@@ -275,23 +296,18 @@ body.green-screen .px-light { display: none; }
 .px-marks[hidden] { display: none; }
 /* they stick out: letter and marks are centred together, clear of the number */
 .px-emb:has(.px-marks:not([hidden])) { left: calc(var(--emb) * -0.06); }
-.px-hud.is-computing .px-marks { opacity: 0; }
-.px-ink {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--emb) * 0.06);
-  filter: drop-shadow(1.5px 0 0 #08060e) drop-shadow(-1.5px 0 0 #08060e) drop-shadow(0 1.5px 0 #08060e)
-          drop-shadow(0 -1.5px 0 #08060e) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
-}
-.px-m {
-  display: block;
-  width: calc(var(--emb) * 0.2);
-  height: calc(var(--emb) * 0.2);
-  background: linear-gradient(90deg, var(--g));
-}
-.px-m.plus { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
-.px-m.minus { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); filter: saturate(0.6) brightness(0.8); }
-.px-marks[data-fx="shine"] .px-m { background-size: 300% 100%; animation: pxMarkShine 2.8s linear infinite; }
+.px-hud.calc .px-marks { opacity: 0; }
+.px-ink { display: flex; align-items: center; gap: calc(var(--emb) * 0.06); }
+.px-m { position: relative; display: block; width: calc(var(--emb) * 0.2); height: calc(var(--emb) * 0.2); }
+/* the outline is a larger copy of the shape: as five drop shadows it was worked out
+   again in every frame the emblem moved, and in every step of the shine */
+.px-m::before { content: ""; position: absolute; inset: -1.7px; background: #08060e; }
+.px-m::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--g)); }
+.px-m.plus::before { clip-path: polygon(calc(36% - 1.2px) 0, calc(64% + 1.2px) 0, calc(64% + 1.2px) calc(36% - 1.2px), 100% calc(36% - 1.2px), 100% calc(64% + 1.2px), calc(64% + 1.2px) calc(64% + 1.2px), calc(64% + 1.2px) 100%, calc(36% - 1.2px) 100%, calc(36% - 1.2px) calc(64% + 1.2px), 0 calc(64% + 1.2px), 0 calc(36% - 1.2px), calc(36% - 1.2px) calc(36% - 1.2px)); }
+.px-m.plus::after { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
+.px-m.minus::before { clip-path: polygon(0 calc(36% - 1.2px), 100% calc(36% - 1.2px), 100% calc(64% + 1.2px), 0 calc(64% + 1.2px)); }
+.px-m.minus::after { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); opacity: 0.78; }
+.px-marks[data-fx="shine"] .px-m::after { background-size: 300% 100%; animation: pxMarkShine 2.8s linear infinite; }
 .px-marks[data-fx="rgb"] {
   filter: drop-shadow(2px 0 0 rgba(255, 40, 90, 0.75)) drop-shadow(-2px 0 0 rgba(40, 240, 255, 0.75));
   animation: pxMarkRgb 2.6s steps(1) infinite;
@@ -331,7 +347,7 @@ body.green-screen .px-light { display: none; }
   z-index: 0;
   color: #000;
   -webkit-text-stroke: calc(var(--emb) * 0.085) #000;
-  filter: drop-shadow(0 0 calc(var(--emb) * 0.05) rgba(0, 0, 0, 0.8));
+  text-shadow: 0 0 calc(var(--emb) * 0.05) rgba(0, 0, 0, 0.8);
 }
 .px-emb-txt .f {
   z-index: 1;
@@ -378,6 +394,20 @@ body.green-screen .px-light { display: none; }
   text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
 }
 .px-dp-dec { font-size: 0.5em; letter-spacing: -0.03em; color: rgb(var(--a)); transition: color 0.5s ease; }
+/* the rate of the map, next to the number: Etterna white, osu! its mod's colour */
+.px-mod {
+  margin-left: 9px;
+  font: 800 12px/1 var(--mono);
+  letter-spacing: 0.06em;
+  color: #f4f6fb;
+  text-shadow: 0 1px 2px rgb(5, 10, 24), 0 0 3px rgba(5, 10, 24, 0.9), 0 0 7px rgba(5, 10, 24, 0.75);
+}
+.px-mod[data-mod="DT"] { color: #ffc24a; }
+.px-mod[data-mod="NC"] { color: #d3b0ff; }
+.px-mod[data-mod="HT"] { color: #7be9f8; }
+.px-mod, .px-tier-name, .px-cat { transition: opacity 0.3s ease 0.2s, transform 0.4s var(--out) 0.2s; }
+.px-hud.calc :is(.px-mod, .px-tier-name, .px-cat) { opacity: 0; transition: opacity 0.12s linear; }
+.px-hud.calc .px-tier-name { transform: translateY(5px); }
 
 .px-tier { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .px-ticks { display: flex; gap: 4px; padding-right: 2px; }
@@ -428,18 +458,7 @@ html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-ar
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.4));
   padding-right: 0.06em;
 }
-/* analysing: everything is grey until the result brings its colours */
-.px-hud.is-computing .px-name {
-  background: linear-gradient(90deg, #5d6880, #f6f7fb 45%, #5d6880 90%);
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: pxShimmer 1.1s linear infinite;
-}
-@keyframes pxShimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-.px-hud.is-computing .px-dp { color: rgba(246, 247, 251, 0.62); }
-.px-hud.is-computing .px-tier-name { visibility: hidden; }
-.px-hud.is-computing .px-metric { opacity: 0.34; }
+
 .px-cat {
   flex: none;
   font-family: var(--mono);
@@ -459,7 +478,7 @@ html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-ar
   padding-top: 7px;
   border-top: 1px solid var(--line);
 }
-.px-map-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.px-map-text { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .px-title {
   font-weight: 700;
   font-size: 14.5px;
@@ -564,6 +583,7 @@ html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-ar
 .px-hud.expanded .px-tier,
 .px-hud.expanded .px-map { position: relative; z-index: 2; }
 .px-hud.expanded .px-dp { grid-area: dp; font-size: 84px; padding-top: 6px; }
+.px-hud.expanded .px-mod { font-size: 17px; margin-left: 14px; }
 .px-hud.expanded .px-name-row { grid-area: name; margin: 10px var(--gut) 0 0; }
 .px-hud.expanded .px-name { font-size: 40px; }
 .px-hud.expanded .px-cat { font-size: 11px; }
@@ -593,24 +613,11 @@ html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-ar
 .px-hud.expanded .px-sec { font-size: 11px; }
 .px-hud.expanded .px-ruler-ptr::after { top: -9px; border-top-width: 9px; border-bottom-width: 9px; border-right-width: 13px; }
 .px-hud.expanded[data-mode="idle"] .px-name-row { grid-area: dp; align-self: end; }
+.px-hud.expanded[data-mode="idle"] :is(.px-dp, .px-tier) { display: none; }
 
 /* ── Moments ──────────────────────────────────────────────────────────── */
-.px-hud.map-transition .px-name-row,
-.px-hud.map-transition .px-map { animation: pxRise 0.55s var(--out) both; }
-.px-hud.map-transition .px-map { animation-delay: 60ms; }
-@keyframes pxRise {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: none; }
-}
-.px-hud.is-computing .px-ticks i { animation: pxTick 1s ease-in-out infinite; }
-.px-hud.is-computing .px-ticks i:nth-child(2) { animation-delay: 0.1s; }
-.px-hud.is-computing .px-ticks i:nth-child(3) { animation-delay: 0.2s; }
-.px-hud.is-computing .px-ticks i:nth-child(4) { animation-delay: 0.3s; }
-.px-hud.is-computing .px-ticks i:nth-child(5) { animation-delay: 0.4s; }
-@keyframes pxTick {
-  0%, 100% { background: rgba(255, 255, 255, 0.13); transform: skewX(-20deg); }
-  50%      { background: rgb(var(--a)); transform: skewX(-20deg) translateY(-2px); }
-}
+/* analysing: the ticks follow the ruler (skin.js) */
+.px-hud.calc .px-ticks i { background: rgba(255, 255, 255, 0.72); transition: background-color 0.15s linear; }
 
 /* "Reduce Motion" in the settings: everything jumps to where it ends.  Not
    "animation: none": an element that fades in would then never show. */

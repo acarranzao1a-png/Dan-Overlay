@@ -336,8 +336,7 @@ def window_problem() -> str:
     missing = _validate_startup()
     if missing:
         return ("Missing required files:\n\n" + "\n".join("  - %s" % m for m in missing) +
-                "\n\nPlease make sure you downloaded the full distribution.\n"
-                "Check DanOverlay_error.txt for details.")
+                "\n\nPlease make sure you downloaded the full distribution.")
     # A blank white window is almost always caused by WebView2 not being
     # installed.  Check the registry before even trying to create the window so
     # we can show an actionable message instead of a silent blank screen.
@@ -455,6 +454,8 @@ def _build_overlay_url() -> str:
         html_file = _WEB_DIR / "ui-13" / "index.html"
     elif skin == "14":
         html_file = _WEB_DIR / "ui-14" / "index.html"
+    elif skin == "15":
+        html_file = _WEB_DIR / "ui-15" / "index.html"
     else:
         html_file = _WEB_DIR / "index.html"
 
@@ -757,6 +758,8 @@ def open_window(session):
                     html_file = _WEB_DIR / "ui-13" / "index.html"
                 elif skin_id == "14":
                     html_file = _WEB_DIR / "ui-14" / "index.html"
+                elif skin_id == "15":
+                    html_file = _WEB_DIR / "ui-15" / "index.html"
                 else:
                     html_file = _WEB_DIR / "index.html"
                 new_url = "file:///" + str(html_file).replace("\\", "/")
@@ -917,12 +920,17 @@ def open_window(session):
         _window.expose(set_window_size)
         _window.expose(get_skin_dimensions)
 
-        # Heartbeat of a skin that draws the 128-band spectrum (Pulse)
-        def want_spectrum() -> bool:
+        # Heartbeat of a skin that draws the 128-band spectrum (Pulse), or only
+        # the bars ("bands")
+        def want_spectrum(kind="spectrum") -> bool:
             from events import SPECTRUM_WANTED
-            event_bus.emit(SPECTRUM_WANTED, {})
+            event_bus.emit(SPECTRUM_WANTED, {"kind": str(kind)})
             return True
         _window.expose(want_spectrum)
+
+        def get_map_picture(width=1920, height=1080) -> str:
+            return bridge.map_picture(width, height)
+        _window.expose(get_map_picture)
 
         # Return the current window height so JS can save the real size before
         # expanding for the settings panel.

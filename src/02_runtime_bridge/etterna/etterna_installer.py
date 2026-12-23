@@ -7,12 +7,16 @@ guaranteeing zero impact on gameplay FPS or fullscreen performance.
 """
 
 import ctypes
-from ctypes import wintypes
 import logging
 import os
 import re
 import sys
 from pathlib import Path
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:
+    wintypes = None
 
 logger = logging.getLogger(__name__)
 
@@ -117,10 +121,90 @@ def _find_matching_etterna_pids() -> list[int]:
         return []
 
 
-def find_running_etterna_root() -> Path | None:
-    """Detects if Etterna.exe or StepMania.exe is currently running and returns its root directory."""
-    if sys.platform != "win32":
+def _linux_etterna_user_dirs() -> list[Path]:
+    """Standard Linux locations where Etterna stores Save/Songs/Themes."""
+    home = Path.home()
+    xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+    xdg_cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    dirs: list[Path] = []
+    # StepMania / Etterna on Linux commonly creates versioned ~/.etterna-0.7x dirs
+    try:
+        for p in sorted(home.glob(".etterna*"), reverse=True):
+            if p.is_dir():
+                dirs.append(p)
+    except OSError:
+        pass
+    for p in (
+        home / ".etterna",
+        xdg_data / "etterna",
+        xdg_data / "Etterna",
+        xdg_cfg / "etterna",
+        xdg_cfg / "Etterna",
+        home / "Etterna",
+        home / "Games" / "Etterna",
+        Path("/opt/etterna"),
+        Path("/opt/Etterna"),
+    ):
+        if p not in dirs:
+            dirs.append(p)
+    return dirs
+
+
+def _find_running_etterna_root_linux() -> Path | None:
+    """Detect a running Etterna / StepMania process on Linux via /proc."""
+    proc = Path("/proc")
+    if not proc.is_dir():
         return None
+    found_process = False
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip().lower()
+        except OSError:
+            continue
+        is_etterna = comm.startswith(("etterna", "stepmania"))
+        if not is_etterna and ("wine" in comm or comm in ("main", "apprun") or comm.startswith("ld-linux")):
+            # Under Wine or a wrapper the name is the loader's.  Only the program
+            # counts, not its arguments: a browser on etternaonline.com or an editor
+            # with a simfile open is not the game.
+            try:
+                program = (entry / "cmdline").read_bytes().split(b"\x00", 1)[0]
+                name = re.split(r"[/\\]", program.decode("utf-8", errors="ignore").lower())[-1]
+                is_etterna = name.startswith(("etterna", "stepmania"))
+            except OSError:
+                pass
+        if not is_etterna:
+            continue
+        found_process = True
+        # Try executable path first (works for portable installs / AppImages)
+        try:
+            exe_path = Path(os.readlink(entry / "exe")).resolve()
+            root = exe_path.parent.parent if exe_path.parent.name.lower() in ("program", "bin") else exe_path.parent
+            if (root / "Save").is_dir() or (root / "Themes").is_dir() or (root / "Songs").is_dir():
+                return root
+        except OSError:
+            pass
+        # Try process working directory (often the portable / Wine install dir)
+        try:
+            cwd_path = Path(os.readlink(entry / "cwd")).resolve()
+            cwd_root = cwd_path.parent if cwd_path.name.lower() in ("program", "bin") else cwd_path
+            if (cwd_root / "Save").is_dir() or (cwd_root / "Themes").is_dir() or (cwd_root / "Songs").is_dir():
+                return cwd_root
+        except OSError:
+            pass
+
+    if found_process:
+        for cand in _linux_etterna_user_dirs():
+            if cand.is_dir() and ((cand / "Save").is_dir() or (cand / "Themes").is_dir() or (cand / "Songs").is_dir()):
+                return cand.resolve()
+    return None
+
+
+def find_running_etterna_root() -> Path | None:
+    """Detects if Etterna or StepMania is currently running and returns its root directory."""
+    if sys.platform != "win32":
+        return _find_running_etterna_root_linux()
 
     # Query ONLY Etterna/StepMania PIDs (never opens osu!.exe or unrelated processes,
     # and never spawns tasklist.exe on every poll tick).
@@ -150,9 +234,10 @@ def find_all_etterna_roots(configured_path: str | None = None) -> list[Path]:
 
     def _add(p: Path | None):
         if p and p.is_dir() and (p / "Themes").is_dir():
-            resolved = str(p.resolve()).lower()
-            if resolved not in seen:
-                seen.add(resolved)
+            resolved = str(p.resolve())
+            key = resolved.lower() if sys.platform == "win32" else resolved
+            if key not in seen:
+                seen.add(key)
                 roots.append(p.resolve())
 
     # 1. Running process
@@ -162,18 +247,21 @@ def find_all_etterna_roots(configured_path: str | None = None) -> list[Path]:
     if configured_path:
         _add(Path(configured_path).expanduser())
 
-    # 3. Common Windows paths
-    candidates = [
-        Path("D:/Etterna"),
-        Path("C:/Etterna"),
-        Path("C:/Games/Etterna"),
-        Path("D:/Games/Etterna"),
-        Path("E:/Etterna"),
-        Path(os.environ.get("APPDATA", "")) / "Etterna",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Etterna",
-        Path(os.environ.get("PROGRAMFILES", "C:\\Program Files")) / "Etterna",
-        Path(os.environ.get("PROGRAMFILES(X86)", "C:\\Program Files (x86)")) / "Etterna",
-    ]
+    # 3. Platform-specific common installation paths
+    if sys.platform == "win32":
+        candidates = [
+            Path("D:/Etterna"),
+            Path("C:/Etterna"),
+            Path("C:/Games/Etterna"),
+            Path("D:/Games/Etterna"),
+            Path("E:/Etterna"),
+            Path(os.environ.get("APPDATA", "")) / "Etterna",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Etterna",
+            Path(os.environ.get("PROGRAMFILES", "C:\\Program Files")) / "Etterna",
+            Path(os.environ.get("PROGRAMFILES(X86)", "C:\\Program Files (x86)")) / "Etterna",
+        ]
+    else:
+        candidates = _linux_etterna_user_dirs()
     for c in candidates:
         _add(c)
 

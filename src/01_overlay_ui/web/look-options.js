@@ -1,0 +1,102 @@
+/* The look settings and the skins each one works in, checked skin by skin
+ * (every option moved from end to end, and the picture compared).  The settings
+ * of the window (overlay.js) and the menus of OBS, tosu and the control panel
+ * (web_compat/obs-menu.js) are both made from this list: an option is only
+ * shown where it does something.
+ *
+ *   key, label, min, max, step, value it starts with, skins, more
+ *
+ * A switch has null as min, max and step.  A skin with a "w" ("5w") has the
+ * option in its wide format only.  more.map: it needs the map's picture (not
+ * shown for "Text only");  more.hint: a line under the label;  more.size: it is
+ * a size, [a, b] for a + b * value, that can move together with the skin's others. */
+(function (root) {
+  "use strict";
+  var GREEK = "Shown from Alpha Dan up and in the other modes";
+  var ROWS = [
+    ["blur", "Background blur", 0, 100, 0.5, 40, "1 2 3 4 5w 6 9 13 14", { map: 1 }],
+    ["brightness", "Background brightness", 0, 100, 0.5, 82.35, "1 2 3 4 5w 6 9 13 14", { map: 1 }],
+    ["logoSize", "Logo size", 0, 100, 1, 50, "1 2 3", { hint: GREEK, size: [100, 4] }],
+    ["logoOpacity", "Logo opacity", 0, 100, 1, 14, "1 2 3", { hint: GREEK }],
+    ["danScale", "Dan size", 0, 100, 1, 50, "1", { size: [50, 1] }],
+    ["broadcastBorderBright", "Border brightness", 0, 100, 1, 75, "5"],
+    ["broadcastBorderThick", "Border thickness", 0, 20, 1, 1, "5"],
+    // skin 15 has its own: the others' values are made for a small window
+    ["j2Logo", "Logo size (%)", 50, 150, 1, 100, "15", { size: [0, 1] }],
+    ["j2Msd", "MSD size (%)", 50, 150, 1, 100, "15", { size: [0, 1] }],
+    ["j2Dan", "Dan size (%)", 50, 150, 1, 100, "15", { size: [0, 1] }],
+    ["j2Tier", "Tier size (%)", 50, 150, 1, 100, "15", { size: [0, 1] }],
+    ["j2Opacity", "Logo opacity", 0, 100, 1, 74, "15"],
+    ["j2Blur", "Background blur", 0, 100, 1, 0, "15", { map: 1 }],
+    ["j2Bright", "Background brightness", 0, 100, 1, 100, "15", { map: 1 }],
+    ["j2Pulse", "Logo pulse", null, null, null, false, "15", { music: 1 }],
+    ["j2PulseBg", "Background pulse", null, null, null, false, "15", { music: 1, map: 1 }],
+    ["showGraph", "Density graph", null, null, null, true, "14"],
+    ["pulseBeat", "Beat pulse", null, null, null, true, "13 14"],
+    ["pulseBars", "Audio visualizer", null, null, null, true, "13"],
+    ["pulseBg", "Background pulse", null, null, null, true, "13 14", { map: 1 }],
+    ["pulseBgPower", "Background pulse strength", 0, 100, 5, 50, "13 14 15", { map: 1, music: 1 }],
+    ["dropFx", "Drop sparks", null, null, null, true, "13 14"],
+    ["pulseOffset", "Sync offset (ms)", -250, 250, 5, 0, "13 14 15", { music: 1 }],
+    ["ui6_no_vignette", "Hide vignette background", null, null, null, false, "6"],
+    ["ui6_simple_mode", "Solid colors", null, null, null, false, "6"],
+    ["ui6_outlines", "Show outlines", null, null, null, false, "6"],
+    ["displayMetric", "Difficulty metric", null, null, null, "both", "1 2 3 4w 5w 6w 7 8w 9 10w 11w 12w 13 14 15", { window: 1 }],
+    ["reduceMotion", "Reduce motion", null, null, null, false, "13 14 15"],
+  ];
+  function where(row, skin) {
+    var list = row[6].split(" ");
+    return list.indexOf(String(skin)) !== -1 ? "all" : list.indexOf(skin + "w") !== -1 ? "wide" : "";
+  }
+  function find(key) { for (var i = 0; i < ROWS.length; i++) if (ROWS[i][0] === key) return ROWS[i]; return null; }
+  function sizes(skin) { return ROWS.filter(function (r) { return r[7] && r[7].size && where(r, skin); }); }
+  // Moving the size `key` to v, with the ones linked to it (the setting linkedSizes):
+  // they keep their proportion to what they were at the start of the move.
+  //   from: { key: value } then;  -> { key: value } of all that change
+  function resize(skin, from, links, key, v) {
+    var out = {}, me = find(key)[7].size, f = (me[0] + me[1] * v) / (me[0] + me[1] * from[key]);
+    out[key] = v;
+    if (links.indexOf(key) === -1 || !isFinite(f)) return out;
+    sizes(skin).forEach(function (r) {
+      var s = r[7].size;
+      if (r[0] === key || links.indexOf(r[0]) === -1) return;
+      out[r[0]] = Math.max(r[2], Math.min(r[3], Math.round(((s[0] + s[1] * from[r[0]]) * f - s[0]) / s[1])));
+    });
+    return out;
+  }
+  // the choice of which ones: a button each, and one for all if they are more than two.
+  //   make(tag, class, text), links: the ones now, save(links)
+  function linker(skin, names, make, links, save) {
+    var rows = sizes(skin), box = make("div", names.box), now = links.filter(function (k) { return find(k); }), all = rows.map(function (r) { return r[0]; });
+    var mine = function () { return all.filter(function (k) { return now.indexOf(k) !== -1; }); };
+    var toggle = function (keys, on) {
+      now = now.filter(function (k) { return keys.indexOf(k) === -1; }).concat(on ? keys : []);
+      show(); save(now.slice());
+    };
+    box.setAttribute("role", "group"); box.setAttribute("aria-label", "Sizes that move together");
+    var button = function (text, title, keys) {
+      var b = make("button", names.chip, text); b.type = "button"; b.title = title;
+      b.onclick = function () { toggle(keys, b.getAttribute("aria-pressed") !== "true"); };
+      b.keys = keys; box.appendChild(b); return b;
+    };
+    rows.forEach(function (r) { button(r[1].replace(/ size.*/, ""), "Move the " + r[1].replace(/ \(.*/, "").toLowerCase() + " with the other ones chosen", [r[0]]); });
+    if (rows.length > 2) button("All", "Move all the sizes at the same time", all);
+    function show() { [].forEach.call(box.children, function (b) { b.setAttribute("aria-pressed", String(b.keys.every(function (k) { return now.indexOf(k) !== -1; }))); }); }
+    show();
+    return box;
+  }
+  root.LookOptions = {
+    sizes: sizes, resize: resize, linker: linker,
+    rows: ROWS,
+    find: find,
+    where: function (key, skin) { var r = find(key); return r ? where(r, skin) : ""; },
+    // for a menu: o.map, a map picture shows; o.layout, the format if it is known
+    list: function (skin, o) {
+      return ROWS.filter(function (r) {
+        var more = r[7] || {}, w = where(r, skin);
+        return w && !more.window && !(more.map && o && o.map === false) &&
+          !(w === "wide" && o && o.layout && o.layout !== "expanded");
+      });
+    },
+  };
+})(window);

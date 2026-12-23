@@ -156,23 +156,25 @@ const SHOEGAZER_PALETTES = {
 };
 
 // ── LN Course palettes (16 stages: 1st-10th Dan, Yoake-Yokaze) ─────────────
+// The colours these levels have on the maps of "4K LN Dan Courses v2":
+// [saturated, light], the same as their emblems (tools/skins/make_ln_emblems.py)
 const LN_COURSE_PALETTES = {
-  "1st": ["rgb(200,230,255)", "rgb(120,175,230)"],           // Ice blue
-  "2nd": ["rgb(180,230,180)", "rgb(60,160,60)"],             // Mint → green
-  "3rd": ["rgb(230,200,255)", "rgb(130,80,200)"],            // Soft lilac → violet
-  "4th": ["rgb(255,220,160)", "rgb(200,130,40)"],            // Warm sand → amber
-  "5th": ["rgb(160,220,255)", "rgb(30,100,180)"],            // Sky → ocean blue
-  "6th": ["rgb(255,175,175)", "rgb(180,40,40)"],             // Blush → crimson
-  "7th": ["rgb(120,240,220)", "rgb(0,120,100)"],             // Aqua → dark teal
-  "8th": ["rgb(200,160,255)", "rgb(80,20,140)"],             // Amethyst → deep violet
-  "9th": ["rgb(220,220,220)", "rgb(90,90,100)"],             // Steel grey → charcoal
-  "10th": ["rgb(255,160,200)", "rgb(140,20,80)"],             // Rose → deep magenta
-  "Yoake": ["rgb(255,200,120)", "rgb(200,100,0)"],             // Dawn gold
-  "Yuugure": ["rgb(255,140,100)", "rgb(160,40,80)"],             // Sunset glow
-  "Yoru": ["rgb(100,100,200)", "rgb(20,20,80)"],              // Twilight indigo
-  "Yami": ["rgb(80,60,120)", "rgb(15,5,40)"],               // Deep darkness
-  "Yume": ["rgb(200,150,255)", "rgb(100,0,180)", "rgb(255,200,220)"],  // Dreamscape
-  "Yokaze": ["rgb(160,200,240)", "rgb(40,60,100)", "rgb(200,220,255)"],  // Night wind
+  "1st": ["rgb(104,176,238)", "rgb(214,238,255)"],
+  "2nd": ["rgb(104,176,238)", "rgb(214,238,255)"],
+  "3rd": ["rgb(92,200,124)", "rgb(206,255,214)"],
+  "4th": ["rgb(92,200,124)", "rgb(206,255,214)"],
+  "5th": ["rgb(214,212,84)", "rgb(255,255,196)"],
+  "6th": ["rgb(214,212,84)", "rgb(255,255,196)"],
+  "7th": ["rgb(255,164,48)", "rgb(255,226,160)"],
+  "8th": ["rgb(255,164,48)", "rgb(255,226,160)"],
+  "9th": ["rgb(246,52,52)", "rgb(255,172,160)"],
+  "10th": ["rgb(246,52,52)", "rgb(255,172,160)"],
+  "Yoake": ["rgb(226,206,92)", "rgb(255,250,200)"],
+  "Yuugure": ["rgb(255,118,62)", "rgb(255,206,170)"],
+  "Yoru": ["rgb(96,112,244)", "rgb(190,200,255)"],
+  "Yami": ["rgb(150,152,166)", "rgb(238,240,248)"],
+  "Yume": ["rgb(188,84,138)", "rgb(255,190,220)"],
+  "Yokaze": ["rgb(166,100,232)", "rgb(228,200,255)"],
 };
 
 // ── Sunny Star Rating Color Interpolation (osu! standard) ───────────────────
@@ -227,7 +229,6 @@ const ui = {
   badgeRight: document.getElementById("badgeRight"),
   loadingText: document.getElementById("loadingText"),
   danName: document.getElementById("danName"),
-  danImage: document.getElementById(window.location.href.includes("/ui-6/") ? "danImage2" : "danImage"),
   danSub: document.getElementById("danSub"),
   danGreekBg: document.getElementById("danGreekBg"),
   dpTooltip: document.getElementById("dpTooltip"),
@@ -301,10 +302,17 @@ function _showSkinResult(r) {
   }
   _resultWaiting = null;
   if (!r) return;
-  const m = _lastMapPayload || {}, speed = Number(m.mod_speed) || 1, label = String(m.mod_label || "");
+  try { window.__danSkinResult({ ...r, mod: _modText(_lastMapPayload) }); } catch (err) { console.error(err); }
+}
+// The rate of a map as the skins write it.  A mod at its usual speed is only its
+// name ("DT"); at another one (osu!lazer) it says which ("DT 1.3×").  Etterna has
+// rates and no mods for them ("1.3×").  "" at the normal speed
+function _modText(map) {
+  const speed = Number(map?.mod_speed) || 1, label = String(map?.mod_label || ""), value = `${+speed.toFixed(2)}×`;
+  if (map?.game === "etterna") return Math.abs(speed - 1) > 0.001 ? value : "";
+  if (!label || label === "NM") return "";
   const usual = { HT: 0.75, DT: 1.5, NC: 1.5 }[label];
-  const mod = !label || label === "NM" ? "" : usual && Math.abs(speed - usual) > 0.001 ? `${label} ${+speed.toFixed(2)}×` : label;
-  try { window.__danSkinResult({ ...r, mod }); } catch (err) { console.error(err); }
+  return usual && Math.abs(speed - usual) > 0.001 ? `${label} ${value}` : label;
 }
 function _danArrived() {
   _danRate = _danWanted;
@@ -393,6 +401,21 @@ function initVisualizer() {
 
   vizKick();
 }
+
+// In Etterna the song is decoded only while a page draws it (audio_service.py):
+// the skins with bars say so here, those with a spectrum on their own.  Most skins
+// keep the bars off screen, for this file's sake: those need no audio
+function _barsShown(el) {
+  if (!el || (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 1 && r.height > 1 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+}
+async function _askBars() {
+  if (document.hidden || _lastMapPayload?.game !== "etterna") return;
+  if (!_barsShown(ui.vizCanvas) && !_barsShown(document.getElementById("miniViz"))) return;
+  try { const fn = await _waitForPywebviewMethod("want_spectrum", 3000); if (fn) await fn("bands"); } catch (_) { }
+}
+setInterval(_askBars, 3000);
 
 function initMiniViz() {
   const container = document.getElementById("miniViz");
@@ -572,7 +595,8 @@ const _KEYBIND_LABELS = {
 const _DEF_BLUR = 40;
 const _DEF_BRIGHT = 82.35;
 
-const _CURRENT_SKIN = window.location.href.includes("/ui-14/") ? "14"
+const _CURRENT_SKIN = window.location.href.includes("/ui-15/") ? "15"
+  : window.location.href.includes("/ui-14/") ? "14"
   : window.location.href.includes("/ui-13/") ? "13"
   : window.location.href.includes("/ui-12/") ? "12"
   : window.location.href.includes("/ui-11/") ? "11"
@@ -602,7 +626,6 @@ let _settings = {
   danScale: 50,   // 0-100; maps to 0.5x-1.5x scale for dan name, DP, intensity bar
   broadcastBorderBright: 75, // 0-100; border opacity in broadcast skin
   broadcastBorderThick: 1,   // 0-10px; border width in broadcast skin
-  greenScreen: false, // replace map background with solid #00ff00 for chroma key
   ui6_no_vignette: false,
   ui6_simple_mode: false,
   ui6_outlines: false,
@@ -613,6 +636,12 @@ let _settings = {
   pulseBgPower: 50,  // skins 13 and 14: how strong that pulse is, 0-100
   dropFx: true,      // skins 13 and 14: sparks where the song drops (beat/drops.js)
   showGraph: true,   // skin 14: note density graph in the normal view
+  // skin 15: sizes in per cent of the design, and its own background values
+  // (the others' are chosen for a small window); both pulses start off
+  j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
+  j2Opacity: 74, j2Blur: 0, j2Bright: 100,
+  j2Pulse: false, j2PulseBg: false,
+  linkedSizes: [],   // the sizes that move together, keeping their proportion
   // Off: every animation plays.  Windows' "best performance" setting asks
   // pages for less motion; that is no reason to drop the overlay's own.
   reduceMotion: false,
@@ -732,7 +761,6 @@ async function _loadSettings() {
     if (typeof saved.danScale === "number") _settings.danScale = Math.max(0, Math.min(100, saved.danScale));
     if (typeof saved.broadcastBorderBright === "number") _settings.broadcastBorderBright = Math.max(0, Math.min(100, saved.broadcastBorderBright));
     if (typeof saved.broadcastBorderThick === "number") _settings.broadcastBorderThick = Math.max(0, Math.min(20, saved.broadcastBorderThick));
-    if (typeof saved.greenScreen === "boolean") _settings.greenScreen = saved.greenScreen;
       if (typeof saved.ui6_no_vignette === "boolean") _settings.ui6_no_vignette = saved.ui6_no_vignette;
     if (typeof saved.ui6_simple_mode === "boolean") _settings.ui6_simple_mode = saved.ui6_simple_mode;
     if (typeof saved.ui6_outlines === "boolean") _settings.ui6_outlines = saved.ui6_outlines;
@@ -743,6 +771,12 @@ async function _loadSettings() {
     if (typeof saved.dropFx === "boolean") _settings.dropFx = saved.dropFx;
     if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
+    for (const [key, , lo, hi] of window.LookOptions ? LookOptions.rows : []) {
+      if (!key.startsWith("j2")) continue;
+      if (lo === null) { if (typeof saved[key] === "boolean") _settings[key] = saved[key]; }
+      else if (Number.isFinite(saved[key])) _settings[key] = Math.max(lo, Math.min(hi, saved[key]));
+    }
+    if (Array.isArray(saved.linkedSizes)) _settings.linkedSizes = saved.linkedSizes.filter((k) => window.LookOptions && LookOptions.find(k)?.[7]?.size);
     if (typeof saved.reduceMotion === "boolean") _settings.reduceMotion = saved.reduceMotion;
     if (["always", "select", "play"].includes(saved.showWhen)) _settings.showWhen = saved.showWhen;
     if (typeof saved.neverShowTutorial === "boolean") _settings.neverShowTutorial = saved.neverShowTutorial;
@@ -757,7 +791,7 @@ async function _loadSettings() {
         }
       }
     }
-    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"].includes(saved.skin)) {
+    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"].includes(saved.skin)) {
       _settings.skin = saved.skin;
     }
   } catch (_) { }
@@ -798,33 +832,6 @@ function _applySettings() {
   document.documentElement.style.setProperty("--cfg-bcast-border-thick", bcastThick + "px");
   document.documentElement.style.setProperty("--cfg-bcast-border-bright", (bcastBright / 100).toFixed(2));
 
-  // Green screen mode: replace map background with solid chroma-key green.
-  // Skin 9 (and skins without #danPanel) attach the class to main#overlay —
-  // their CSS keys off `main#overlay.green-screen`.  The bg opacity is
-  // restored to its previous value on disable so the map comes back.
-  const panel = document.getElementById("danPanel") || document.getElementById("overlay");
-  const bg = document.getElementById("danBg");
-  if (_settings.greenScreen) {
-    if (panel) panel.classList.add("green-screen");
-    document.body.classList.add("green-screen");
-    if (bg) {
-      // Remember the map's opacity once, when green screen turns on
-      if (bg.dataset.prevOpacity === undefined) bg.dataset.prevOpacity = bg.style.opacity || "";
-      bg.style.opacity = "0";
-    }
-  } else {
-    if (panel) panel.classList.remove("green-screen");
-    document.body.classList.remove("green-screen");
-    // Only when green screen was on: every other settings change (blur,
-    // brightness...) runs this too, and restoring an empty opacity here hid
-    // the map background of the skins whose background starts hidden.
-    if (bg && bg.dataset.prevOpacity !== undefined) {
-      bg.style.opacity = bg.dataset.prevOpacity;
-      delete bg.dataset.prevOpacity;
-    }
-  }
-
-
   // Skin 13 (Pulse): beat glow and spectrum strip switches
   document.documentElement.dataset.pulseBeat = _settings.pulseBeat === false ? "off" : "on";
   document.documentElement.dataset.pulseBars = _settings.pulseBars === false ? "off" : "on";
@@ -843,6 +850,7 @@ function _applySettings() {
     ui6SettingsWrap.style.display = _settings.skin === "6" ? "block" : "none";
   }
 
+  const panel = document.getElementById("danPanel") || document.getElementById("overlay");
   if (_settings.skin === "6" && panel) {
     if (_settings.ui6_no_vignette) panel.classList.add("ui6-no-vignette");
     else panel.classList.remove("ui6-no-vignette");
@@ -864,7 +872,7 @@ let _layoutMode = "complete";
 
 function _applyLayoutMode(skipResize) {
   // Classic skin, new skins (4-8) and proposal skins (10-12) have fixed or specialized layouts.
-  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
+  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
 
   if (_CURRENT_SKIN === "9") {
     const overlayEl = document.getElementById("overlay");
@@ -912,8 +920,8 @@ function _applyLayoutMode(skipResize) {
 }
 
 function _cycleLayout() {
-  if (_CURRENT_SKIN === "2") {
-    showToast("Classic skin — layout is fixed", 1600);
+  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "15") {
+    showToast(_CURRENT_SKIN === "2" ? "Classic skin — layout is fixed" : "This skin has one layout: resize it freely", 1600);
     return;
   }
 
@@ -921,8 +929,13 @@ function _cycleLayout() {
     const panel = document.getElementById("overlay") || document.getElementById("danPanel");
     if (!panel) return;
     const willExpand = !(panel.classList.contains("is-expanded") || panel.classList.contains("expanded"));
-    panel.classList.toggle("expanded", willExpand);
-    panel.classList.toggle("is-expanded", willExpand);
+    // skin 8 is styled from #overlay; 4, 5 and 6 from #danPanel (their map info
+    // stayed closed while only #overlay was marked)
+    [panel, document.getElementById("danPanel")].forEach((el) => {
+      if (!el) return;
+      el.classList.toggle("expanded", willExpand);
+      el.classList.toggle("is-expanded", willExpand);
+    });
     const isExp = willExpand;
     if (typeof showToast === "function") showToast(isExp ? "Map info: Expanded" : "Map info: Hidden", 1600);
 
@@ -960,7 +973,7 @@ function _cycleLayout() {
     return;
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
     const hud = document.querySelector(".proposal-hud");
     if (!hud) return;
     const isExp = !hud.classList.contains("expanded");
@@ -1428,7 +1441,7 @@ function startMapTransition() {
     ui.drainBar.style.width = "0%";
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
     _startProposalsComputingAnimation();
   }
 
@@ -1790,7 +1803,7 @@ function _renderAnalysisPayload(payload) {
   }
 
   // ── Top 3 Selected Proposals (ui-10, ui-11, ui-12) + Pulse (ui-13) ──
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
     finishMapTransition();
     _updateProposalsSkin(payload);
     setChartButtonReady(true);
@@ -1804,7 +1817,7 @@ function _renderAnalysisPayload(payload) {
   const lnCourse = payload.ln_course;
   if (_lnOverrideActive && lnCourse && lnCourse.label) {
     const lBeyond = Boolean(lnCourse.beyond);
-    const lLabel = String(lnCourse.label);
+    const lLabel = _lnName(lnCourse);
     const lShort = lBeyond ? "∞" : String(lnCourse.short || "");
     const lKey = String(lnCourse.stage_key || "1st");
     const lDp = Number(lnCourse.dp_ln || 0);
@@ -1933,10 +1946,9 @@ function _renderAnalysisPayload(payload) {
   const signicial = _signicialRaw;
   if (_scoringMode === "signicial" && signicial && signicial.label) {
     const sBeyond = Boolean(signicial.beyond);
-    const sLabel = String(signicial.label);
+    const sLabel = _sigName(signicial);
     const sShort = sBeyond ? "∞" : String(signicial.short || "");
     const sKey = String(signicial.stage_key || "");
-    const sSubtitle = (typeof SIGNICIAL_SUBTITLES !== "undefined" && SIGNICIAL_SUBTITLES[sKey]) || (signicial && signicial.subtitle) || "";
     const sDp = Number(signicial.dp_signicial || 0);
     const sFrac = sDp - Math.floor(sDp);
     const sSublevel = sFrac <= 0.20 ? "Low" : sFrac <= 0.40 ? "Mid-Low" : sFrac <= 0.60 ? "Mid" : sFrac <= 0.80 ? "Mid-High" : "High";
@@ -2017,7 +2029,7 @@ let _sunnyDotsInterval = null;
 
 function _startSunnyDotsAnimation() {
   // skins 13 and 14 animate the wait themselves: these dots would land on their MSD
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
   _stopSunnyDotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2155,7 +2167,7 @@ function _updateSunnyRebirthSkin(payload) {
 let _skin8DotsInterval = null;
 
 function _startSkin8DotsAnimation() {
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;   // as above
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;   // as above
   _stopSkin8DotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2244,7 +2256,7 @@ function _updateHeroDanLazerSkin(payload) {
     palette = PALETTES_7K[tier7k] || PALETTES_7K[payload.dan_label] || paletteForDan(payload.dan_label) || PALETTES_7K["Gamma"];
   } else if (_lnOverrideActive && payload.ln_course && payload.ln_course.label) {
     category = "LN COURSE";
-    danName = String(payload.ln_course.label).toUpperCase();
+    danName = _lnName(payload.ln_course).toUpperCase();
     dpVal = Number(payload.ln_course.dp_ln || payload.ln_course.dp || 0);
     const stageKey = String(payload.ln_course.stage_key || "1st");
     palette = LN_COURSE_PALETTES[stageKey] || LN_COURSE_PALETTES["1st"];
@@ -2256,7 +2268,7 @@ function _updateHeroDanLazerSkin(payload) {
     palette = CELESTIAL_PALETTES[tierKey] || CELESTIAL_PALETTES["Beginner"];
   } else if (_scoringMode === "signicial" && payload.signicial && payload.signicial.label) {
     category = "SIGNICIAL 4K";
-    danName = String(payload.signicial.label).toUpperCase();
+    danName = _sigName(payload.signicial).toUpperCase();
     dpVal = Number(payload.signicial.dp_signicial || payload.signicial.dp || 0);
     const stageKey = String(payload.signicial.stage_key || "I");
     palette = SIGNICIAL_PALETTES[stageKey] || SIGNICIAL_PALETTES["I"];
@@ -2429,18 +2441,35 @@ const SIGNICIAL_SYMBOLS = {
   "LastStage": "ε", "ExtraStageI": "ζ", "ExtraStageII": "η", "ExtraStageIII": "θ",
 };
 
+// The dans of Signicial are named as Reform's: "Stage VII" is the 7th Dan, and from
+// XI up they are already Alpha, Beta...  ("Motivation" and the like are only subtitles)
+const _sigNumeral = (key) => ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"].indexOf(String(key || "")) + 1;      // 0: a Greek one
+function _sigName(sig) {
+  const n = _sigNumeral(sig.stage_key);
+  return n ? `${n}${["st", "nd", "rd"][n - 1] || "th"} Dan` : String(sig.label || "");
+}
+
 const SHOEGAZER_SYMBOLS = {
   "1st": "1ST", "2nd": "2ND", "3rd": "3RD", "4th": "4TH", "5th": "5TH",
   "6th": "6TH", "7th": "7TH", "8th": "8TH", "9th": "9TH", "10th": "10TH",
   "Luminal": "LUM", "Tachyon": "TAC",
 };
 
+// The level in its own characters, as it is written on the maps
 const LN_COURSE_SYMBOLS = {
-  "1st": "1ST", "2nd": "2ND", "3rd": "3RD", "4th": "4TH", "5th": "5TH",
-  "6th": "6TH", "7th": "7TH", "8th": "8TH", "9th": "9TH", "10th": "10TH",
-  "Yoake": "YOA", "Yuugure": "YUU", "Yoru": "YOR", "Yami": "YAM",
-  "Yume": "YUM", "Yokaze": "YOK",
+  "1st": "一", "2nd": "二", "3rd": "三", "4th": "四", "5th": "五", "6th": "六", "7th": "七", "8th": "八", "9th": "九", "10th": "十",
+  "Yoake": "夜明", "Yuugure": "夕暮", "Yoru": "夜", "Yami": "闇", "Yume": "夢", "Yokaze": "夜風",
 };
+
+// "夕暮れ Yuugure" -> "Yuugure": the characters are the emblem, the name is only text
+function _lnName(ln) {
+  const key = String(ln.stage_key || "");
+  return LN_COURSE_SYMBOLS[key] && !/^\d/.test(key) ? key : String(ln.label || "");
+}
+function _lnEmblem(key) {
+  const at = Object.keys(LN_COURSE_SYMBOLS).indexOf(String(key));
+  return at < 0 ? "" : `result/emblems/ln-${at + 1}.webp`;
+}
 
 function _getDanColorForSkin9(danLabel, pal) {
   if (!pal || !pal.length) return "#F74080";
@@ -2587,7 +2616,7 @@ function _updateChromaStreamSkin(payload) {
     const pal = LN_COURSE_PALETTES[lKey] || LN_COURSE_PALETTES["1st"];
     danColor = pal[0];
   } else if (_scoringMode === "celestial" && celestial && celestial.label) {
-    const tier = String(celestial.label);
+    const tier = String(celestial.tier || celestial.label).split(" ")[0];        // the label is "Ascension I"
     const subInfo = _getSkin9SublevelInfo(celestial.sublevel);
     tierTag = subInfo.tag;
     mod = subInfo.mod;
@@ -2597,7 +2626,7 @@ function _updateChromaStreamSkin(payload) {
     const pal = CELESTIAL_PALETTES[tier] || CELESTIAL_PALETTES["Beginner"];
     danColor = pal[0];
   } else if (_scoringMode === "signicial" && signicial && signicial.label) {
-    const stage = String(signicial.label);
+    const stage = String(signicial.stage_key || signicial.label);
     const subInfo = _getSkin9SublevelInfo(signicial.sublevel);
     tierTag = subInfo.tag;
     mod = subInfo.mod;
@@ -2607,7 +2636,7 @@ function _updateChromaStreamSkin(payload) {
     const pal = SIGNICIAL_PALETTES[stage] || SIGNICIAL_PALETTES["I"];
     danColor = pal[0];
   } else if (_scoringMode === "shoegazer" && shoegazer && shoegazer.label) {
-    const stage = String(shoegazer.label);
+    const stage = String(shoegazer.stage_key || shoegazer.label);
     const subInfo = _getSkin9SublevelInfo(shoegazer.sublevel);
     tierTag = subInfo.tag;
     mod = subInfo.mod;
@@ -2718,13 +2747,15 @@ function _animateProposalDP(startDP, endDP, duration = 240) {
 }
 
 function _startProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") return;
   if (_proposalsIsComputing) return;
   _proposalsIsComputing = true;
 
   const hud = document.querySelector(".proposal-hud");
   if (hud) hud.classList.add("is-computing");
 
+  // skins 13 to 15 animate the wait themselves, from what is seen (their skin.js)
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
   document.querySelectorAll('[data-bind="tier-name"], #ui-tier').forEach(el => el.textContent = "SCANNING");
 
   const GLITCH_SYMBOLS = ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH', '8TH', '9TH', '10TH', 'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ'];
@@ -2736,12 +2767,8 @@ function _startProposalsComputingAnimation() {
   const danEl10 = document.querySelector('#hud-10 [data-bind="dan-title"], #hud-10 #ui-dan-name');
   const danEl11 = document.querySelector('#hud-11 [data-bind="dan-title"], #hud-11 #ui-dan-name');
   const danEl12 = document.querySelector('#hud-12 [data-bind="dan-title"], #hud-12 #ui-dan-name');
-  const danEl13 = document.querySelector('#hud-13 [data-bind="dan-title"]');
-  if (_CURRENT_SKIN === "13" && danEl13) danEl13.textContent = "ANALYZING";
 
   clearInterval(_proposalsCalcInterval);
-  // skins 13 and 14 animate the wait themselves (their skin.js)
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return;
   _proposalsCalcInterval = setInterval(() => {
     pct = Math.min(99, pct + Math.floor(Math.random() * 12 + 4));
     const randInt = Math.floor(Math.random() * 20 + 1).toString().padStart(2, '0');
@@ -2767,7 +2794,7 @@ function _startProposalsComputingAnimation() {
 }
 
 function _stopProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") return;
   _proposalsIsComputing = false;
   if (_proposalsCalcInterval) {
     clearInterval(_proposalsCalcInterval);
@@ -2835,6 +2862,7 @@ function _updateProposalsSkin(payload) {
   let symbol = "α";
   let dpVal = 11.98;
   let palette = DAN_PALETTES["Alpha"] || ["rgb(70,60,180)", "rgb(220,65,80)", "rgb(245,225,45)"];
+  let emblem = "";                        // skins 13-15: the icon of the tier, stage or LN level
 
   const celestial = payload.celestial;
   const signicial = payload.signicial;
@@ -2859,30 +2887,33 @@ function _updateProposalsSkin(payload) {
     else symbol = tier7k.substring(0, 3).toUpperCase();
   } else if (_lnOverrideActive && lnCourse && lnCourse.label) {
     category = "LN COURSE";
-    danTitle = String(lnCourse.label).toUpperCase();
+    danTitle = _lnName(lnCourse).toUpperCase();
     dpVal = Number(lnCourse.dp_ln || lnCourse.dp || 0);
     const lKey = String(lnCourse.stage_key || "1st");
     palette = LN_COURSE_PALETTES[lKey] || LN_COURSE_PALETTES["1st"];
     symbol = LN_COURSE_SYMBOLS[lKey] || lKey.substring(0, 3).toUpperCase();
+    if (_lnEmblem(lKey)) emblem = `../${_lnEmblem(lKey)}`;
   } else if (_scoringMode === "celestial" && celestial && celestial.label) {
     category = "CELESTIAL 4K";
     danTitle = String(celestial.label).toUpperCase();
     dpVal = Number(celestial.dp_celestial || celestial.dp || 0);
-    const tier = String(celestial.label);
+    const tier = String(celestial.tier || celestial.label).split(" ")[0];        // the label is "Ascension I"
+    if (CELESTIAL_PNG[tier]) emblem = `../result/emblems/${tier.toLowerCase()}.webp`;
     palette = CELESTIAL_PALETTES[tier] || CELESTIAL_PALETTES["Beginner"];
     symbol = CELESTIAL_SYMBOLS[tier] || tier.substring(0, 3).toUpperCase();
   } else if (_scoringMode === "signicial" && signicial && signicial.label) {
     category = "SIGNICIAL 4K";
-    danTitle = String(signicial.label).toUpperCase();
+    danTitle = _sigName(signicial).toUpperCase();
     dpVal = Number(signicial.dp_signicial || signicial.dp || 0);
-    const stage = String(signicial.label);
+    const stage = String(signicial.stage_key || signicial.label), at = Object.keys(SIGNICIAL_SYMBOLS).indexOf(stage);
+    if (at >= 0) emblem = `../result/emblems/sig-${at + 1}.webp`;
     palette = SIGNICIAL_PALETTES[stage] || SIGNICIAL_PALETTES["I"];
     symbol = SIGNICIAL_SYMBOLS[stage] || stage;
   } else if (_scoringMode === "shoegazer" && shoegazer && shoegazer.label) {
     category = "SHOEGAZER 4K";
     danTitle = String(shoegazer.label).toUpperCase();
     dpVal = Number(shoegazer.dp_shoegazer || shoegazer.dp || 0);
-    const stage = String(shoegazer.label);
+    const stage = String(shoegazer.stage_key || shoegazer.label);
     palette = SHOEGAZER_PALETTES[stage] || SHOEGAZER_PALETTES["1st"];
     symbol = SHOEGAZER_SYMBOLS[stage] || stage.substring(0, 3).toUpperCase();
   } else {
@@ -2992,7 +3023,7 @@ function _updateProposalsSkin(payload) {
     if (catEl) catEl.textContent = category;
 
     // Animated DP
-    if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {       // 13 moves it with its ruler
+    if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {       // 13 moves it with its ruler
       const [whole, rest] = dpVal.toFixed(2).split(".");
       document.querySelectorAll('[data-bind="dp-int"]').forEach(el => el.textContent = whole);
       document.querySelectorAll('[data-bind="dp-dec"]').forEach(el => el.textContent = `.${rest}`);
@@ -3111,11 +3142,12 @@ function _updateProposalsSkin(payload) {
     if (typeof window.__danSkinData === "function") {
       try {
         window.__danSkinData({
-          category, danTitle, symbol, dp: dpVal,
+          category, danTitle, symbol, emblem, dp: dpVal,
           tierCount: tierInfo.count, tierName: tierInfo.name,
           palette: Array.isArray(palette) ? palette.slice() : [],
           reformLabel: category === "REFORM 4K" ? String(payload.dan_label || "") : "",
           chartType: _chartType(payload.skillsets),
+          mod: _modText(_lastMapPayload),
         });
       } catch (_) { }
     }
@@ -3272,22 +3304,7 @@ function applyDanResult(result) {
   setAnimatedText(ui.badgeCenter, "DAN OVERLAY");
   setAnimatedText(ui.badgeRight, result.chart || "LIVE");
 
-  const stageMap = { "I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10 };
-  const _sigImgBase = (_CURRENT_SKIN !== "1") ? "../" : "";
-  const useTextOnly = (_CURRENT_SKIN === "3" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5");
-  if (result.signicialMode && stageMap[result.signicialStage] && !useTextOnly) {
-    if (ui.danImage) {
-      ui.danImage.style.display = "block";
-      ui.danImage.src = `${_sigImgBase}signicial_images/Stage${stageMap[result.signicialStage]}icon.png`;
-    }
-    if (ui.danName) ui.danName.style.display = "none";
-  } else {
-    if (ui.danImage) ui.danImage.style.display = "none";
-    if (ui.danName) {
-      ui.danName.style.display = "";
-      setAnimatedText(ui.danName, result.danName);
-    }
-  }
+  if (ui.danName) setAnimatedText(ui.danName, result.danName);
   setAnimatedText(ui.danSub, result.danSuffix || "-");
   ui.danSub?.classList.toggle("is-beyond", result.danSuffix === "Beyond");
 
@@ -3317,10 +3334,16 @@ function applyDanResult(result) {
       ui.danGreekBg.src = celFile ? `${_imgBase}celestial_images/${celFile}.png` : "";
       ui.danGreekBg.style.opacity = celFile ? "" : "0";
     } else if (result.signicialMode) {
-      const sigFile = SIGNICIAL_PNG[result.signicialStage || ""];
-      ui.danGreekBg.src = sigFile ? `${_imgBase}signicial_images/${sigFile}.png` : "";
+      // I to X: the numeral alone, without the title that its icon has under it
+      const sigFile = _sigNumeral(result.signicialStage) ? `result/emblems/sig-${_sigNumeral(result.signicialStage)}.webp`
+        : SIGNICIAL_PNG[result.signicialStage || ""] ? `signicial_images/${SIGNICIAL_PNG[result.signicialStage]}.png` : "";
+      ui.danGreekBg.src = sigFile ? `${_imgBase}${sigFile}` : "";
       ui.danGreekBg.style.opacity = sigFile ? "" : "0";
-    } else if (result.shoegazerMode || result.lnCourseMode) {
+    } else if (result.lnCourseMode) {
+      const lnFile = _lnEmblem(result.lnCourseStage);
+      ui.danGreekBg.src = lnFile ? `${_imgBase}${lnFile}` : "";
+      ui.danGreekBg.style.opacity = lnFile ? "" : "0";
+    } else if (result.shoegazerMode) {
       ui.danGreekBg.src = "";
       ui.danGreekBg.style.opacity = "0";
     } else {
@@ -3490,8 +3513,11 @@ function findDanOverlay(payload) {
 // then sets the new image and fades it back in. On rapid map changes only
 // the latest generation actually reveals — stale ones are discarded.
 function crossfadeBackground(url) {
-  // In green-screen mode the background is always #00ff00 — skip image loads.
-  if (_settings.greenScreen) return;
+  // Skins 13 to 15 change one picture for the next themselves (calc/calc.js, ui-15/melt.js)
+  if (typeof window.__danSkinBackground === "function") {
+    window.__danSkinBackground(url);
+    return;
+  }
 
   const gen = ++_bgGeneration;
   const bg = ui.bg;
@@ -3905,13 +3931,13 @@ function applyFromPythonBridge(payload) {
             "1": "complete", "2": "complete", "3": "complete", "4": "collapsed",
             "5": "collapsed", "6": "collapsed", "7": "default", "8": "collapsed",
             "9": "complete", "10": "collapsed", "11": "collapsed", "12": "collapsed",
-            "13": "collapsed", "14": "collapsed",
+            "13": "collapsed", "14": "collapsed", "15": "default",
           };
           const startupFallback = {
             "1": [684, 281], "2": [684, 281], "3": [684, 281], "4": [268, 296],
             "5": [573, 131], "6": [629, 172], "7": [784, 301], "8": [578, 99],
             "9": [524, 146], "10": [661, 122], "11": [784, 197], "12": [630, 132],
-            "13": [540, 176], "14": [572, 188],
+            "13": [540, 176], "14": [572, 188], "15": [640, 360],
           };
           const startupLayoutKey = startupLayout[_CURRENT_SKIN] || "complete";
           const fb = startupFallback[_CURRENT_SKIN] || [700, 320];
@@ -3993,6 +4019,19 @@ function applyFromPythonBridge(payload) {
       if (typeof window.__danSkinEnvelope === "function") {
         try { window.__danSkinEnvelope(payload); } catch (err) { console.error(err); }
       }
+      return;
+    }
+
+    // Etterna's star rating comes a moment after the dan (analysis_coordinator.py)
+    if (payload.type === "star_rating") {
+      const map = _lastMapPayload || {};
+      if (payload.md5 !== map.md5 || payload.mod_speed !== map.mod_speed || !_lastAnalysisPayload) return;
+      _lastAnalysisPayload.sunny_sr = payload.sr;
+      if (_CURRENT_SKIN === "7" || _CURRENT_SKIN === "8") _renderAnalysisPayload(_lastAnalysisPayload);
+      else document.querySelectorAll('[data-bind="sr"]').forEach((el) => {
+        el.textContent = `${Number(payload.sr).toFixed(2)}★`;
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: _settings.reduceMotion === true ? 1 : 320, easing: "ease-out" });
+      });
       return;
     }
 
@@ -4440,7 +4479,7 @@ function scheduleReconnect() {
 let toastTimer = null;
 
 // Errors of this page go to the app's report (src/error_report.py): a text file
-// on the desktop.
+// in a folder on the desktop.
 let _jsErrorsSent = 0;
 function _reportJsError(text) {
   if (_jsErrorsSent >= 5 || /ResizeObserver loop|-extension:\/\//.test(text)) return;
@@ -4465,7 +4504,7 @@ function _showErrorReport(p) {
     "font:600 12px/1.35 Archivo,'Segoe UI',sans-serif;color:#f6f7fb;text-align:left;text-shadow:none";
   const text = document.createElement("span");
   text.style.cssText = "flex:1 1 180px";
-  text.textContent = "Something failed. A report was saved on your desktop.";
+  text.textContent = "Something failed. A report was saved in \"DanOverlay error logs\", on your desktop.";
   text.title = p.file || "";
   box.appendChild(text);
   const button = (label, fn) => {
@@ -5782,6 +5821,13 @@ document.addEventListener("keydown", (e) => {
       _lockedBaseHeight = h14;
       _lockedBaseZoom = 1;
       if (typeof showToast === "function") showToast(`Reset: ${w14}×${h14} ◱`);
+    } else if (_CURRENT_SKIN === "15") {
+      const [w15, h15] = _windowSize("15", "default", 640, 360);
+      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w15, h15);
+      _lockedBaseWidth = w15;
+      _lockedBaseHeight = h15;
+      _lockedBaseZoom = 1;
+      if (typeof showToast === "function") showToast(`Reset: ${w15}×${h15} ◱`);
     } else {
       if (window.pywebview?.api?.reset_window_size) {
         window.pywebview.api.reset_window_size();
@@ -5790,7 +5836,7 @@ document.addEventListener("keydown", (e) => {
     }
     // Also reset layout to full (for skins that use classic layout modes).
     // Skins 9-12 keep their active layout — their reset uses the per-layout size.
-    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14") {
+    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") {
       _layoutMode = "complete";
       _settings.layout = "complete";
       document.getElementById("danPanel")?.classList.remove("layout-simplified", "layout-compact");
@@ -5931,7 +5977,7 @@ function _getCanonicalSkinInfo() {
   let fallbackH = 281;
   let canonicalZoom = 1;
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
     const isExp = document.getElementById("hud-" + _CURRENT_SKIN)?.classList.contains("expanded") ||
                   document.querySelector(".proposal-hud")?.classList.contains("expanded");
     layoutKey = isExp ? "expanded" : "collapsed";
@@ -5955,6 +6001,11 @@ function _getCanonicalSkinInfo() {
       layoutKey = _courseLayoutKey();
       fallbackW = 572;
       fallbackH = layoutKey === "expanded" ? 320 : 188;
+      canonicalZoom = 1;
+    } else if (_CURRENT_SKIN === "15") {
+      layoutKey = "default";
+      fallbackW = 640;
+      fallbackH = 360;
       canonicalZoom = 1;
     }
   } else if (_CURRENT_SKIN === "8") {
@@ -6063,7 +6114,8 @@ function adaptZoom() {
     isLarge ? "blur(12px) saturate(140%)" : "blur(24px) saturate(160%)"
   );
 
-  if (_resizeMode === "locked" && _lockedBaseWidth > 0 && _lockedBaseHeight > 0) {
+  // Skin 15 draws itself at whatever size it is given.
+  if (_CURRENT_SKIN !== "15" && _resizeMode === "locked" && _lockedBaseWidth > 0 && _lockedBaseHeight > 0) {
     // Locked mode keeps the current Free-mode visual scale on entry, then
     // scales proportionally from that exact window/zoom state on future resizes.
     const widthRatio = physicalW / _lockedBaseWidth;
@@ -6137,7 +6189,7 @@ function _updateResolutionIndicator() {
       const layout = isExpanded ? "Expanded" : "Collapsed";
 
       const copyText = `[DanOverlay Dimensions]
-Skin: ${_CURRENT_SKIN} (${_CURRENT_SKIN === "14" ? "Course" : _CURRENT_SKIN === "13" ? "Pulse" : _CURRENT_SKIN === "12" ? "Swiss Brutalist Ticker" : _CURRENT_SKIN === "11" ? "Chrono-Tachometer Blade" : _CURRENT_SKIN === "10" ? "Dynamic Orbital Island" : _CURRENT_SKIN === "9" ? "Josh type shit" : _CURRENT_SKIN === "8" ? "Hero-Dan Lazer" : _CURRENT_SKIN === "7" ? "Sunny Rebirth" : _CURRENT_SKIN === "6" ? "Dark Vignette" : _CURRENT_SKIN === "5" ? "Broadcast Bar" : _CURRENT_SKIN === "4" ? "Vertical Monolith" : _CURRENT_SKIN === "3" ? "Graph" : _CURRENT_SKIN === "2" ? "Classic" : "Modern"})
+Skin: ${_CURRENT_SKIN} (${_CURRENT_SKIN === "15" ? "Josh type shit v2" : _CURRENT_SKIN === "14" ? "Course" : _CURRENT_SKIN === "13" ? "Pulse" : _CURRENT_SKIN === "12" ? "Swiss Brutalist Ticker" : _CURRENT_SKIN === "11" ? "Chrono-Tachometer Blade" : _CURRENT_SKIN === "10" ? "Dynamic Orbital Island" : _CURRENT_SKIN === "9" ? "Josh type shit" : _CURRENT_SKIN === "8" ? "Hero-Dan Lazer" : _CURRENT_SKIN === "7" ? "Sunny Rebirth" : _CURRENT_SKIN === "6" ? "Dark Vignette" : _CURRENT_SKIN === "5" ? "Broadcast Bar" : _CURRENT_SKIN === "4" ? "Vertical Monolith" : _CURRENT_SKIN === "3" ? "Graph" : _CURRENT_SKIN === "2" ? "Classic" : "Modern"})
 Inner (Viewport): ${innerW} × ${innerH}
 Outer (Window): ${outerW} × ${outerH}
 Zoom: ${zoomPct}%
@@ -6212,7 +6264,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (e.key === "c" || e.key === "C") {
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14")) {
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15")) {
       if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "TEXTAREA")) return;
       e.preventDefault();
       if (_proposalsIsComputing) {
@@ -6307,9 +6359,115 @@ function _closeSettings() {
   _cfgPrevWidth = null;
 }
 
+// The options of look-options.js that do nothing in this skin leave the panel;
+// the ones that need a word about when they show get it under their name.
+const _LOOK_ROWS = {
+  cfgBlurSlider: "blur", cfgBrightSlider: "brightness", cfgLogoSizeSlider: "logoSize",
+  cfgLogoOpacitySlider: "logoOpacity", cfgDanScaleSlider: "danScale",
+  cfgReduceMotionChk: "reduceMotion",
+};
+function _keepUsefulRows(wrap) {
+  if (!window.LookOptions) return;
+  const WIDE = "Seen in the wide layout (L)";
+  const hintIn = (row, hint) => {
+    if (!hint || row.querySelector(".cfg-label-hint")) return;
+    const el = document.createElement("span");
+    el.className = "cfg-label-hint";
+    el.textContent = hint;
+    row.querySelector(".cfg-label")?.appendChild(el);
+  };
+  for (const [id, key] of Object.entries(_LOOK_ROWS)) {
+    const row = wrap.querySelector("#" + id)?.closest(".cfg-row");
+    if (!row) continue;
+    const where = LookOptions.where(key, _CURRENT_SKIN);
+    if (!where) { row.remove(); continue; }
+    hintIn(row, where === "wide" ? WIDE : (LookOptions.find(key)[7] || {}).hint);
+  }
+  // Difficulty Metric has a section of its own in every page
+  const metric = document.getElementById("cfgMetricSelect"), metricIn = LookOptions.where("displayMetric", _CURRENT_SKIN);
+  if (metric && !metricIn) metric.closest("section")?.remove();
+  else if (metric && metricIn === "wide") hintIn(metric.closest(".cfg-row"), WIDE);
+  if (metric && _CURRENT_SKIN === "15") metric.querySelector('option[value="both"]')?.remove();   // one number on top
+  if (_CURRENT_SKIN === "15") _addLookRows(wrap);
+  _addLinkRow(wrap);
+}
+
+// Sizes that move together: which ones, over the first of them.  Made again each
+// time the panel opens: the menus of OBS and tosu change them too
+function _addLinkRow(scope) {
+  if (!window.LookOptions) return;
+  const sizes = LookOptions.sizes(_CURRENT_SKIN);
+  if (sizes.length < 2) return;
+  const row = document.createElement("div"), label = document.createElement("span");
+  scope.querySelector(".cfg-links")?.remove();
+  row.className = "cfg-row cfg-links";
+  label.className = "cfg-label"; label.textContent = "Move together";
+  label.insertAdjacentHTML("beforeend", '<span class="cfg-label-hint">These sizes change at the same time and keep their proportion</span>');
+  row.append(label, LookOptions.linker(_CURRENT_SKIN, { box: "cfg-chips", chip: "cfg-chip" },
+    (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text || "" }),
+    _settings.linkedSizes, (links) => { _settings.linkedSizes = links; void _saveSettings(); }));
+  scope.querySelector(`[data-look="${sizes[0][0]}"]`)?.closest(".cfg-row")?.before(row);
+}
+// A size moves, and the ones linked to it with it.  done: the slider was let go
+let _sizesFrom = null;
+function _setSize(key, v, done) {
+  _sizesFrom = _sizesFrom || Object.fromEntries(LookOptions.sizes(_CURRENT_SKIN).map(([k]) => [k, _settings[k]]));
+  Object.assign(_settings, LookOptions.resize(_CURRENT_SKIN, _sizesFrom, _settings.linkedSizes, key, v));
+  if (done) _sizesFrom = null;
+  _fillLookRows(document);
+}
+
+// Skin 15: its rows are made from the list itself.  They apply while they move
+// and are saved when let go.
+function _addLookRows(wrap) {
+  const music = document.createElement("section");
+  music.innerHTML = '<p class="cfg-section-title">Music</p>';
+  const visual = document.createDocumentFragment();
+  LookOptions.rows.forEach((row) => {
+    const [key, label, min, max, step, , , more] = row;
+    if (LookOptions.where(key, _CURRENT_SKIN) !== "all" || more?.window || key === "reduceMotion") return;
+    const line = document.createElement("div");
+    line.className = "cfg-row";
+    line.innerHTML = min === null
+      ? `<label class="cfg-label" for="cfgLook_${key}">${label}</label><label class="cfg-toggle"><input type="checkbox" id="cfgLook_${key}" data-look="${key}">` +
+        '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label>'
+      : `<label class="cfg-label" for="cfgLook_${key}">${label}</label><div class="cfg-slider-group">` +
+        `<input type="range" class="cfg-slider" id="cfgLook_${key}" data-look="${key}" min="${min}" max="${max}" step="${step}">` +
+        `<input type="number" class="cfg-num" data-look="${key}" min="${min}" max="${max}" step="${step}"></div>`;
+    const inputs = [...line.querySelectorAll("[data-look]")];
+    const set = (v, save) => {
+      if (min === null) _settings[key] = !!v;
+      else {
+        const n = Math.max(min, Math.min(max, Number.isFinite(Number(v)) ? Number(v) : _settings[key]));
+        if (more?.size) _setSize(key, n, save); else _settings[key] = n;
+      }
+      _fillLookRows(line);
+      _applySettings();
+      if (save) void _saveSettings();
+    };
+    inputs.forEach((el) => {
+      if (el.type === "checkbox") el.addEventListener("change", () => set(el.checked, true));
+      else {
+        if (el.type === "range") el.addEventListener("input", () => set(el.value, false));
+        el.addEventListener("change", () => set(el.value, true));
+      }
+    });
+    (more?.music ? music : visual).appendChild(line);
+  });
+  wrap.prepend(visual);
+  document.getElementById("cfgWinWidth")?.closest("section")?.before(music);
+  _fillLookRows(document);
+}
+function _fillLookRows(scope) {
+  scope.querySelectorAll("[data-look]").forEach((el) => {
+    const v = _settings[el.dataset.look];
+    if (el.type === "checkbox") el.checked = v === true; else el.value = v;
+  });
+}
+
 function _ensureVisualCfgControls() {
   const overlay = document.getElementById("cfgOverlay");
-  if (!overlay || document.getElementById("cfgBlurSlider")) return;
+  if (!overlay || overlay.dataset.look) return;                 // already there
   const titles = overlay.querySelectorAll(".cfg-section-title");
   let visualSec = null;
   for (const t of titles) {
@@ -6319,6 +6477,7 @@ function _ensureVisualCfgControls() {
     }
   }
   if (!visualSec) return;
+  overlay.dataset.look = "1";
   const wrap = document.createElement("div");
   wrap.innerHTML =
     '<div class="cfg-row"><label class="cfg-label" for="cfgBlurSlider">Blur Strength</label>' +
@@ -6328,14 +6487,14 @@ function _ensureVisualCfgControls() {
       '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBrightSlider" min="0" max="100" step="0.5">' +
       '<input type="number" class="cfg-num" id="cfgBrightNum" min="0" max="100" step="0.5"></div></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgLogoSizeSlider">Logo Size</label>' +
-      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgLogoSizeSlider" min="0" max="100" step="1">' +
-      '<input type="number" class="cfg-num" id="cfgLogoSizeNum" min="0" max="100" step="1"></div></div>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgLogoSizeSlider" data-look="logoSize" min="0" max="100" step="1">' +
+      '<input type="number" class="cfg-num" id="cfgLogoSizeNum" data-look="logoSize" min="0" max="100" step="1"></div></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgLogoOpacitySlider">Logo Opacity</label>' +
       '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgLogoOpacitySlider" min="0" max="100" step="1">' +
       '<input type="number" class="cfg-num" id="cfgLogoOpacityNum" min="0" max="100" step="1"></div></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgDanScaleSlider">Dan Display Scale</label>' +
-      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgDanScaleSlider" min="0" max="100" step="1">' +
-      '<input type="number" class="cfg-num" id="cfgDanScaleNum" min="0" max="100" step="1"></div></div>' +
+      '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgDanScaleSlider" data-look="danScale" min="0" max="100" step="1">' +
+      '<input type="number" class="cfg-num" id="cfgDanScaleNum" data-look="danScale" min="0" max="100" step="1"></div></div>' +
     (_CURRENT_SKIN === "5"
       ? '<div class="cfg-row"><label class="cfg-label" for="cfgBorderBrightSlider">Border Brightness</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgBorderBrightSlider" min="0" max="100" step="1">' +
@@ -6384,9 +6543,6 @@ function _ensureVisualCfgControls() {
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
       : '') +
-    '<div class="cfg-row"><label class="cfg-label" for="cfgGreenScreenChk">Green Screen Mode</label>' +
-      '<label class="cfg-toggle"><input type="checkbox" id="cfgGreenScreenChk">' +
-      '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgShowWhenSelect">Show the Overlay' +
       '<span class="cfg-label-hint">OBS and tosu have their own, in the setup page</span></label>' +
       '<select class="cfg-select" id="cfgShowWhenSelect">' +
@@ -6398,6 +6554,7 @@ function _ensureVisualCfgControls() {
       '<span class="cfg-label-hint">Results and courses appear without animating</span></label>' +
       '<label class="cfg-toggle"><input type="checkbox" id="cfgReduceMotionChk">' +
       '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>';
+  _keepUsefulRows(wrap);
   while (wrap.firstChild) visualSec.appendChild(wrap.firstChild);
   // Skins 13 and 14: their music switches get their own section, right after Visual
   const beatRow = document.getElementById("cfgPulseBeatChk")?.closest(".cfg-row");
@@ -6467,7 +6624,7 @@ function _ensureVisualCfgControls() {
       void _saveSettings();
     });
   }
-  // Skin 13 switches apply and save at once, like Green Screen
+  // Skin 13 switches apply and save at once
   [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {
     const chk = document.getElementById(id);
     if (!chk) return;
@@ -6516,8 +6673,6 @@ function _renderCfgPanel() {
   if (bcastThickSlider) bcastThickSlider.value = _settings.broadcastBorderThick ?? 1;
   if (bcastThickNum) bcastThickNum.value = _settings.broadcastBorderThick ?? 1;
 
-  const greenScreenChk = document.getElementById("cfgGreenScreenChk");
-  if (greenScreenChk) greenScreenChk.checked = _settings.greenScreen;
   const pulseBeatChk = document.getElementById("cfgPulseBeatChk");
   if (pulseBeatChk) pulseBeatChk.checked = _settings.pulseBeat !== false;
   const pulseBarsChk = document.getElementById("cfgPulseBarsChk");
@@ -6532,6 +6687,8 @@ function _renderCfgPanel() {
   if (powNum) powNum.value = _settings.pulseBgPower ?? 50;
   const graphChk = document.getElementById("cfgGraphChk");
   if (graphChk) graphChk.checked = _settings.showGraph !== false;
+  _fillLookRows(document);
+  _addLinkRow(document);
   const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");
   if (pulseOffSlider) pulseOffSlider.value = Number(_settings.pulseOffset) || 0;
   const pulseOffNum = document.getElementById("cfgPulseOffsetNum");
@@ -6540,6 +6697,7 @@ function _renderCfgPanel() {
   if (engineSel) engineSel.value = _settings.engine || "isor";
   const metricSel = document.getElementById("cfgMetricSelect");
   if (metricSel) metricSel.value = _settings.displayMetric || "both";
+  if (metricSel && !metricSel.value) metricSel.value = "msd";        // skin 15 has no "both"
   const skinSel = document.getElementById("cfgSkinSelect");
   if (skinSel) {
     const allSkins = [
@@ -6548,7 +6706,8 @@ function _renderCfgPanel() {
       { v: "6", t: "Dark Vignette" }, { v: "7", t: "Sunny Rebirth" },
       { v: "8", t: "Hero-Dan Lazer" }, { v: "9", t: "Josh type shit" },
       { v: "10", t: "Dynamic Orbital Island" }, { v: "11", t: "Chrono-Tachometer Blade" },
-      { v: "12", t: "Swiss Brutalist Ticker" }, { v: "13", t: "Pulse" }, { v: "14", t: "Course" }
+      { v: "12", t: "Swiss Brutalist Ticker" }, { v: "13", t: "Pulse" }, { v: "14", t: "Course" },
+      { v: "15", t: "Josh type shit v2" }
     ];
     allSkins.forEach(s => {
       if (!skinSel.querySelector(`option[value="${s.v}"]`)) {
@@ -6608,6 +6767,9 @@ async function _populateWindowSizeInputs() {
     else if (_CURRENT_SKIN === "14") {
       wEl.value = 572;
     }
+    else if (_CURRENT_SKIN === "15") {
+      wEl.value = 640;
+    }
     else wEl.value = 700;
   }
 
@@ -6641,6 +6803,8 @@ async function _populateWindowSizeInputs() {
       hEl.value = isExp ? 340 : 176;
     } else if (_CURRENT_SKIN === "14") {
       hEl.value = _courseLayoutKey() === "expanded" ? 320 : 188;
+    } else if (_CURRENT_SKIN === "15") {
+      hEl.value = 360;
     } else {
       hEl.value = 320;
     }
@@ -6904,15 +7068,13 @@ function _initCfgListeners() {
   if (logoSizeSlider && logoSizeNum) {
     logoSizeSlider.addEventListener("input", () => {
       const v = Math.max(0, Math.min(100, Math.round(Number(logoSizeSlider.value))));
-      logoSizeNum.value = v;
-      _settings.logoSize = v;
+      _setSize("logoSize", v, false);
       _applySettings();
     });
+    logoSizeSlider.addEventListener("change", () => { _sizesFrom = null; });
     logoSizeNum.addEventListener("change", () => {
       const v = Math.max(0, Math.min(100, Math.round(Number(logoSizeNum.value))));
-      logoSizeNum.value = v;
-      logoSizeSlider.value = v;
-      _settings.logoSize = v;
+      _setSize("logoSize", v, true);
       _applySettings();
     });
     logoSizeNum.addEventListener("focus", () => logoSizeNum.select());
@@ -6984,15 +7146,13 @@ function _initCfgListeners() {
   if (danScaleSlider && danScaleNum) {
     danScaleSlider.addEventListener("input", () => {
       const v = Math.max(0, Math.min(100, Math.round(Number(danScaleSlider.value))));
-      danScaleNum.value = v;
-      _settings.danScale = v;
+      _setSize("danScale", v, false);
       _applySettings();
     });
+    danScaleSlider.addEventListener("change", () => { _sizesFrom = null; });
     danScaleNum.addEventListener("change", () => {
       const v = Math.max(0, Math.min(100, Math.round(Number(danScaleNum.value))));
-      danScaleNum.value = v;
-      danScaleSlider.value = v;
-      _settings.danScale = v;
+      _setSize("danScale", v, true);
       _applySettings();
     });
     danScaleNum.addEventListener("focus", () => danScaleNum.select());
@@ -7043,6 +7203,9 @@ function _initCfgListeners() {
       } else if (_settings.skin === "14") {
         defaultW = 572;
         defaultH = 188;
+      } else if (_settings.skin === "15") {
+        defaultW = 640;
+        defaultH = 360;
       }
 
       const winW = document.getElementById("cfgWinWidth");
@@ -7118,6 +7281,9 @@ function _initCfgListeners() {
     } else if (_CURRENT_SKIN === "14") {
       defaultW = 572;
       defaultH = _courseLayoutKey() === "expanded" ? 320 : 188;
+    } else if (_CURRENT_SKIN === "15") {
+      defaultW = 640;
+      defaultH = 360;
     }
     if (winW) winW.value = defaultW;
     if (winH) winH.value = defaultH;
@@ -7139,31 +7305,6 @@ function _initCfgListeners() {
       try {
         if (_lastPayload) _renderAnalysisPayload(_lastPayload);
       } catch (_) { }
-    });
-  }
-
-  // Green screen toggle
-  const greenScreenChk = document.getElementById("cfgGreenScreenChk");
-  if (greenScreenChk) {
-    greenScreenChk.addEventListener("change", () => {
-      _settings.greenScreen = greenScreenChk.checked;
-      _applySettings();
-      void _saveSettings();
-    });
-  }
-
-  // Quick Chroma toggle on HUD (Skin 9 / Stream HUD)
-  const chromaToggleBtn = document.getElementById("uiChromaToggle");
-  if (chromaToggleBtn) {
-    chromaToggleBtn.addEventListener("click", () => {
-      _settings.greenScreen = !_settings.greenScreen;
-      _applySettings();
-      void _saveSettings();
-      const chk = document.getElementById("cfgGreenScreenChk");
-      if (chk) chk.checked = _settings.greenScreen;
-      if (typeof showToast === "function") {
-        showToast(_settings.greenScreen ? "Green Screen: ON" : "Green Screen: OFF", 1500);
-      }
     });
   }
 
@@ -7195,8 +7336,6 @@ function _initCfgListeners() {
       void _saveSettings();
     });
   }
-
-  if (greenScreenChk) greenScreenChk.checked = _settings.greenScreen;
 
   // Help: Start Tutorial button
   document.getElementById("cfgTutorialBtn")?.addEventListener("click", () => {
@@ -7382,7 +7521,7 @@ function _updateDensityProgress(currentMs) {
   let w = _settings.windowWidth;
   let h = _settings.windowHeight;
   const isLegacyDefault = (w === 700 && h === 320) || (w === 860 && h === 320);
-  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14")) {
+  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15")) {
     w = null;
     h = null;
   }
@@ -7412,6 +7551,7 @@ function _updateDensityProgress(currentMs) {
       "12": ["collapsed", 630, 132],
       "13": ["collapsed", 540, 176],
       "14": ["collapsed", 572, 188],
+      "15": ["default", 640, 360],
     };
     const entry = defaults[_CURRENT_SKIN];
     if (entry) {

@@ -91,12 +91,18 @@ def glyph_mask(text, font_path):
 
 def render(n, font_path, size):
     mask, cap = glyph_mask(str(n), font_path)
+    return dress(mask, cap, *PALETTES[n], size)
+
+
+def dress(mask, cap, c0, c1, size, fill=None):
+    """The layers of the numerals round any shape.  mask: 0..1, square;  cap:
+    how large its letters are, for the outlines;  c0, c1: saturated and light;
+    fill: a picture of the mask's size instead of the satin of c0 and c1."""
     inside = mask >= 0.5
     # signed distance to the glyph edge, in px (negative inside)
     sd = distance_transform_edt(~inside) - distance_transform_edt(inside)
     sd = sd + (0.5 - mask)            # sub-pixel edge from the antialiased mask
 
-    c0, c1 = PALETTES[n]
     light = mix(c1, (255, 255, 255), 0.30)
     dark = mix(c0, (0, 0, 0), 0.38)
     band = mix(c0, (0, 0, 0), 0.58)
@@ -135,7 +141,8 @@ def render(n, font_path, size):
     # a little light from the top as in the originals
     top = np.clip(1 - (yy - y0) / max(1, y1 - y0), 0, 1) ** 2 * 0.25
     t = np.clip(0.04 + 0.96 * sheen + top, 0, 1)[..., None]
-    fill = np.asarray(dark, np.float32) * (1 - t) + np.asarray(light, np.float32) * t
+    if fill is None:
+        fill = np.asarray(dark, np.float32) * (1 - t) + np.asarray(light, np.float32) * t
     a = cover(0.0)[..., None]
     rgb = rgb * (1 - a) + fill * a
     alpha = alpha + a[..., 0] * (1 - alpha)

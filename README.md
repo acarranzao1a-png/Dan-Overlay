@@ -71,8 +71,8 @@
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <h4>14 skins</h4>
-      <b>Course</b> (the 4.0 default, made for marathons too) and <b>Pulse</b>, plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
+      <h4>15 skins</h4>
+      <b>Course</b> (the 4.0 default, made for marathons too), <b>Pulse</b> and <b>Josh type shit v2</b> (the dan over the map's picture, to fill a stream), plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
     </td>
     <td width="33%" valign="top">
       <h4>OBS, tosu and Linux</h4>
@@ -119,18 +119,15 @@ DanOverlay runs as it is, with no installer. The first time, it opens its **cont
       <b>3 · Run DanOverlay</b><br><sub>It finds tosu on its own. In the panel, pick where to see it: <a href="#tosu-while-you-play">tosu</a>, <a href="#obs-while-you-stream">OBS</a> or the <a href="#window-on-your-desktop">window</a>.</sub>
     </td>
     <td valign="top">
-      <b>1 · Run DanOverlay.exe</b><br><sub>It detects your Etterna install and the themes you have (Windows). In the panel, turn the <a href="#window-on-your-desktop">window</a> on.</sub><br><br>
+      <b>1 · Run DanOverlay</b><br><sub>It detects your Etterna install and the themes you have. In the panel, turn the <a href="#window-on-your-desktop">window</a> on.</sub><br><br>
       <b>2 · Let it bridge your theme</b><br><sub>Til Death, Rebirth, Simply Love and <code>_fallback</code>. A <code>.dan_backup</code> is kept.</sub><br><br>
       <b>3 · Play</b><br><sub>Dan, MSD, Wife% and grade update live, rates included.</sub>
     </td>
   </tr>
 </table>
 
-> [!WARNING]
-> **Known issue in the 4.0 betas:** many Etterna `.sm` charts are rejected as out of range and show no dan. osu! maps are not affected. Until it is fixed, use 3.3.1 for Etterna.
-
 > [!TIP]
-> On a custom Etterna theme the bridge could not patch, follow the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md) or ask on Discord (`agent_ale`).
+> On a custom Etterna theme (or read-only AppImage/system theme folder) that the bridge could not patch automatically, follow the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md) or ask on Discord (`agent_ale`).
 
 <table>
   <tr>
@@ -171,7 +168,7 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
 You connect tosu or OBS once. After that, **every DanOverlay option is changed from its own panel** and shows up in them right away: there is no need to open tosu's settings or the source's properties in OBS.
 
 - **tosu and OBS each have their tab**, so they can look different: skin, background, format, size and when it shows, with a live preview.
-- **Fine-tune** (blur, brightness, logo, dan size and each skin's extras) is shared with the window: change it once and it changes everywhere.
+- **Extra options** (blur, brightness, logo, dan size and each skin's extras) is shared with the window: change it once and it changes everywhere.
 - **Only the place on screen is set outside the panel:** you move the overlay in tosu's in-game editor, or in your OBS scene.
 
 ### tosu, while you play
@@ -257,7 +254,7 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 | **RHEL**, AlmaLinux, Rocky | 10 | 2.39 |
 | **Arch**, CachyOS, EndeavourOS, Manjaro | up to date | 2.44 |
 
-<sub>The table comes from the glibc each system ships and what the 4.0-beta.10 build asks for. Tried so far: <b>Bazzite</b>, by a user during testing, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
+<sub>The table comes from the glibc each system ships and what the 4.0-beta.13 build asks for. Tried so far: <b>Bazzite</b>, by a user during testing, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
 
 **Too old for the ready-made build:** Ubuntu 22.04, Mint 21, Pop!_OS 22.04, Debian 12 and RHEL 9. Building with `./build_linux.sh` on that same system makes one that fits it. Alpine and other musl systems are not supported.
 
@@ -285,7 +282,7 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 2. Run [tosu](https://tosu.app) for osu! data. osu!stable works through Wine (osu-winello), osu!lazer as AppImage or Flatpak.
 3. Press <kbd>Tab</kbd> on the window to keep it over the game, and add the OBS link if you stream.
 
-On Wayland without XWayland the window works, but it cannot stay on top of a full-screen game. Etterna's automatic bridge installation is Windows only.
+On Wayland without XWayland the window works, but it cannot stay on top of a full-screen game. Etterna is looked for in `~/.etterna*`, portable folders and Wine, and its themes are bridged when the folder can be written; this part has not been tried on a real Linux install yet. If it does not find yours, use the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md).
 
 ### What comes next
 
@@ -482,6 +479,7 @@ flowchart TD
             S12["ui-12 Brutalist Ticker"]
             S13["ui-13 Pulse"]
             S14["ui-14 Course"]
+            S15["ui-15 Josh type shit v2"]
         end
 
         AV["audio_visualizer.py\nffmpeg decode\nFFT bands"]
@@ -961,8 +959,8 @@ Exhaustive technical documentation, 7 Verification Gates, data provenance, and b
 
 #### `main.py`
 Entry point. Sets up:
-- **Global exception hook** — writes `DanOverlay_error.txt` with full traceback
-  for end-user debugging
+- **Global exception hook** — saves a report with the full traceback in
+  `DanOverlay error logs`, a folder on the desktop (`error_report.py`)
 - **PyInstaller CLR fix** — sets `PYTHONNET_PYDLL` and DLL search paths for
   frozen builds
 - **Error dialog** — native Windows MessageBox when the overlay crashes before

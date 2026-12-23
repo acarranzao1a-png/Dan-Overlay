@@ -74,6 +74,7 @@ class MapInfo:
     audio_path: str = ""     # full path to audio file on disk
     pack: str = ""           # pack / songset name
     game: str = "osu"        # "osu" | "etterna"
+    chart_id: str = ""       # Etterna: which chart of the simfile (version + type)
 
     # Live playback info (updated every poll)
     music_time_ms: int = 0
@@ -170,6 +171,7 @@ class AnalysisResult:
     sublevel_7k: str = ""
     dp_7k: float = 0.0
     engine: str = "isor"
+    sunny_sr: float = 0.0              # Etterna only: computed after the dan
     display_metric: str = ""
     display_msd: Optional[dict] = None
     display_qsr: Optional[float] = None
@@ -219,6 +221,7 @@ class AnalysisResult:
             "bpm_max": self.bpm_max,
             "bpm_common": self.bpm_common,
             "osu_sr": round(self.osu_sr, 2),
+            "sunny_sr": round(self.sunny_sr, 2),
             "od": round(self.od, 1),
             "debug": self.debug,
             "jbar_max": round(float((self.debug.get("sr_result", {}) if isinstance(self.debug, dict) else {}).get("jbar_max", 0.0) or 0.0), 2),

@@ -5,8 +5,8 @@
  * dans 1-10 (tools/skins/make_dan_emblems.py), and the website's dan ruler.
  * The sublevel rides on the emblem as marks (LOW −−, MID-LOW −, MID none,
  * MID-HIGH +, HIGH ++) that carry the emblem's own effect.
- * The other modes (Celestial, Signicial, Shoegazer, LN, 7K) use the overlay's
- * palettes and a text emblem.
+ * The other modes use the overlay's palettes;  Celestial, Signicial and LN have
+ * emblems of their own (../result/emblems/), Shoegazer and 7K a text one.
  *
  * Music: the analysis of the website player (try-vis.js) and of Fumen's
  * visualizer (DerTesti/fumen, src/lib/vis/analysis.ts; both the same): 128
@@ -122,6 +122,8 @@
     embImg.hidden = true;
     embTxt.hidden = false;
   }
+  const shade = $("px-shade");                     // its shadow (skin.css)
+  embImg.addEventListener("load", () => window.Calc.filtered(shade, embImg, "brightness(0) blur(6.4px)", 1.5));
   function setEmblemImage(src) {
     if (embImg.getAttribute("src") !== src) embImg.src = src;
     embImg.hidden = false;
@@ -187,77 +189,293 @@
     const cur = Math.floor(v);
     items.forEach((it, i) => it.classList.toggle("on", i + 1 === cur));
   }
-  if (ruler) new ResizeObserver(() => { if (scanning || pull) measureRuler(); else if (rulerDp) placeRuler(rulerDp, "now"); }).observe(ruler);
+  if (ruler) new ResizeObserver(() => { if (calc.on) measureRuler(); else if (rulerDp) placeRuler(rulerDp, "now"); }).observe(ruler);
 
-  // ── analysing: like tuning a radio.  The ruler sweeps, and the number and the
-  // (grey) emblem are the ones under its pointer; the result pulls it in ──────
-  const dpInt = hud.querySelector(".px-dp-int"), dpDec = hud.querySelector(".px-dp-dec"), msdEls = [...hud.querySelectorAll(".px-msd, #danSecondaryVal")];
-  const MID = 11.8, SWING = 6.4;
-  let scanning = false, landPending = false, scanT0 = 0, scanPh = 0, scanIx = -1, dial = 0, pull = null, geoR = null, lastData = null, wave = 0;
-  function tune(v) {
-    dial = v;
-    if (geoR && geoR.h) track.style.transform = `translateY(${(geoR.h / 2 - (RULER_MAX - v) * geoR.step).toFixed(1)}px)`;
-    const [whole, rest] = v.toFixed(2).split(".");
-    dpInt.textContent = whole.padStart(2, "0"); dpDec.textContent = `.${rest}`;
+  // ── analysing: a radio looking for its station ───────────────────────────
+  // The ruler goes from dan to dan, and everything is a reading of it.  The emblem
+  // is a drum behind a magnifier, that turns with the ruler and clicks into each
+  // dan;  the numbers are what the pointer is at;  the ticks, how far it is into
+  // that dan.  Where the name was a pulse runs, with a beat every time the ruler
+  // gets somewhere.  The result pulls the ruler to its dan, the emblem lights up
+  // there, and the beat of that writes the name.
+  // (../calc/calc.js: when it starts, aims and lands)
+  const { fns: { lerp, smooth, part } } = window.Calc;
+  const HOP = 480, PULL = 300, IDLE_A = [141, 151, 173], IDLE_A2 = [93, 104, 128], LEAN = Math.tan(Math.PI / 9);      // the slant of the ticks
+  const dpInt = hud.querySelector(".px-dp-int"), dpDec = hud.querySelector(".px-dp-dec"), ticks = [...hud.querySelectorAll(".px-ticks i")];
+  const still = () => !canAnimateNow() || document.hidden || root.classList.contains("dan-away");
+  const reform = () => hud.dataset.mode === "reform";
+  const DPR = () => Math.max(1, Math.min(2, window.devicePixelRatio || 1)), fits = (c, w, h) => { const d = DPR(), W = Math.round(w * d), H = Math.round(h * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } };
+  // the ruler on a spring: v is where it is, in dans (1..21) or in the levels of the mode
+  const dial = { v: 11, vel: 0, goal: 11 };
+  let set = window.Calc.set(""), unit = 1, unit1 = 1, from = 11, hop = -1, ran = 0, level = 0;
+  let geoR = null, lastData = null, wave = 0, waveT0 = 0, burst = -1e9;
+  function spring(ms, k, c) {
+    for (; ms > 0; ms -= 4) { const h = Math.min(ms, 4) / 1000; dial.vel += (k * (dial.goal - dial.v) - c * dial.vel) * h; dial.v += dial.vel * h; }
   }
   const measureRuler = () => { geoR = track && ruler ? { h: ruler.clientHeight, step: step() } : null; };
-  function startScan() {
-    if (scanning) return;
-    scanning = true;
-    landPending = true;
-    pull = null;
-    scanT0 = performance.now();
-    scanPh = Math.asin(clamp(((dial || rulerDp || MID) - MID) / SWING, -1, 1));
-    scanIx = -1;
-    measureRuler();
-    if (track) track.style.transition = "none";
-    items.forEach((it) => it.classList.remove("on"));
-    hud.style.setProperty("--a", "141, 151, 173"); hud.style.setProperty("--a2", "93, 104, 128");
-    accent = [141, 151, 173]; accent2 = [93, 104, 128];
-    // the numbers of the map before are not this one's
-    for (const el of msdEls) if (/\d/.test(el.textContent)) { el.dataset.was = el.textContent; el.textContent = "--.--"; }
-    wake();
+  function tune() {
+    if (geoR && geoR.h && reform()) track.style.transform = `translateY(${(geoR.h / 2 - (RULER_MAX - clamp(dial.v, 0.6, 21.4)) * geoR.step).toFixed(1)}px)`;
   }
-  // once per frame, from the loop that draws everything
-  function scanStep(now) {
-    if (scanning && canAnimateNow()) {
-      const v = MID + SWING * Math.sin((now - scanT0) / 1000 * 1.75 + scanPh);
-      tune(v);
-      const i = clamp(Math.floor(v) - 1, 0, 19);
-      // (Reform, and the very first map; a text emblem of another mode stays)
-      if (i !== scanIx && (hud.dataset.mode === "reform" || hud.dataset.mode === "idle")) { scanIx = i; setEmblemImage(EMBLEMS[i]); }
-    } else if (pull) {
-      const u = clamp((now - pull.t0) / 720, 0, 1), c = 1.1, e = 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2;
-      if (u < 1) tune(pull.a + (pull.b - pull.a) * e);
-      else { const { b, text } = pull; pull = null; dial = b; [dpInt.textContent, dpDec.textContent] = text; if (rulerDp) placeRuler(rulerDp, "now"); }
+  // where a result is on it, and how much dp each step is worth there
+  function home(d) {
+    const dp = Number(d.dp) || 0, at = d.reformLabel ? -1 : window.Calc.place(d.emblem), v = at >= 0 ? at + 1.5 : clamp(dp, 1, 20.999);
+    return { v, unit: dp / v };
+  }
+  // the next station: far enough to be a trip, and with a dan in the middle of the glass
+  function hopTo() {
+    const n = set[1], far = n * (0.18 + Math.random() * 0.27), up = dial.v < n * 0.35 || (dial.v < n * 0.75 && Math.random() < 0.5);
+    dial.goal = clamp(Math.floor(dial.v + (up ? far : -far)), 1, n) + 0.32 + Math.random() * 0.36;
+  }
+
+  // the drum
+  const drum = $("px-flow"), dctx = drum.getContext("2d"), ghost = window.Calc.ghosts();
+  let geoD = null, drumMask = null;
+  function measureDrum() {
+    const cell = drum.parentElement, w = cell.clientWidth, h = cell.clientHeight;
+    geoD = w && h ? { w, h, e: emb.offsetWidth, x: emb.offsetLeft + emb.offsetWidth / 2, y: emb.offsetTop + emb.offsetHeight / 2 } : null;
+    drumMask = dctx.createLinearGradient(0, 0, 0, h || 1);
+    for (const [at, o] of [[0, 0], [0.2, 1], [0.8, 1], [1, 0]]) drumMask.addColorStop(at, `rgba(0,0,0,${o})`);
+  }
+  function drawDrum(op) {
+    drum.style.visibility = op > 0.004 && geoD ? "visible" : "hidden";
+    if (op <= 0.004 || !geoD) return;
+    fits(drum, geoD.w, geoD.h);
+    const d = drum.width / geoD.w, g = dctx, { e, x, y } = geoD, i0 = Math.floor(dial.v), f = dial.v - i0 - 0.5, p = 4 * f * f * f;
+    const size = e * (set[0] < 20 ? 1.087 : 1), R = e * 1.12, fast = part(Math.abs(dial.vel), 0, 26);        // (the cells of the sheet have a margin)
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, geoD.w, geoD.h);
+    g.imageSmoothingQuality = "medium";
+    for (let k = -2; k <= 2; k++) {
+      const n = i0 + k;
+      if (n < 1 || n > set[1]) continue;
+      const im = ghost(set[0] + n - 1);
+      if (!im) continue;
+      for (let m = fast > 0.06 ? 0 : 1; m < (fast > 0.06 ? 3 : 2); m++) {                 // fast: seen in three places at once
+        const a = (k - p + (m - 1) * fast * 0.2) * 0.98, c = Math.cos(a);
+        if (c <= 0.05) continue;
+        const s = size * lerp(0.7, 1, c), sy = s * Math.sqrt(c);
+        g.globalAlpha = op * 0.9 * c ** 2.4 * (m === 1 ? 1 - 0.45 * fast : 0.34 * fast);
+        g.drawImage(im, x - s / 2, y - Math.sin(a) * R - sy / 2, s, sy);
+      }
+    }
+    g.globalAlpha = 1;                                              // it goes out of sight before the edges
+    g.globalCompositeOperation = "destination-in"; g.fillStyle = drumMask; g.fillRect(0, 0, geoD.w, geoD.h); g.globalCompositeOperation = "source-over";
+  }
+
+  // the pulse in the place of the name
+  const trace = document.createElement("canvas"), tctx = trace.getContext("2d");
+  trace.className = "calc-over"; trace.style.zIndex = 3; trace.style.visibility = "hidden"; hud.append(trace);
+  let line = null, beats = [], swept = 0, cut = 0;                 // swept: how far it has run, in px;  cut: up to where the name is gone
+  const beatAt = (x) => 0.13 * Math.exp(-(((x + 0.62) / 0.16) ** 2)) + Math.exp(-((x / 0.09) ** 2)) - 0.42 * Math.exp(-(((x - 0.2) / 0.1) ** 2)) + 0.2 * Math.exp(-(((x - 0.72) / 0.2) ** 2));
+  function measureLine() {
+    const at = window.Calc.letters(nameEl, hud);
+    if (!at.length) { line = null; return; }
+    const z = at[at.length - 1], fs = parseFloat(getComputedStyle(nameEl).fontSize), x = at[0].x, w = Math.min(nameEl.offsetWidth, z.x + z.w - x);
+    line = { x, w, fs, wait: Math.min(hud.clientWidth - x - fs * 0.9, Math.max(w, fs * 7.5)), y: at[0].base - fs * 0.36, top: at[0].y, h: at[0].h };
+  }
+  function nameFrom(l, r) {                                        // shows it from l to r, with the slant
+    if (!line) return;
+    const s = nameEl.style, k = line.h * LEAN / 2;
+    if (l <= -k && r >= line.w + k) { s.clipPath = ""; s.visibility = ""; return; }
+    if (r - l < 0.5) { s.visibility = "hidden"; return; }
+    const X = (v, e) => `${(v + e).toFixed(1)}px`;
+    s.visibility = ""; s.clipPath = `polygon(${X(l, k)} -20%, ${X(r, k)} -20%, ${X(r, -k)} 120%, ${X(l, -k)} 120%)`;
+  }
+  function drawTrace(a, b) {
+    if (!line) return;
+    const g = tctx, { fs, y, top, h } = line, W = line.wait, pad = fs * 0.5, H = h + fs * 0.9, y0 = y - top + fs * 0.45, d = DPR();
+    trace.style.visibility = b !== null && b > 520 ? "hidden" : "visible";
+    if (b !== null && b > 520) return;
+    fits(trace, W + pad * 2 + fs, H);
+    trace.style.transform = `translate(${(line.x - pad).toFixed(1)}px, ${(top - fs * 0.45).toFixed(1)}px)`;
+    trace.style.width = `${W + pad * 2 + fs}px`; trace.style.height = `${H}px`;
+    g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W + pad * 2 + fs, H);
+    g.lineJoin = g.lineCap = "round";
+    const col = (o) => `rgba(${accent.map((v) => Math.round(255 + (v - 255) * 0.35)).join(",")},${o.toFixed(3)})`, unitX = fs * 0.62;
+    const height = (X) => { let v = 0; for (const q of beats) { const z = (X - q.x) / unitX; if (z > -1.4 && z < 1.7) v += q.s * beatAt(z); } return y0 - v * fs * 0.52; };
+    const stroke = (X0, X1, shift, op0, op1) => {                  // of the trace from X0 to X1, drawn at X - shift
+      if (X1 - X0 < 1) return;
+      const gr = g.createLinearGradient(pad + X0 - shift, 0, pad + X1 - shift, 0);
+      gr.addColorStop(0, col(op0)); gr.addColorStop(1, col(op1));
+      g.beginPath();
+      for (let X = X0; ; X = Math.min(X1, X + 1.5)) { g.lineTo(pad + X - shift, height(X)); if (X >= X1) break; }
+      g.strokeStyle = gr; g.lineWidth = Math.max(1.6, fs * 0.075); g.stroke();
+    };
+    const out = b === null ? 1 : b < 0 ? 1 : 1 - part(b, 0, 130);
+    if (out > 0) {
+      const n = Math.floor(swept / W), x = swept - n * W, gap = W * 0.16;
+      if (n > 0) stroke(swept - W + gap, n * W, (n - 1) * W, 0, 0.9 * out * (1 - x / W) ** 1.3);
+      stroke(n * W, swept, n * W, 0.9 * out * (1 - x / W) ** 1.3, out);
+      g.fillStyle = col(out); g.shadowColor = col(0.9 * out); g.shadowBlur = fs * 0.4 * d;
+      g.beginPath(); g.arc(pad + x, height(swept), Math.max(2, fs * 0.1), 0, 7); g.fill(); g.shadowBlur = 0;
+    }
+    if (b !== null && b >= 0) {                                    // the beat that writes the name
+      const u = part(b, 40, 380), X = (u * (2 - u)) * (line.w + fs * 0.6), op = u > 0 ? 1 - part(b, 360, 150) : 0;
+      if (op > 0) {
+        beats = [{ x: X - fs * 0.42, s: 1.15 * (1 - u * 0.5) }];
+        stroke(Math.max(0, X - fs * 2.6), X, 0, 0, op);
+        const k = H * LEAN / 2, z = fs * 0.7, gr = g.createLinearGradient(pad + X - z, 0, pad + X, 0);
+        gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(1, `rgba(255,255,255,${(0.24 * op * (1 - part(X, line.w - fs * 0.4, fs * 0.6))).toFixed(3)})`);
+        g.fillStyle = gr; g.beginPath(); g.moveTo(pad + X - z + k, fs * 0.45); g.lineTo(pad + X + k, fs * 0.45); g.lineTo(pad + X - k, H - fs * 0.45); g.lineTo(pad + X - z - k, H - fs * 0.45); g.fill();
+      }
+      nameFrom(-1e3, u >= 1 ? 1e4 : u > 0 ? X - fs * 0.1 : -1e3);
     }
   }
-  function stopScan() { scanning = false; }
+
+  const numbers = window.Calc.readout([dpInt, dpDec, $("danMetrics"), $("danSecondaryVal")], null, (el) => (
+    el === dpInt ? (v) => String(Math.floor(v + 1e-6)) : el === dpDec ? (v) => `.${String(Math.floor((v % 1) * 100 + 1e-6)).padStart(2, "0")}` : null));
+  const calc = window.Calc.timing({
+    still, wake: () => wake(),
+    begin() {
+      const h = lastData ? home(lastData) : { v: 11, unit: 1 }, now = performance.now(), going = hud.classList.contains("calc");
+      set = window.Calc.set(lastData && lastData.category);
+      if (!going) { dial.v = h.v; dial.vel = 0; }                  // else it goes on from where it is
+      unit = unit1 = h.unit || 1; from = Math.max(1, dial.v); hop = -1; ran = waveT0 = now; level = 0;
+      measureRuler(); measureDrum(); measureLine();
+      beats = []; swept = 0; cut = 0;
+      numbers.begin();
+      if (track) track.style.transition = "none";
+      items.forEach((it) => it.classList.remove("on"));
+      hud.style.setProperty("--a", trip(IDLE_A)); hud.style.setProperty("--a2", trip(IDLE_A2));
+      accent = IDLE_A; accent2 = IDLE_A2;
+      hud.classList.add("calc");
+      drops.fade();                                 // the last result's dots are not this map's
+    },
+    show(d) { apply(d, false); },
+    aim(d) {
+      apply(d, true);
+      const h = home(d);
+      dial.goal = h.v; unit1 = h.unit; measureRuler();
+      return PULL;
+    },
+    hit() {
+      hud.classList.remove("calc");
+      ticks.forEach((t) => { t.style.transform = t.style.opacity = ""; });
+      measureLine(); burst = performance.now();
+      land();
+    },
+    draw(now, a, b) {
+      const ms = Math.min(400, now - ran), t = b === null ? 0 : smooth(part(b, -PULL, PULL)); ran = now;
+      if (b === null) {
+        const i = Math.floor(a / HOP);
+        if (i !== hop) { hop = i; hopTo(); if (line) beats.push({ x: swept + line.wait * (a < 60 ? 0.62 : 0.2), s: 0.75 + Math.random() * 0.25 }); if (beats.length > 5) beats.shift(); }
+        spring(ms, 100, 17);
+      } else spring(ms, 300, 24);
+      const settled = b >= 0 && Math.abs(dial.goal - dial.v) < 0.004 && Math.abs(dial.vel) < 0.05;
+      tune(); drawDrum(b === null || b < 0 ? part(a, 0, 110) : 1 - part(b, 0, 170));
+      const dp = Math.max(0, dial.v * lerp(unit, unit1, t));
+      numbers.each((q) => {
+        if (q.el === dpInt || q.el === dpDec) return dp;
+        const seek = q.v0 ? q.v0 * (0.3 + 0.7 * dial.v / from) : 22 * dial.v / 11 * part(a, 0, 260);
+        return b === null || q.goal === null ? seek : lerp(seek, q.goal * (1 + 0.6 * (dial.v - dial.goal) / Math.max(1, dial.goal)), t);
+      });
+      if (b === null || b < 0) {
+        level += ((dial.v % 1) * 5 - level) * (1 - Math.exp(-ms / 90));                 // a needle with some weight
+        ticks.forEach((el, j) => {
+          const k = part(level - j, 0, 1) * part(a, 60, 200);
+          el.style.transform = `skewX(-20deg) scaleY(${(1 + 0.22 * k).toFixed(3)})`; el.style.opacity = (0.26 + 0.74 * k).toFixed(3);
+        });
+      }
+      if (line) {
+        swept += ms * line.wait * (1 / (HOP * 2) + (a < 700 ? Math.exp(-a / 170) / 230 : 0));      // the first time it sweeps the name away
+        if (b === null || b < 0) { cut = Math.max(cut, swept); nameFrom(cut, line.w + 1e3 * (cut < line.w)); }
+        drawTrace(a, b);
+      }
+      return b === null || b < 520 || !settled;
+    },
+    end() {
+      hud.classList.remove("calc");
+      numbers.end(); drawDrum(0);
+      trace.style.visibility = "hidden"; nameEl.style.clipPath = nameEl.style.visibility = "";
+      dial.vel = 0;
+      if (rulerDp) placeRuler(rulerDp, "now");
+      ticks.forEach((t) => { t.style.transform = t.style.opacity = ""; });
+    },
+    none() { applyLook(BRAND); },
+  });
+  // overlay.js marks the wait for a result with is-computing
+  let computing = false;
   new MutationObserver(() => {
-    if (hud.classList.contains("is-computing")) startScan();
-    else if (scanning) {                          // it ended without a result: back to the last one
-      stopScan();
-      for (const el of msdEls) if (el.dataset.was && !/\d/.test(el.textContent)) el.textContent = el.dataset.was;
-      if (lastData) { nameEl.textContent = lastData.danTitle; hud.querySelector(".px-tier-name").textContent = lastData.tierName; window.__danSkinData(lastData); }
-    }
-    if (rulerDp && !scanning && !pull) placeRuler(rulerDp, "now");     // L changed the layout
-    if (scanning || pull) measureRuler();
+    const on = hud.classList.contains("is-computing");
+    if (on !== computing) { computing = on; if (on) calc.start(); else calc.cancel(); }
+    const stage = hud.classList.contains("expanded");
+    if (stage === wasStage) return;                 // L changed the layout
+    wasStage = stage;
+    if (rulerDp) placeRuler(rulerDp, "now");
+    measureRuler(); picture.stop(); fitName();
+    calc.relayout();
     geo = null;
     fitDiff();
   }).observe(hud, { attributes: true, attributeFilter: ["class"] });
+  let wasStage = hud.classList.contains("expanded");
+
+  // a name longer than its room is made smaller ("TRANSCENDENCE I")
+  let nameFit = "";
+  function fitName() {
+    const key = `${hud.classList.contains("expanded")}|${nameEl.textContent}|${hud.dataset.mode}`;
+    if (key === nameFit) return;
+    nameFit = key;
+    nameEl.style.fontSize = "";
+    for (let k = 0; k < 4; k++) {                    // (the room grows a little as it shrinks)
+      const room = nameEl.clientWidth, need = nameEl.scrollWidth;
+      if (!room || need <= room) break;
+      nameEl.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(nameEl).fontSize) * Math.max(0.5, room / need) * 2 - 0.5) / 2}px`;
+    }
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { nameFit = ""; fitName(); });
+
+  // ── another map ──────────────────────────────────────────────────────────
+  // slats with the slant of the ticks open over the last picture, one after the
+  // other, and the lines of text are swept the same way
+  const SLATS = 7, ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+  const picture = window.Calc.card({
+    hud, bg: $("danBg"), still, bare: () => root.classList.contains("compat-transparent"), wake: () => wake(), ms: 820,
+    mix(c, w, h, A, B, u, k) {
+      const lean = h * LEAN, span = (w + lean) / SLATS, open = (i) => ease(part(u, (i / SLATS) * 0.46, 0.54)), o = (1 - ease(u)) * w * 0.035;
+      c.drawImage(A, 0, 0, w, h);
+      c.save(); c.beginPath();
+      for (let i = 0; i < SLATS; i++) {
+        const t = open(i), x = i * span, r = x + span * t + (t >= 1 ? 1 : 0);
+        if (t > 0) { c.moveTo(x, 0); c.lineTo(r, 0); c.lineTo(r - lean, h); c.lineTo(x - lean, h); c.closePath(); }
+      }
+      c.clip(); c.drawImage(B, -o * 2, -o * h / w, w + o * 2, h + (o * 2 * h) / w); c.restore();
+      c.lineWidth = 1.4 * k;
+      for (let i = 0; i < SLATS; i++) {                          // the light on the edge of each
+        const t = open(i), r = i * span + span * t;
+        if (t <= 0 || t >= 1) continue;
+        c.strokeStyle = `rgba(255,255,255,${(0.42 * Math.sin(Math.PI * t)).toFixed(3)})`;
+        c.beginPath(); c.moveTo(r, 0); c.lineTo(r - lean, h); c.stroke();
+      }
+    },
+  });
+  window.__danSkinBackground = (url) => picture.show(url);
+  const slant = (l, r) => `polygon(calc(${l} + 6px) -9px, calc(${r} + 6px) -9px, calc(${r} - 6px) calc(100% + 9px), calc(${l} - 6px) calc(100% + 9px))`;
+  window.Calc.lines([
+    { el: hud.querySelector(".px-title"), key: () => hud.querySelector(".px-title").textContent },
+    { el: hud.querySelector(".px-sub"), key: () => `${diffSrc ? diffSrc.textContent : ""}|${hud.querySelector(".px-artist").textContent}` },
+  ], {
+    moves: () => !still(), ms: [300, 560, 110, 60],
+    out: [{ clipPath: slant("-16px", "100% + 16px"), transform: "none" }, { clipPath: slant("100% + 15px", "100% + 16px"), transform: "translateX(16px)" }],
+    in: [{ clipPath: slant("-16px", "-15px"), transform: "translateX(-16px)" }, { clipPath: slant("-16px", "100% + 16px"), transform: "none" }],
+  });
 
   // ── the result lands ─────────────────────────────────────────────────────
   // Website "land": the emblem drops in bright and blurred, a light column,
-  // two rings, and dots burst out in the dan's colours.
+  // two rings, and dots burst out in the dan's colours.  The blur is drawn once, on
+  // a canvas over the emblem that fades: as a CSS filter it was worked out again in
+  // every frame, and without a graphics card that was too much.  Only transforms and
+  // opacities move here
+  const flash = $("px-flash");
   function land() {
     if (!canAnimateNow()) return;
     const E = { easing: "cubic-bezier(0.16, 1, 0.3, 1)" };
+    window.Calc.filtered(flash, embImg.hidden ? null : embImg, "blur(4px) brightness(2.3)", 1.5);
     emb.animate([
-      { transform: "scale(1.6)", filter: "blur(10px) brightness(2.6)", opacity: 0 },
-      { transform: "scale(0.9)", filter: "blur(0px) brightness(1.7)", opacity: 1, offset: 0.5 },
-      { transform: "scale(1.04)", filter: "brightness(1.15)", offset: 0.75 },
-      { transform: "scale(1)", filter: "none", opacity: 1 },
+      { transform: "scale(1.6)", opacity: 0 },
+      { transform: "scale(0.9)", opacity: 1, offset: 0.5 },
+      { transform: "scale(1.04)", offset: 0.75 },
+      { transform: "scale(1)", opacity: 1 },
     ], { duration: 720, easing: "ease-out" });
+    flash.animate([{ opacity: 1 }, { opacity: 0.95, offset: 0.25 }, { opacity: 0.4, offset: 0.55 }, { opacity: 0 }], { duration: 760, easing: "ease-out" });
     glow.animate([{ opacity: 1, transform: "scale(1.75)" }, { opacity: 0.38, transform: "scale(1)" }], { duration: 950, ...E });
     beam.animate([
       { opacity: 0, transform: "scaleY(0.2)" },
@@ -277,12 +495,10 @@
 
   // ── data from overlay.js (_updateProposalsSkin) ──────────────────────────
   let lastKey = "";
-  window.__danSkinData = (d) => {
-    if (!d) return;
-    const wasScanning = scanning || landPending;
-    lastData = d;
-    stopScan();
-    landPending = false;
+  window.__danSkinData = (d) => { if (d && !calc.result(d)) apply(d, false); };
+  // landing: the ruler is on its way to it (calc.aim), and land() comes when it gets there
+  function apply(d, landing) {
+    lastData = d; ghost.of(d.category);
     const cat = String(d.category || "");
     const label = String(d.reformLabel || "");
     const mode = label ? "reform" : /7K/.test(cat) ? "7k" : /LN/.test(cat) ? "ln" : "other";
@@ -298,7 +514,7 @@
       setEmblemImage(`emblems/d${+num[1]}.png`);
     } else {
       applyLook(lookFromPalette(d.palette));
-      setEmblemText(d.symbol);
+      if (d.emblem) setEmblemImage(d.emblem); else setEmblemText(d.symbol);
     }
     setMarks(d.tierCount, label);
     const lv = mode === "reform" ? window.DanLevels.level(Number(d.dp) || 1) : null;
@@ -307,32 +523,29 @@
       reform: !!lv, dp: Number(d.dp) || 0, q,
       title: String((lv && lv.i >= 10 ? label : d.danTitle) || "").toUpperCase(), sub: String(d.tierName || "").toUpperCase(),
       ...(lv ? { img: window.DanLevels.image(lv.i), look: window.DanLevels.LOOK[lv.i] }
-        : { text: d.symbol, look: { a: `rgb(${trip(accent)})`, stops: gStops.map(([o, c]) => `${c} ${Math.round(o * 100)}%`).join(", "), fx: "shine" } }),
+        : { img: d.emblem || "", text: d.symbol, look: { a: `rgb(${trip(accent)})`, stops: gStops.map(([o, c]) => `${c} ${Math.round(o * 100)}%`).join(", "), fx: "shine" } }),
     };
+    const modEl = $("px-mod");                   // the rate, in the colour of its mod
+    modEl.textContent = String(d.mod || "");
+    modEl.dataset.mod = /^(DT|NC|HT)/.exec(modEl.textContent)?.[0] || "";
     const catEl = $("ui-category");
     if (catEl) catEl.textContent = cat.replace(/\s*4K$/, "").replace(/^7K MANIA$/, "7K");
     const key = `${mode}|${label || d.danTitle}|${cat}`;
     if (mode === "reform") {
       rulerDp = Number(d.dp) || 1;
-      if (!wasScanning || !canAnimateNow()) placeRuler(rulerDp, "glide");
+      if (!landing) placeRuler(rulerDp, "glide");
     } else rulerDp = 0;
-    if (wasScanning && dial && canAnimateNow()) {      // the number and the ruler, pulled in together
-      const cur = clamp(Math.floor(rulerDp), 1, 20);
-      if (rulerDp) items.forEach((it, i) => it.classList.toggle("on", i + 1 === cur));
-      measureRuler();
-      pull = { a: dial, b: rulerDp ? clamp(rulerDp, 1, 20.999) : Number(d.dp) || 0, t0: performance.now(), text: [dpInt.textContent, dpDec.textContent] };
-      nameEl.animate([{ clipPath: "inset(-8% 100% -8% 0)" }, { clipPath: "inset(-8% -2%)" }], { duration: 560, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
-      wake();
-    } else { pull = null; dial = Number(d.dp) || 0; }
-    if (wasScanning || key !== lastKey) land();
+    fitName();
+    items.forEach((it, i) => it.classList.toggle("on", !!rulerDp && i + 1 === clamp(Math.floor(rulerDp), 1, 20)));
+    if (!landing && key !== lastKey) land();
     lastKey = key;
     fitDiff();
-  };
+  }
 
   // ── the end of a play: result and the dan it was played at (../result/) ──
   const splash = window.ResultSplash.create(hud);
   let mapSpec = null;          // the map's dan as the splash draws it
-  window.__danSkinResult = (r) => splash.show({ ...r, map: scanning ? null : mapSpec });
+  window.__danSkinResult = (r) => splash.show({ ...r, map: calc.busy ? null : mapSpec });
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
@@ -397,8 +610,9 @@
   const KICK = B.map((b, i) => (b.mid > 40 && b.mid < 140 ? i : -1)).filter((i) => i >= 0);
   const BASS = B.map((b, i) => (b.mid < 160 ? i : -1)).filter((i) => i >= 0);
   const db = new Float32Array(N), avg = new Float32Array(N).fill(-200), shown = new Float32Array(N);
-  let ceil = -60, eP = 0, fm = 0, fv = 0, top = 1e-4, last = -1e9, kick = 0, ringIx = 0;
-  let raf = 0, prev = 0, decay = 0.13, lightGain = 1;
+  let ceil = -60, eP = 0, fm = 0, fv = 0, top = 1e-4, last = -1e9, kick = 0, ringIx = 0;      // kick: the pulse now, 0..1
+  let lightGain = 1;
+  const swell = window.BeatGrid.swell(), anim = window.BeatGrid.loop(frame);
 
   // Rendering lands on screen about a frame after it is drawn
   const PAINT_MS = 12;
@@ -460,8 +674,8 @@
   const beatGrid = window.BeatGrid.create({
     offsetMs, dataset: hud.dataset,
     onPulse: (b) => {
-      decay = b.decay; lightGain = b.light;
-      kick = Math.max(kick, b.s);
+      lightGain = b.light;
+      swell.hit(b.at, b.s, b.gap);
       if (b.ring) ringOut(b.s);
     },
   });
@@ -469,11 +683,12 @@
   const drops = window.Drops.create({
     before: hud.querySelector(".px-ruler"), offsetMs, wake: () => wake(), look: () => gStops.map(([, c]) => c),
     onDrop: (s) => {
-      decay = 0.32; lightGain = 1;
-      kick = Math.max(kick, s);
+      lightGain = 1;
+      swell.hit(performance.now(), s, 900);
       ringOut(s);
-      emb.animate([{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.06 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
-        { duration: 640, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+      // on top of the pulse, which goes on under it
+      emb.animate([{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.05 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
+        { duration: 640, easing: "cubic-bezier(0.16, 1, 0.3, 1)", composite: "add" });
     },
   });
   const inPlay = () => beatGrid.clock.state === 2 && beatGrid.clock.playing;
@@ -516,8 +731,8 @@
     beatGrid.heard(now);
     // the chart's timing places the pulses; when the song stops, nothing pulses
     if (beatGrid.planned()) return;
-    decay = 0.13; lightGain = 1;
-    kick = Math.max(kick, s);
+    lightGain = 1;
+    swell.hit(performance.now(), s);
     if (s > 0.6) ringOut(s);
   }
 
@@ -533,7 +748,7 @@
     D = Math.min(2, pw / cw);            // 2x is plenty for soft bars; keeps 4K cheap
     W = cw; H = ch; geo = null;
     cv.width = Math.round(cw * D); cv.height = Math.round(ch * D);
-    if (!raf) draw();
+    if (!anim.on) draw();
   }).observe(cv);
 
   // Fumen's "spectrum" style: 64 mirrored bars (bass in the middle, highs to
@@ -542,7 +757,7 @@
   // reflection under the base.  Plus the website's flash on every kick.
   const SIDE = 32;                                  // bars per side (64 in all)
   const lv = new Float32Array(SIDE), peaks = new Float32Array(SIDE), falls = new Float32Array(SIDE);
-  let barGrad = null, reflGrad = null, flashGrad = null, gradKey = "", geo = null;
+  let barGrad = null, reflGrad = null, gradKey = "", geo = null;
   function resample() {
     for (let j = 0; j < SIDE; j++) {
       const a = (j * N) / SIDE, z = ((j + 1) * N) / SIDE;
@@ -550,11 +765,11 @@
       for (let i = Math.floor(a); i < Math.ceil(z) && i < N; i++) v = Math.max(v, shown[i]);
       lv[j] = v;
     }
-    // analysing: a wave runs along the bars, out from the middle
-    if (wave > 0.01) {
-      const at = ((performance.now() - scanT0) / 900) % 1.35 - 0.15;
-      for (let j = 0; j < SIDE; j++) lv[j] = Math.max(lv[j], wave * 0.75 * Math.exp(-90 * (j / SIDE - at) ** 2));
-    }
+    // analysing: a wave runs along the bars, out from the middle;  the result sends a high one
+    const t = performance.now(), one = (at, h, w) => { for (let j = 0; j < SIDE; j++) lv[j] = Math.max(lv[j], h * Math.exp(-w * (j / SIDE - at) ** 2)); };
+    if (wave > 0.01) for (const p of [0, 0.5]) one(((t - waveT0) / (HOP * 2) + p) % 1 * 1.3 - 0.12, wave * 0.72, 90);       // one with each beat
+    const u = (t - burst) / 760;
+    if (u < 1) one(u * 1.2, (1 - u) ** 0.7, 46);
   }
   function draw(dt = 0) {
     if (!ctx || !W || !H) return;
@@ -577,16 +792,6 @@
       reflGrad = ctx.createLinearGradient(0, base, 0, base + maxH * 0.35);
       reflGrad.addColorStop(0, `rgba(${r2},${g2},${b2},0.28)`);
       reflGrad.addColorStop(1, `rgba(${r2},${g2},${b2},0)`);
-      flashGrad = ctx.createRadialGradient(W / 2, H, 0, W / 2, H, Math.max(W, H) * 0.8);
-      flashGrad.addColorStop(0, `rgba(${r},${g},${b},0.30)`);
-      flashGrad.addColorStop(0.55, `rgba(${r},${g},${b},0.09)`);
-      flashGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-    }
-    // (text only has no panel for the flash to light)
-    if (beatOn() && kick > 0.01 && !root.classList.contains("compat-transparent-text")) {
-      ctx.globalAlpha = kick;
-      ctx.fillStyle = flashGrad; ctx.fillRect(0, 0, W, H);
-      ctx.globalAlpha = 1;
     }
     if (!barsOn() || maxH <= 2) return;
     resample();
@@ -630,27 +835,34 @@
   }
   const peaksMoving = () => { for (let j = 0; j < SIDE; j++) if (peaks[j] > 0.002) return true; return false; };
 
-  let lastK = -1;
+  let lastK = -1, beatsAt = -1e9;
+  const flashEl = $("px-kick");
+  new ResizeObserver(() => { const w = hud.clientWidth, h = hud.clientHeight; if (h) flashEl.style.setProperty("--kr", `${Math.round(80 * Math.max(w, h) / h)}%`); }).observe(hud);
+  // the parts of the background have a layer each only while they pulse (skin.css)
+  function pulsing(now) {
+    if (kick > 0) beatsAt = now;
+    const on = now - beatsAt < 2500;
+    if (on !== hud.classList.contains("beats")) hud.classList.toggle("beats", on);
+    return on;
+  }
   const paintBg = window.BeatGrid.background({ art, scrim, light });
   function applyBeat() {
     paintBg(kick * (canAnimateNow() ? 1 : 0.3), window.BeatGrid.bgPower(), lightGain);
     const k = beatOn() ? kick * (canAnimateNow() ? 1 : 0.3) : 0;
     if (Math.abs(k - lastK) < 0.004) return;
     lastK = k;
+    flashEl.style.opacity = k < 0.01 ? "" : (0.85 * k).toFixed(3);          // from the bottom, over the whole card
     if (k < 0.004) {
       emb.style.transform = ""; glow.style.opacity = ""; glow.style.transform = "";
       return;
     }
-    emb.style.transform = `scale(${(1 + 0.075 * k).toFixed(4)})`;
+    emb.style.transform = `scale(${(1 + 0.085 * k).toFixed(4)})`;
     glow.style.opacity = (0.38 + 0.6 * k).toFixed(3);
     glow.style.transform = `scale(${(1 + 0.2 * k).toFixed(4)})`;
   }
 
-  function frame(now) {
-    raf = 0;
-    if (document.hidden) { kick = 0; applyBeat(); return; }
-    const dt = Math.min(0.1, (now - prev) / 1000) || 0.016;
-    prev = now;
+  function frame(now, dt) {
+    if (document.hidden) { swell.stop(); kick = 0; applyBeat(); calc.step(now); picture.stop(); return false; }
     const t = showTime();
     // the latest frame whose moment has come, and the next one
     while (queue.length > 1 && queue[1].at <= t) queue.shift();
@@ -673,26 +885,22 @@
       const k = Math.exp(-dt / 0.25);
       for (let i = 0; i < N; i++) shown[i] *= k;
     }
-    kick *= Math.exp(-dt / decay);
-    if (kick < 0.002) kick = 0;
     const beating = beatOn() || bgOn();
     if (beating) beatGrid.step(now); else beatGrid.forget();
     drops.step(beatGrid.songNow(), inPlay());
-    scanStep(now);
-    wave = scanning && canAnimateNow() ? Math.min(1, wave + dt * 4) : Math.max(0, wave - dt * 5);
+    kick = swell.at(now);
+    const counting = calc.step(now), melts = picture.draw(now);
+    wave = calc.busy ? Math.min(1, wave + dt * 4) : Math.max(0, wave - dt * 5);
+    const pulses = pulsing(now);
     applyBeat();
     draw(dt);
-    let any = (scanning && canAnimateNow()) || pull || wave > 0 || kick > 0 || drops.active() || (drops.planned() && inPlay()) || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
+    let any = counting || melts || pulses || wave > 0 || now - burst < 760 || kick > 0 || drops.active() || (drops.planned() && inPlay()) || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
     if (!any) for (let i = 0; i < N; i++) if (shown[i] > 0.002) { any = true; break; }
-    if (any) raf = requestAnimationFrame(frame);
-    else if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
+    if (!any && ctx) ctx.clearRect(0, 0, cv.width, cv.height);
+    return any;
   }
-  function wake() {
-    if (raf || document.hidden) return;
-    prev = performance.now();
-    raf = requestAnimationFrame(frame);
-  }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && (queue.length || beatGrid.active() || scanning || pull)) wake(); });
+  function wake() { if (!document.hidden) anim.wake(); }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) { calc.step(performance.now()); picture.stop(); } else if (queue.length || beatGrid.active() || calc.on) wake(); });
 
   // Tell Python this page draws the spectrum (it computes it only on demand)
   async function askSpectrum() {

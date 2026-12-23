@@ -73,6 +73,7 @@ SPEC_SPLIT     = 400.0
 SPEC_LONG      = 2048
 SPEC_SHORT     = 1024
 SPEC_FLOOR_DB  = -160.0
+HITS_MS        = 20    # spacing of the hits of a song (_song_hits)
 
 # RMS silence gate: chunks below this level are treated as silence.
 # Calibrated for 16-bit audio normalised to [-1, 1].  Music is typically
@@ -92,6 +93,7 @@ class AudioVisualizer:
         self._ref_rms: float = MIN_REF_RMS   # song-level reference set at load time
         self._loaded_md5: str | None = None
         self._loading_md5: str | None = None  # md5 currently being fetched
+        self._failed_md5: str | None = None   # last md5 without audio
 
         self._lock = threading.Lock()
 
@@ -181,9 +183,6 @@ class AudioVisualizer:
 
     # ── map change: clear immediately, load in background ────────────
     def _trigger_load(self, md5: str, estado_global: dict):
-        if estado_global.get("game") == "etterna":
-            return
-
         self._loading_md5 = md5
 
         # Wipe old samples right now so the render loop shows silence
@@ -199,13 +198,15 @@ class AudioVisualizer:
 
     def _load_audio(self, md5: str, estado_global: dict):
         try:
-            if estado_global.get("game") == "etterna" or _FFMPEG_PATH is None:
-                return   # ffmpeg disabled in Etterna mode or not available
+            if _FFMPEG_PATH is None:
+                return   # ffmpeg not available
 
             audio_path = estado_global.get("audio_path", "")
             use_file = bool(audio_path and os.path.isfile(audio_path))
             audio_content = None
             if not use_file:
+                if estado_global.get("game") == "etterna":
+                    return   # tosu only knows osu!'s song
                 try:
                     resp = requests.get(TOSU_AUDIO_URL, timeout=10, proxies={"http": None, "https": None})
                     if resp.status_code == 200:
@@ -271,6 +272,8 @@ class AudioVisualizer:
         except Exception:
             pass
         finally:
+            if self._loaded_md5 != md5:
+                self._failed_md5 = md5
             if self._loading_md5 == md5:
                 self._loading_md5 = None
 
@@ -386,7 +389,8 @@ class AudioVisualizer:
                   parts are calm (the pulses of the skins)
           energy  low end + everything + highs, each against the song's own
                   average, x100: where it jumps, the song drops (beat/drops.js)
-        In small blocks: about 0.3 s and 2 MB of work for a 7 minute song, once."""
+          hits    how hard the drums hit, every hits_ms (_song_hits)
+        In small blocks: under a second and 2 MB of work for a 7 minute song, once."""
         with self._lock:
             samples = self._samples
         if samples is None or len(samples) < SPEC_LONG:
@@ -413,7 +417,40 @@ class AudioVisualizer:
         for row, weight in zip(cols, (0.4, 0.4, 0.2)):
             v = np.log1p(row / (float(np.percentile(row, 95)) + 1e-9) * 20)
             energy += weight * (v - v.mean()) / (v.std() + 1e-6)
-        return {"low": low, "energy": np.rint(energy * 100).astype(int).tolist()}
+        return {"low": low, "energy": np.rint(energy * 100).astype(int).tolist(),
+                "hits": self._song_hits(samples), "hits_ms": HITS_MS}
+
+    @staticmethod
+    def _song_hits(samples) -> str:
+        """How suddenly the kick (40-130 Hz) and the snare (1.5-7 kHz) get louder,
+        next to the hardest hits within a few seconds: one character per HITS_MS,
+        0 to z.  The pulses use it to know which beats the song really plays
+        (beat/pulse-plan.js)."""
+        n, half = 512, HITS_MS / 2                         # looked at twice per step
+        bw = SAMPLE_RATE / n
+        count = int((len(samples) - n) / SAMPLE_RATE * 1000 / half)
+        if count < 200:
+            return ""
+        starts = (np.arange(count) * half * SAMPLE_RATE / 1000).astype(np.int64)
+        win = (np.hanning(n) * _INV_I16).astype(np.float32)
+        s0, s1 = int(1500 / bw), int(7000 / bw)
+        loud = np.empty((2, count), dtype=np.float32)
+        for i in range(0, count, 256):
+            mag = np.abs(np.fft.rfft(samples[starts[i:i + 256, None] + np.arange(n)[None, :]] * win, axis=1))
+            loud[0, i:i + 256] = np.sqrt((mag[:, 1:4] ** 2).sum(axis=1))
+            loud[1, i:i + 256] = np.sqrt((mag[:, s0:s1] ** 2).sum(axis=1))
+        rise = np.zeros_like(loud)
+        rise[:, 2:-2] = np.maximum(0, loud[:, 4:] - loud[:, :-4])          # over 40 ms
+        block = int(1000 / half)                           # the hardest hit of each second, and of the 3 around it
+        total = np.zeros(count, dtype=np.float32)
+        for row, weight in zip(rise, (1.0, 0.6)):
+            top = np.array([row[i:i + block].max() for i in range(0, count, block)])
+            near = np.array([top[max(0, i - 3):i + 4].max() for i in range(len(top))])
+            total += weight * row / np.maximum(np.repeat(near, block)[:count], top.max() * 0.12 + 1e-9)
+        lead = int(round(n / 2 / SAMPLE_RATE * 1000 / half))               # centred windows
+        total = np.concatenate([np.zeros(lead, dtype=np.float32), total])
+        total = total[:len(total) // 2 * 2].reshape(-1, 2).max(axis=1)
+        return "".join("0123456789abcdefghijklmnopqrstuvwxyz"[v] for v in np.minimum(35, total * 35).astype(int).tolist())
 
     # ── push to JS ───────────────────────────────────────────────────
     def _push(self, window, bands: list[float] | None, active: bool,

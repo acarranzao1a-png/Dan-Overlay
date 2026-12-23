@@ -87,6 +87,27 @@ def parse_osu(path: str) -> dict | None:
             "grid": grid, "effects": effects}
 
 
+def parse_sm(path: str, chart: str) -> dict | None:
+    """The same as parse_osu for a chart of an Etterna simfile: its beats come
+    from the file's own BPMs and stops.  It has no breaks and no kiai."""
+    try:
+        try:
+            from etterna.sm_parser import parse_simfile
+        except ImportError:
+            from sm_parser import parse_simfile
+        parsed = parse_simfile(path, difficulty=chart)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("course_data: cannot read %s: %s", path, exc)
+        return None
+    if parsed.get("rejected") or not parsed.get("notes"):
+        return None
+    ends = {(e["time_ms"], e["col"]): e["ln_end_ms"]
+            for e in parsed["note_events"] if e["event_type"] == "ln_start"}
+    notes = sorted((t, ends.get((t, col), t)) for t, col in parsed["notes"])
+    return {"version": "", "notes": notes, "breaks": [], "reds": [],
+            "grid": parsed.get("timing") or [], "effects": []}
+
+
 def _kiai(effects, last_ms) -> list[list[int]]:
     """Kiai sections (the mapper's own marks for the loud parts) as [start, end]."""
     out, start = [], None
@@ -227,7 +248,7 @@ def build_course(info: dict) -> dict:
 
 
 class CourseData:
-    """Sends COURSE_DATA for every selected map (osu!mania .osu files)."""
+    """Sends COURSE_DATA for every selected map (.osu, and Etterna's .sm / .ssc)."""
 
     def __init__(self, event_bus):
         self._bus = event_bus
@@ -239,21 +260,23 @@ class CourseData:
     def _on_map_changed(self, map_info):
         md5 = getattr(map_info, "md5", "") or ""
         path = getattr(map_info, "path", "") or ""
-        game = getattr(map_info, "game", "osu") or "osu"
+        # a simfile holds several charts: which one is selected
+        chart = getattr(map_info, "chart_id", "") or getattr(map_info, "version", "") or ""
         with self._lock:
             self._gen += 1
             gen = self._gen
         # Always from a thread: the page gets the map first, then this
-        threading.Thread(target=self._work, args=(gen, md5, path, game),
+        threading.Thread(target=self._work, args=(gen, md5, path, chart),
                          daemon=True, name="course-data").start()
 
-    def _work(self, gen, md5, path, game):
+    def _work(self, gen, md5, path, chart):
         data = None
-        if game == "osu" and path.lower().endswith(".osu"):
+        kind = path.lower().rpartition(".")[2]
+        if kind in ("osu", "sm", "ssc"):
             with self._lock:
                 data = self._cache.get(md5)
             if data is None:
-                info = parse_osu(path)
+                info = parse_osu(path) if kind == "osu" else parse_sm(path, chart)
                 if info is not None:
                     try:
                         data = build_course(info)

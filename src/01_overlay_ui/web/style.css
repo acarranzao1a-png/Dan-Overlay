@@ -829,9 +829,11 @@ html, body {
   background:      rgba(8, 10, 18, 0.80);
   backdrop-filter: blur(3px);
   opacity:         0;
+  visibility:      hidden;          /* only transparent, its blur was still drawn in every frame */
   pointer-events:  none;
 }
 .mode-announce.is-visible {
+  visibility: visible;
   animation: modeAnnounceAnim 1.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .mode-announce-label {
@@ -1850,12 +1852,15 @@ html, body {
   background:      rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(6px);
   opacity:         0;
+  visibility:      hidden;          /* only transparent, its blur was still drawn in every frame */
   pointer-events:  none;
-  transition:      opacity 180ms ease;
+  transition:      opacity 180ms ease, visibility 0s linear 180ms;
 }
 
 .cfg-overlay.is-open {
   opacity:        1;
+  visibility:     visible;
+  transition-delay: 0s;
   pointer-events: auto;
 }
 
@@ -2004,6 +2009,25 @@ html, body {
 .cfg-select:focus     { outline: none; border-color: var(--dan-primary); }
 .cfg-select option    { background: #1a1e2e; color: var(--text-main); }
 
+/* which sizes move together (look-options.js, linker) */
+.cfg-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.cfg-links .cfg-label { width: 160px; white-space: normal; }
+.cfg-chip {
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.cfg-chip:hover { border-color: rgba(255, 255, 255, 0.3); color: var(--text-main); }
+.cfg-chip[aria-pressed="true"] { background: var(--dan-primary); border-color: var(--dan-primary); color: #0b0e16; }
+.cfg-chip:focus-visible { outline: 2px solid var(--dan-primary); outline-offset: 2px; }
+
 .cfg-section-hint {
   font-size:  11px;
   color:      var(--text-dim);
@@ -2083,7 +2107,7 @@ html, body {
   flex-shrink:     0;
 }
 
-/* ── Toggle switch (green screen) ──────────────────────── */
+/* ── Toggle switch ──────────────────────── */
 .cfg-toggle {
   position:    relative;
   display:     inline-flex;
@@ -2125,58 +2149,6 @@ html, body {
 .cfg-toggle:focus-within .cfg-toggle-track {
   outline: 2px solid var(--dan-primary);
   outline-offset: 2px;
-}
-
-/* ── Green screen mode ──────────────────────────────────── */
-#danPanel.green-screen {
-  background: #00ff00 !important;
-}
-#danPanel.green-screen .dan-scrim,
-#danPanel.green-screen .dan-line,
-#danPanel.green-screen .dan-gradient {
-  display: none !important;
-}
-
-/* ── Green screen Chroma-Key Optimizations ──────────────── */
-/* 1. Remove all shadows (they blend with green and leave halos) */
-#danPanel.green-screen * {
-  text-shadow: none !important;
-  box-shadow: none !important;
-}
-
-/* 2. Hide blurred glow layers entirely (cannot be cleanly keyed) */
-#danPanel.green-screen .c2-dan-name::before,
-#danPanel.green-screen .c2-dan-name::after,
-#danPanel.green-screen .dan-name::before,
-#danPanel.green-screen .dan-name::after,
-#danPanel.green-screen .splash-title::before,
-#danPanel.green-screen .splash-title::after {
-  display: none !important;
-}
-
-/* 3. Force small, translucent text to be solid and opaque */
-#danPanel.green-screen .c2-artist,
-#danPanel.green-screen .c2-map-meta,
-#danPanel.green-screen .c2-duration,
-#danPanel.green-screen .c2-chart-family,
-#danPanel.green-screen .c2-sep,
-#danPanel.green-screen .map-artist,
-#danPanel.green-screen .map-stats,
-#danPanel.green-screen .msd-label,
-#danPanel.green-screen .mode-announce-label {
-  color: #ffffff !important;
-  opacity: 1 !important;
-  font-weight: 800 !important;
-}
-
-/* 4. Force semi-transparent backgrounds to solid colors */
-#danPanel.green-screen .c2-dan-sub,
-#danPanel.green-screen .dan-sub,
-#danPanel.green-screen .mod-badge,
-#danPanel.green-screen .scoring-mode-badge {
-  background: #111111 !important;
-  border-color: #333333 !important;
-  color: #ffffff !important;
 }
 
 .cfg-btn {

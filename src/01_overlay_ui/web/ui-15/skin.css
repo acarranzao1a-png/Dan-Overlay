@@ -1,0 +1,95 @@
+/* ==========================================================================
+   UI-15: JOSH TYPE SHIT V2  (DanOverlay 4.0)
+
+   The dan over the map's picture, to fill a stream or a scene in OBS: MSD on
+   top, the dan in capitals, its sublevel in a dark pill and the dan's emblem
+   large behind them.  Nothing else: no frame, no map name.
+
+   One layout for every size.  skin.js measures the page and sets --t (a
+   hundredth of its height, less in a narrow one), so everything keeps its
+   proportions and stays centred, also with the sizes of Settings > Visual.
+   No container units nor color-mix: OBS 29 and 30 bring a browser without them.
+   ========================================================================== */
+
+:root {
+  --a: #ff6a3d;
+  --ink: #06080e;
+  --disp: 'Archivo', 'Arial Black', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body { width: 100%; height: 100%; }
+body {
+  background-color: transparent !important;
+  color: #fff;
+  font-family: 'Archivo', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', system-ui, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+#overlay { width: 100%; height: 100%; padding: 0; background: transparent; }
+
+.jt { position: relative; width: 100%; height: 100%; overflow: hidden; isolation: isolate; background: #070a13; }
+html.compat-transparent .jt { background: transparent; }
+
+/* ── the picture, already cropped, blurred and shaded by skin.js ──────── */
+.jt-pic, .jt-melt, .jt-text { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.jt-pic canvas, .jt-melt canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.jt.bare .jt-pic { display: none; }                         /* transparent */
+.jt-melt canvas { visibility: hidden; }
+
+/* ── the emblem ───────────────────────────────────────────────────────── */
+.jt-logo { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.jt-logo canvas { position: absolute; }
+.jt-halo, .jt-ring { position: absolute; border-radius: 50%; opacity: 0; pointer-events: none; }
+.jt-ring { visibility: hidden; }
+.jt.go .jt-ring { will-change: transform, opacity; }
+/* layers only for what moves: with the pulses off the page is one still picture */
+.jt.beat #jt-emb, .jt.beat .jt-halo, .jt.beat-bg #jt-art, .jt.beat-bg #jt-shade { will-change: transform, opacity; }
+
+/* ── the text ─────────────────────────────────────────────────────────── */
+.jt-text { font-family: var(--disp); font-weight: 900; font-stretch: 125%; text-transform: uppercase; }
+.jt-text > * { position: absolute; left: 50%; top: 0; }
+/* a letter: its dark edge below, its colour above */
+.jt-text .o { -webkit-text-stroke: calc(var(--fs) * .115) var(--ink); color: var(--ink); stroke-linejoin: round; }
+.jt-text .o, .jt-text .f, .jt-text .w { grid-area: 1 / 1; white-space: pre; line-height: 1; }
+.jt.go .lt, .jt.go .sl, .jt.go .bar { will-change: transform, opacity; }
+
+.jt-msd { --fs: calc(9.4 * var(--tm)); font-size: var(--fs); display: flex; align-items: flex-start; }
+.jt-msd .rl { position: relative; display: block; height: 1.3em; line-height: 1.3em; overflow: hidden; margin: 0 -.05em; padding: 0 .05em; }
+.jt-msd .rl.d {
+  width: calc(.735em + .1em);
+  -webkit-mask-image: linear-gradient(transparent 3%, #000 20%, #000 80%, transparent 97%);
+  mask-image: linear-gradient(transparent 3%, #000 20%, #000 80%, transparent 97%);
+}
+.jt-msd .rl.none { display: none; }
+.jt-msd .sl { position: absolute; left: 0; right: 0; top: 0; display: grid; justify-items: center; }
+.jt-msd .c { display: grid; justify-items: center; }
+.jt-msd .o, .jt-msd .f { line-height: 1.3em; }
+.jt-msd .un { --fs: calc(5.26 * var(--tm)); font-size: .56em; display: grid; margin-left: .22em; letter-spacing: .02em; }
+.jt-msd .un > * { line-height: 2.846em; }                   /* on the number's baseline */
+.jt-msd .un .f { color: var(--a); }
+
+.jt-name { width: 0; height: 0; }
+.jt-name .word {
+  position: absolute; left: 0; top: 0; display: flex; width: max-content; transform: translate(-50%, -50%);
+  font-size: var(--fs); line-height: 1; letter-spacing: .012em; white-space: pre;
+  filter: drop-shadow(0 .05em .09em rgba(3, 5, 12, .55));
+}
+.jt.lite.go .jt-name .word { filter: none; }                /* no graphics card: worked out once it rests */
+.jt-name .lt { display: grid; flex: none; }
+.jt-name .lt .f { background-image: linear-gradient(90deg, var(--loop)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* at rest the colours run: skin.js draws the letters over these, on a canvas */
+.jt-flow { position: absolute; visibility: hidden; pointer-events: none; }
+.jt.flow .jt-flow { will-change: transform; }
+.jt.flow .jt-flow { visibility: visible; }
+.jt.flow .jt-text :is(.f, .tx) { visibility: hidden; }
+.jt-name .lt .w { color: #fff; }
+.jt-name .bar { position: absolute; left: 0; top: 0; border-radius: 9em; visibility: hidden; }
+
+.jt-tier { --fs: calc(6.2 * var(--tt)); font-size: var(--fs); height: 1.62em; }
+.jt-tier .bx {
+  position: absolute; left: 50%; top: 50%; border-radius: .42em; overflow: hidden; background: rgba(6, 8, 14, .62);
+  box-shadow: inset 0 0 0 .05em var(--edge, #8a94ad), 0 0 0 .055em var(--ink), 0 .12em .4em rgba(3, 5, 12, .5);
+}
+.jt-tier .bx b { position: absolute; top: 0; bottom: 0; width: 34%; opacity: 0; background: linear-gradient(90deg, transparent, #fff, transparent); }
+.jt-tier .tx { position: absolute; left: 50%; top: 50%; white-space: nowrap; letter-spacing: .06em; line-height: 1; color: #fff; }

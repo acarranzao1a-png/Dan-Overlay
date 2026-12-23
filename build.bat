@@ -110,6 +110,10 @@ if not exist "src\01_overlay_ui\web\ui-14\index.html" (
     echo [ERROR] Missing web\ui-14\index.html
     exit /b 1
 )
+if not exist "src\01_overlay_ui\web\ui-15\index.html" (
+    echo [ERROR] Missing web\ui-15\index.html
+    exit /b 1
+)
 if not exist "src\01_overlay_ui\web_compat\shim.js" (
     echo [ERROR] Missing src\01_overlay_ui\web_compat\shim.js
     exit /b 1

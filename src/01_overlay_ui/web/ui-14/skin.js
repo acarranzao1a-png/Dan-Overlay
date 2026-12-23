@@ -92,7 +92,9 @@
     }
     const kinds = spec.q >= 0 ? QUINT[spec.q][2] : [];
     const marks = kinds.length ? `<span class="cx-marks"><span class="cx-ink">${kinds.map((k) => `<i class="cx-m ${k}"></i>`).join("")}</span></span>` : "";
-    el.innerHTML = body + marks;
+    el.innerHTML = (spec.img ? '<canvas class="cx-sh"></canvas>' : "") + body + marks;
+    const im = spec.img && el.querySelector("img");
+    if (im) { const soft = () => window.Calc.filtered(el.firstChild, im, "brightness(0) blur(7.5px)", 1.5); if (im.complete) soft(); else im.onload = soft; }
     host.classList.toggle("has-marks", kinds.length > 0);
   }
   const reformSpec = (lv) => ({ img: image(lv.i), look: LOOK[lv.i], q: lv.q, fx: LOOK[lv.i].fx });
@@ -129,7 +131,7 @@
       wrap.dataset.k = "0"; e.style.transform = ""; g.style.opacity = ""; g.style.transform = ""; return;
     }
     wrap.dataset.k = "1";
-    e.style.transform = `scale(${(1 + 0.07 * k).toFixed(4)})`;
+    e.style.transform = `scale(${(1 + 0.095 * k).toFixed(4)})`;
     g.style.opacity = (0.26 + 0.55 * k).toFixed(3);
     g.style.transform = `scale(${(1 + 0.2 * k).toFixed(4)})`;
   }
@@ -151,7 +153,7 @@
   const hexA = (h, a) => { const n = parseInt(String(h).slice(1, 7), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
   const DPR = () => Math.min(2, window.devicePixelRatio || 1);
   class Graph {
-    constructor(cv, pad) { this.cv = cv; this.ctx = cv.getContext("2d"); this.pad = pad; this.reveal = 1; this.ok = false; }
+    constructor(cv, pad) { this.cv = cv; this.ctx = cv.getContext("2d"); this.pad = pad; this.lit0 = -1e9; this.ok = false; }
     build(t0, t1) {
       if (!curve) { this.ok = false; return; }
       const d = DPR(), cw = this.cv.clientWidth, ch = this.cv.clientHeight;
@@ -192,13 +194,13 @@
       if (!this.ok) return;
       const W = this.cv.width, H = this.cv.height, d = this.d, g = this.ctx;
       const x = clamp(((ms - this.t0) / (this.t1 - this.t0)) * W, 0, W);
-      const rw = Math.round(W * this.reveal);
-      if (!force && this.reveal >= 1 && Math.abs(x - this.lastX) < 0.25) return;
-      this.lastX = x;
+      const lit = clamp((performance.now() - this.lit0) / 260, 0, 1);              // after the wave it comes in slowly
+      if (!force && lit >= 1 && Math.abs(x - this.lastX) < 0.25) return;
+      this.lastX = lit < 1 ? -1 : x;
       g.clearRect(0, 0, W, H);
-      if (rw > 0) g.drawImage(this.dim, 0, 0, rw, H, 0, 0, rw, H);
-      const lx = Math.min(x, rw);
-      if (lx >= 1) g.drawImage(this.lit, 0, 0, lx, H, 0, 0, lx, H);
+      g.drawImage(this.dim, 0, 0);
+      g.globalAlpha = lit;
+      if (x >= 1) g.drawImage(this.lit, 0, 0, x, H, 0, 0, x, H);
       // pauses: a red line where the song stopped
       const marks = this.marks ? this.marks() : null;
       if (marks && marks.length) {
@@ -210,11 +212,11 @@
           g.beginPath(); g.arc(mx, 3.5 * d, 3 * d, 0, Math.PI * 2); g.fill();
         }
       }
-      if (ms <= this.t0 || ms >= this.t1 || x > rw) return;
+      if (ms <= this.t0 || ms >= this.t1) { g.globalAlpha = 1; return; }
       const y = this.ys[Math.round(x)];
       g.fillStyle = "rgba(255,255,255,.6)"; g.fillRect(Math.round(x), 0, d, H);
       g.beginPath(); g.arc(x, y, 2.6 * d, 0, Math.PI * 2);
-      g.fillStyle = "#fff"; g.shadowColor = D.look.a; g.shadowBlur = 10 * d; g.fill(); g.shadowBlur = 0;
+      g.fillStyle = "#fff"; g.shadowColor = D.look.a; g.shadowBlur = 10 * d; g.fill(); g.shadowBlur = 0; g.globalAlpha = 1;
     }
   }
   const nmGraph = new Graph($("nm-graph"), 3);
@@ -229,8 +231,8 @@
   const beatGrid = window.BeatGrid.create({
     offsetMs: () => offsetMs(), dataset: hud.dataset,
     onPulse: (b) => {
-      decay = b.decay; lightGain = b.light;
-      kick = Math.max(kick, b.s);
+      lightGain = b.light;
+      swell.hit(b.at, b.s, b.gap);
       if (b.ring && beatOn()) ringOut(courseOn ? pfWrap : nmWrap, b.s);
     },
   });
@@ -241,12 +243,13 @@
     look: () => stopsOf((D.look || BRAND).stops).map((s) => s.c),
     onDrop: (s) => {
       const wrap = courseOn ? pfWrap : nmWrap;
-      decay = 0.32; lightGain = 1;
-      kick = Math.max(kick, s);
+      lightGain = 1;
+      swell.hit(performance.now(), s, 900);
       ringOut(wrap, s);
+      // on top of the pulse, which goes on under it
       wrap.querySelector(".cx-emb").animate(
-        [{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.14 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
-        { duration: 640, easing: EASE });
+        [{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.07 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
+        { duration: 640, easing: EASE, composite: "add" });
     },
   });
   let P = null;   // the play in progress (marathon bookkeeping)
@@ -257,101 +260,290 @@
     if (k < 0 || k >= curve.length - 1) return 0;
     return curve[k] + (curve[k + 1] - curve[k]) * (f - k);
   };
-  // where the playhead goes: only while playing (the menus play a preview);
-  // after a finished marathon the whole chart is lit
+  // where the playhead goes: in a play, and with the preview of Etterna's menu
+  // (its chart preview can be moved by hand); after a finished marathon the
+  // whole chart is lit
+  let preview = false;
   function drawMs() {
-    if (CLK.state === 2) return songNow();
+    if (CLK.state === 2 || preview) return songNow();
     if (courseOn && V.phase === "summary") return 1e12;
     return -1e9;
   }
   const stages = () => (course && course.stages) || [];
 
-  // ── analysing: grey emblems pass by until the result lands ───────────────
-  const IDLE = { a: "#8d97ad", stops: "#8d97ad, #eef2fa" };
-  const nmStats = hud.querySelector(".nm-stats"), statEls = [...nmStats.querySelectorAll("b")];
-  let scanning = false, scanTimer = 0, ghosts = null, lastData = null;
-  function startScan() {
-    if (scanning) return;
-    scanning = true;
-    nmDan.className = "nm-dan cx-shimmer"; nmDan.textContent = "ANALYZING"; nmDan.dataset.len = "l"; nmDan.style.fontSize = "";
-    nmKick.textContent = D.cat || "DanOverlay";
-    paint(hud, IDLE); paint(nmWrap, IDLE);
-    nmWrap.classList.remove("has-marks");
-    // the numbers of the map before are not this one's (what is counting down stays)
-    for (const el of statEls) if (/\d/.test(el.textContent) && !el.dataset.live) { el.dataset.was = el.textContent; el.textContent = el.textContent.replace(/\d+/g, "--"); }
-    drops.fade();                                 // the last result's dots are not this map's
-    if (!ghosts) ghosts = Array.from({ length: 20 }, (_, i) => { const g = new Image(); g.src = image(i); return g; });
-    const two = [0, 1].map(() => { const g = document.createElement("span"); g.className = "nm-ghost"; return g; });
-    nmEmb.replaceChildren(...two);
-    let i = Math.floor(Math.random() * 20), k = 0;
-    // one melts into the next
-    const next = () => {
-      i = (i + 3) % 20; k ^= 1;
-      const on = two[k], off = two[k ^ 1], src = `url("${new URL(image(i), location.href).href}")`;
-      on.style.webkitMaskImage = src; on.style.maskImage = src;
-      on.style.opacity = 0.8; off.style.opacity = 0;
-      if (!canAnimateNow()) return;
-      on.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 0.8, transform: "none" }], { duration: 200, easing: "ease-out" });
-      off.animate([{ opacity: 0.8, transform: "none" }, { opacity: 0, transform: "scale(1.04)" }], { duration: 200, easing: "ease-out" });
-    };
-    next();
-    clearInterval(scanTimer);
-    scanTimer = setInterval(next, 260);
+  // ── analysing: laps of the course ───────────────────────────────────────
+  // Something runs over the whole card, again and again, reading the map: along its
+  // density, along the route that is laid where the name was, and round the emblem,
+  // where a hand sweeps one grey emblem away and leaves the next one.  All of them
+  // are the same runner, so they pass together.  With the result comes the last
+  // lap: the hand leaves the emblem of the dan, the letters of its name stand up on
+  // the route as it goes by, and at the finish line the ring bursts.
+  // (../calc/calc.js: when it starts, aims and lands)
+  const { fns: { lerp, smooth, part, inOut, outBack, outExpo } } = window.Calc;
+  const LAP = 640, IDLE = { a: "#8d97ad", stops: "#8d97ad, #eef2fa" };
+  const nmLayer = $("cx-nm"), statEls = [...hud.querySelectorAll(".nm-stats b")];
+  const still = () => !canAnimateNow() || document.hidden || root.classList.contains("dan-away");
+  const toHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), wide = () => hud.classList.contains("expanded");
+  const ghost = window.Calc.ghosts();
+  let lastData = null, passing = null, first = null, final = null;
+  // the runner: p in laps;  aim: the last lap, from a to b
+  const run = { p: 0, now: 0, aim: null, op: 0 };
+  const along = (p) => { const x = p - Math.floor(p); return x - 0.34 * Math.sin(Math.PI * 2 * x) / (Math.PI * 2); };           // a little slower at both ends
+  const passed = () => (run.aim && run.p >= run.aim.b ? 1 : along(run.p));
+
+  // the emblem, with the hand and its ring
+  const face = $("nm-flow"), fctx = face.getContext("2d"), dial = $("nm-dial"), dctx = dial.getContext("2d");
+  const fits = (c, w, h) => { const d = DPR(), W = Math.round(w * d), H = Math.round(h * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } return d; };
+  function snapshot() {                             // the emblem of the page;  null: it is text, or not loaded
+    const im = nmEmb.querySelector("img"), n = 256;
+    if (!im || !im.complete || !im.naturalWidth) return null;
+    const cv = document.createElement("canvas"), r = Math.min(n / im.naturalWidth, n / im.naturalHeight), w = im.naturalWidth * r, h = im.naturalHeight * r;
+    cv.width = cv.height = n;
+    try { cv.getContext("2d").drawImage(im, (n - w) / 2, (n - h) / 2, w, h); } catch (_) { return null; }
+    return cv;
   }
-  function stopScan() { scanning = false; clearInterval(scanTimer); }
-  new MutationObserver(() => {
-    if (hud.classList.contains("is-computing")) startScan();
-    else if (scanning) {                          // it ended without a result: back to the last one
-      for (const el of statEls) if (el.dataset.was && !/\d/.test(el.textContent)) el.textContent = el.dataset.was;
-      if (lastData) window.__danSkinData(lastData); else stopScan();
+  function emblemOf(i) {                            // of the lap i: the coloured one it starts from, grey ones, and the result's
+    if (i <= 0) return first;
+    if (run.aim && i >= run.aim.b) return final || (final = snapshot());
+    return ghost(passing(i));
+  }
+  function drawFace(b) {
+    const seen = b === null || b < 0;
+    face.style.visibility = seen ? "visible" : "hidden";
+    if (!seen || !face.clientWidth) return;
+    const d = fits(face, face.clientWidth, face.clientHeight), n = face.width, g = fctx, i = Math.floor(run.p), T = Math.PI * 2, a0 = -Math.PI / 2, a1 = a0 + along(run.p) * T;
+    const put = (im, from, to) => {
+      if (!im) return;
+      const grey = im !== first && im !== final, k = grey && (!lastData || /^reform/i.test(lastData.category || "")) ? 1.087 : 1;       // (the cells of the sheet have a margin)
+      g.save(); g.beginPath(); g.moveTo(n / 2, n / 2); g.arc(n / 2, n / 2, n, from, to); g.closePath(); g.clip();
+      g.globalAlpha = grey ? 0.9 : 1; g.drawImage(im, n / 2 - (n * k) / 2, n / 2 - (n * k) / 2, n * k, n * k);
+      g.restore();
+    };
+    g.clearRect(0, 0, n, n); g.imageSmoothingQuality = "medium";
+    if (a1 < a0 + T - 0.001) put(emblemOf(i), a1, a0 + T);
+    if (a1 > a0 + 0.001) put(emblemOf(i + 1) || emblemOf(i), a0, a1);
+  }
+  const RING = 24, hues = [[106, 79, 240], [255, 36, 104], [255, 106, 61]];         // stages round it, lit as the hand goes by
+  function drawDial(a, b) {
+    const seen = a > 0 && (b === null || b < 640);
+    dial.style.visibility = seen ? "visible" : "hidden";
+    if (!seen || !dial.clientWidth) return;
+    const d = fits(dial, dial.clientWidth, dial.clientWidth), n = dial.width, g = dctx, c = n / 2, T = Math.PI * 2;
+    const come = part(a, 0, 220), out = b === null || b < 0 ? 0 : part(b, 0, 600), R = (c - 3.2 * d) * (0.86 + 0.14 * outExpo(out)) * lerp(0.9, 1, outExpo(come));
+    const last = run.aim ? part(run.p, run.aim.b - 1, 1) : 0, x = passed(), hot = toHex(D.look.a);
+    g.clearRect(0, 0, n, n); g.lineCap = "butt"; g.globalAlpha = come * (1 - out) ** 1.4;
+    for (let k = 0; k < RING; k++) {
+      const at = (k + 0.5) / RING, age = ((x - at) % 1 + 1) % 1, near = run.p < 1 && at > x ? 0 : Math.exp(-age * 3.4);
+      const done = run.aim && run.p >= run.aim.b - 1 && at <= x ? 1 : 0;
+      const col = done ? hot : hues[age < 0.12 ? 2 : age < 0.3 ? 1 : 0];
+      g.strokeStyle = done || near > 0.05 ? `rgba(${col.join(",")},${(done ? 1 : 0.14 + 0.86 * near).toFixed(3)})` : "rgba(255,255,255,.14)";
+      g.lineWidth = (2 + 1.5 * (done ? 0.6 : near)) * d * (1 - out * 0.7);
+      g.beginPath(); g.arc(c, c, R, (at - 0.36 / RING) * T - T / 4, (at + 0.36 / RING) * T - T / 4); g.stroke();
     }
+    if (out === 0) {                                // the hand, and the light it drags
+      const A = x * T - T / 4, r = R - 3 * d;
+      if (g.createConicGradient) {
+        const w = 0.2 * Math.min(1, run.p * 3), f = g.createConicGradient(A - w * T, c, c), z = last > 0 ? hot.join(",") : "255,255,255";
+        f.addColorStop(0, `rgba(${z},0)`); f.addColorStop(Math.max(0.001, w), `rgba(${z},.2)`); f.addColorStop(Math.min(1, w + 0.001), `rgba(${z},0)`);
+        g.fillStyle = f; g.beginPath(); g.moveTo(c, c); g.arc(c, c, r, A - w * T, A); g.closePath(); g.fill();
+      }
+      const l = g.createLinearGradient(c, c, c + Math.cos(A) * r, c + Math.sin(A) * r);
+      l.addColorStop(0, "rgba(255,255,255,0)"); l.addColorStop(0.45, "rgba(255,255,255,.35)"); l.addColorStop(1, "rgba(255,255,255,.95)");
+      g.strokeStyle = l; g.lineWidth = 1.6 * d; g.beginPath(); g.moveTo(c, c); g.lineTo(c + Math.cos(A) * r, c + Math.sin(A) * r); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
+  // the name: its letters lie down on the route, and the next ones stand up on it
+  const road = document.createElement("canvas"), rctx = road.getContext("2d"), way = { x0: 0, x1: 0, y: 0, fs: 30, low: null, high: null, on: false };
+  road.className = "calc-over nm-road"; road.style.visibility = "hidden"; nmLayer.append(road);
+  function build(stops) {
+    const at = window.Calc.letters(nmDan, nmLayer), css = getComputedStyle(nmDan), box = document.createElement("div"), W = nmDan.offsetWidth * 2.2;
+    if (!at.length) return null;
+    box.className = "calc-over nm-letters";
+    for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStretch"]) box.style[k] = css[k];
+    // the gradient of the name drifts: it goes on from where it is
+    const x0 = at[0].x, end = at[at.length - 1], drift = (nmDan.offsetWidth - W) * (parseFloat(css.backgroundPositionX) || 0) / 100;
+    const on = at.filter((q) => q.c.trim()).map((q) => {
+      const l = document.createElement("span"), f = document.createElement("i"), w = document.createElement("b");
+      l.style.cssText = `left:${q.x.toFixed(2)}px;top:${q.y.toFixed(2)}px;width:${q.w.toFixed(2)}px;height:${q.h.toFixed(2)}px;line-height:${q.h.toFixed(2)}px;transform-origin:50% ${(q.base - q.y).toFixed(2)}px`;
+      f.textContent = w.textContent = q.c; f.style.background = `linear-gradient(90deg, ${stops}) ${(x0 - q.x + drift).toFixed(2)}px 0 / ${W.toFixed(1)}px 100% no-repeat`;
+      f.style.webkitBackgroundClip = f.style.backgroundClip = "text";
+      l.append(f, w); box.append(l);
+      return { l, w, x: q.x + q.w / 2, k: 1 };
+    });
+    nmLayer.append(box);
+    return { box, on, x0, x1: end.x + end.w, y: at[0].base, fs: parseFloat(css.fontSize) };
+  }
+  const drop = (n) => { if (n) n.box.remove(); };
+  function pose(q, k, hi) {
+    q.k = k; q.l.style.transform = `scaleY(${k.toFixed(4)})`; q.l.style.visibility = k < 0.02 ? "hidden" : ""; q.w.style.opacity = hi.toFixed(3);
+  }
+  function drawName(a, b, ms) {
+    if (!way.on) return false;
+    const { low, high, fs } = way, x = passed(), first0 = run.p < 1, last = run.aim && run.p >= run.aim.b - 1, mid = nmDan.offsetLeft + nmDan.parentElement.offsetLeft;
+    // from the width of one name to that of the next
+    const half = fs * 3.3, rest = wide() ? [way.mid - half, way.mid + half] : [mid, mid + half * 2], to = last && high ? [high.x0, high.x1] : first0 && low ? [low.x0, low.x1] : rest, e = 1 - Math.exp(-ms / 110);
+    way.x0 += (to[0] - way.x0) * e; way.x1 += (to[1] - way.x1) * e;
+    if (high) { way.y += (high.y - way.y) * e; }
+    const head = way.x0 + (way.x1 - way.x0) * x;
+    if (low) { let any = false; for (const q of low.on) { const k = first0 ? 1 - smooth(part(head, q.x - fs * 0.15, fs * 0.8)) : Math.max(0, q.k - ms / 90); pose(q, Math.min(q.k, k), 1 - k); any = any || q.k > 0.01; } if (!any) { drop(low); way.low = null; } }
+    let left = b === null || b < 0;
+    if (high && last) {
+      const reach = b !== null && b >= 0 ? high.x1 + b * fs * 0.0105 : high.x0 + (high.x1 - high.x0) * x;
+      for (const q of high.on) {
+        const u = part(reach, q.x, fs * 1.9); if (u < 1) left = true;
+        pose(q, u <= 0 ? 0 : outBack(u, 2), 1 - smooth(part(reach, q.x + fs * 0.7, fs * 2.2)));
+        if (reach < q.x + fs * 2.9) left = true;
+      }
+    }
+    // the route: its stages, and the runner on it
+    const op = Math.min(part(a, 0, 140), b === null || b < 0 ? 1 : 1 - part(b, 0, 220));
+    road.style.visibility = op > 0 ? "visible" : "hidden";
+    if (op > 0) {
+      const pad = fs * 0.5, w = way.x1 - way.x0, H = fs * 1.5, g = rctx, d = fits(road, Math.ceil(w / 8) * 8 + pad * 2, H), y = H - fs * 0.3, hot = last ? toHex(D.look.a).map((v) => Math.round(255 + (v - 255) * 0.5)) : [238, 242, 250], c = (o) => `rgba(${hot},${(o * op).toFixed(3)})`;
+      road.style.width = `${road.width / d}px`; road.style.height = `${H}px`;
+      road.style.transform = `translate(${(way.x0 - pad).toFixed(2)}px, ${(way.y - y).toFixed(2)}px)`;
+      g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, road.width, H); g.lineCap = "round";
+      const X = pad + w * x, gone = last ? 1 : 0;                   // the last time, the letters stay instead of it
+      g.lineWidth = Math.max(1.4, fs * 0.05);
+      if (!gone || x < 1) { g.strokeStyle = c(0.24); g.beginPath(); g.moveTo(gone ? X : pad + (first0 ? 0 : 0), y); g.lineTo(first0 ? X : pad + w, y); g.stroke(); }
+      const tail = Math.max(pad, X - w * 0.5), t = g.createLinearGradient(tail, 0, X, 0);
+      t.addColorStop(0, c(0)); t.addColorStop(1, c(0.95)); g.strokeStyle = t; g.beginPath(); g.moveTo(tail, y); g.lineTo(X, y); g.stroke();
+      for (let i = 0; i < 7; i++) {
+        const at = i / 6; if ((gone && at < x) || (first0 && at > x)) continue;
+        const age = ((x - at) % 1 + 1) % 1, k = first0 || at <= x ? Math.exp(-age * 5) : 0;
+        g.fillStyle = c(0.42 + 0.58 * k); g.beginPath(); g.arc(pad + w * at, y, fs * (0.06 + 0.055 * k), 0, 7); g.fill();
+      }
+      const beam = g.createLinearGradient(0, y - fs * 1.1, 0, y);     // what it reads with
+      beam.addColorStop(0, c(0)); beam.addColorStop(1, c(0.6)); g.fillStyle = beam; g.fillRect(X - fs * 0.025, y - fs * 1.1, fs * 0.05, fs * 1.1);
+      g.fillStyle = c(1); g.shadowColor = c(0.9); g.shadowBlur = fs * 0.35 * d; g.beginPath(); g.arc(X, y, fs * 0.115, 0, 7); g.fill(); g.shadowBlur = 0;
+    }
+    return left;
+  }
+
+  const numbers = window.Calc.readout(statEls, (el) => !!el.dataset.live);      // what is counting down stays
+  const calc = window.Calc.timing({
+    still, wake: () => wake(),
+    begin() {
+      const going = hud.classList.contains("calc"), now = performance.now();
+      if (going && face.width > 1) { const c = document.createElement("canvas"); c.width = c.height = face.width; c.getContext("2d").drawImage(face, 0, 0); first = c; }      // from what is seen
+      else first = snapshot();
+      final = null; run.p = 0; run.now = now; run.aim = null;
+      passing = window.Calc.passing(lastData ? lastData.category : "", Math.floor(Math.random() * 20));
+      drop(way.low); way.low = way.high; way.high = null;
+      if (!way.on) {
+        way.low = build(D.spec ? D.look.stops : BRAND.stops);
+        const n = way.low; if (n) Object.assign(way, { on: true, x0: n.x0, x1: n.x1, y: n.y, fs: n.fs, mid: (n.x0 + n.x1) / 2 });
+      }
+      nmDan.style.visibility = way.on ? "hidden" : "";
+      numbers.begin(); readAgain();
+      paint(hud, IDLE); hud.classList.add("calc");
+      drops.fade();                                 // the last result's dots are not this map's
+    },
+    show(d) { apply(d, false); },
+    aim(d) {
+      const a = run.p, b = Math.floor(a) + 2, ms = 300 + 170 * (b - a - 1);
+      apply(d, true);
+      run.aim = { a, b, ms }; run.now = performance.now();
+      if (way.on) { drop(way.high); way.high = build(D.look.stops); if (way.high) for (const q of way.high.on) pose(q, 0, 1); }
+      return ms;
+    },
+    hit() { hud.classList.remove("calc"); strike(); },
+    draw(now, a, b) {
+      const ms = Math.min(100, now - run.was || 16); run.was = now;
+      if (b !== null && run.aim) { const u = part(b, -run.aim.ms, run.aim.ms); run.p = lerp(run.aim.a, run.aim.b, u * (1.7 - 0.7 * u)); }
+      drawFace(b); drawDial(a, b);
+      let left = drawName(a, b, ms);
+      const x = passed();
+      numbers.each((q) => {
+        const off = 1 - smooth(part(a, q.i * 30, 240)), at = (q.i + 0.5) / statEls.length;
+        const t = q.goal === null ? 0 : now - q.at - (b === null ? 0 : q.i * 55), k = outExpo(part(t, 0, 640));                // up to its own as soon as it is known
+        if (q.goal !== null && t < 640) left = true;
+        q.el.style.opacity = Math.max(off, k, 0.3 + 0.5 * Math.exp(-(((x - at + 1) % 1) * 4.5))).toFixed(3);
+        return Math.max(q.v0 * off, (q.goal || 0) * k);
+      }, now);
+      return b === null || b < 640 || left;
+    },
+    end() {
+      hud.classList.remove("calc");
+      drawFace(1); drawDial(0, null); numbers.end(); for (const el of statEls) el.style.opacity = "";
+      drop(way.low); drop(way.high); way.low = way.high = null; way.on = false; road.style.visibility = "hidden";
+      nmDan.style.visibility = ""; run.aim = null; first = final = null;
+      nmDan.getAnimations().forEach((x) => { x.currentTime = 0; });       // its colours go on from where the letters left them
+      fitDan();
+    },
+    none() { paint(hud, D.look); },
+  });
+  // the finish line: the emblem is already there, and this is its light
+  function strike() {
+    const E = { duration: 950, easing: EASE };
+    nmEmb.animate([{ transform: "none", filter: "none" }, { transform: "scale(1.2)", filter: "brightness(2.3)", offset: 0.2 }, { transform: "scale(.96)", filter: "brightness(1.25)", offset: 0.52 }, { transform: "none", filter: "none" }], { duration: 640, easing: "ease-out" });
+    nmWrap.querySelector(".cx-glow").animate([{ opacity: 1, transform: "scale(1.75)" }, { opacity: 0.26, transform: "scale(1)" }], E);
+    nmWrap.querySelectorAll(".cx-ring").forEach((r, i) => r.animate([{ opacity: 0.9, transform: "scale(1.2)" }, { opacity: 0, transform: `scale(${2.1 + i * 0.6})` }], { duration: 640 + i * 140, delay: i * 90, easing: EASE, fill: "backwards" }));
+    nmEmb.querySelectorAll(".cx-m").forEach((m, i) => m.animate(
+      [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 160 + i * 130, easing: "ease-out", fill: "backwards" }));
+    if (!courseOn) drops.pop(nmWrap.offsetLeft + nmWrap.offsetWidth / 2, nmWrap.offsetTop + nmWrap.offsetHeight / 2, nmWrap.offsetWidth * 0.8);
+  }
+  // the rate of the map, in the colour of its mod: " · DT 1.3×"
+  const modTag = () => (D.mod ? ` · <b class="cx-mod" data-mod="${/^(DT|NC|HT)/.exec(D.mod)?.[0] || ""}">${D.mod}</b>` : "");
+  // overlay.js marks the wait for a result with is-computing
+  let computing = false, wasWide = wide();
+  new MutationObserver(() => {
+    const on = hud.classList.contains("is-computing");
+    if (on !== computing) { computing = on; if (on) calc.start(); else calc.cancel(); }
+    if (wide() !== wasWide) { wasWide = wide(); picture.stop(); calc.relayout(); }       // L changed the layout
     fitDan();
   }).observe(hud, { attributes: true, attributeFilter: ["class"] });
+
+  // ── another map ──────────────────────────────────────────────────────────
+  // a soft light goes over the last picture and leaves the next one behind it;  the
+  // lines of text push each other out upwards
+  const veil = document.createElement("canvas"), vctx = veil.getContext("2d");
+  const picture = window.Calc.card({
+    hud, bg: $("danBg"), still, bare: () => root.classList.contains("compat-transparent"), wake: () => wake(), ms: 900, soft: true,
+    mix(c, w, h, A, B, u) {
+      const e = u * u * (3 - 2 * u), soft = w * 0.34, X = e * (w + soft), zoom = (g, im, o) => g.drawImage(im, -o, (-o * h) / w, w + o * 2, h + (o * 2 * h) / w);
+      zoom(c, A, e * w * 0.03);
+      if (veil.width !== w || veil.height !== h) { veil.width = w; veil.height = h; }
+      vctx.globalCompositeOperation = "copy"; zoom(vctx, B, (1 - e) * w * 0.045);
+      const m = vctx.createLinearGradient(X - soft, 0, X, 0);
+      m.addColorStop(0, "rgba(0,0,0,1)"); m.addColorStop(0.5, "rgba(0,0,0,.5)"); m.addColorStop(1, "rgba(0,0,0,0)");
+      vctx.globalCompositeOperation = "destination-in"; vctx.fillStyle = m; vctx.fillRect(0, 0, w, h);
+      c.drawImage(veil, 0, 0);
+      const l = c.createLinearGradient(X - soft, 0, X + soft * 0.15, 0), o = 0.17 * Math.sin(Math.PI * u);
+      l.addColorStop(0, "rgba(255,255,255,0)"); l.addColorStop(0.72, `rgba(255,255,255,${o.toFixed(3)})`); l.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = l; c.fillRect(X - soft, 0, soft * 1.15, h);
+    },
+  });
+  window.__danSkinBackground = (url) => picture.show(url);
+  window.Calc.lines([
+    { el: hud.querySelector(".nm-title"), key: () => hud.querySelector(".nm-title").textContent },
+    { el: hud.querySelector(".nm-meta"), key: () => `${$("nm-diff-src").textContent}|${hud.querySelector(".nm-artist").textContent}` },
+    { el: nmKick, key: () => nmKick.textContent },
+  ], {
+    moves: () => !still() && !courseOn, ms: [340, 620, 130, 55],
+    out: [{ transform: "none", clipPath: "inset(0 -9px 0 -9px)", opacity: 1 }, { transform: "translateY(-100%)", clipPath: "inset(100% -9px 0 -9px)", opacity: 0.2 }],
+    in: [{ transform: "translateY(100%)", clipPath: "inset(0 -9px 100% -9px)" }, { transform: "none", clipPath: "inset(0 -9px -9px -9px)" }],
+  });
 
   // wide: a name longer than its room is made smaller, never cut
   let danFit = "";
   function fitDan() {
-    const wide = hud.classList.contains("expanded"), key = `${wide}|${scanning}|${nmDan.textContent}`;
+    const key = `${wide()}|${nmDan.textContent}`;
     if (key === danFit) return;
     danFit = key;
     nmDan.style.fontSize = "";
-    if (!wide || scanning) return;
+    if (!wide()) return;
     const room = nmDan.clientWidth, need = nmDan.scrollWidth;
     if (need > room + 1) nmDan.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(nmDan).fontSize) * room / need * 2) / 2}px`;
   }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { danFit = ""; fitDan(); });
 
-  // a number climbs to its value; something else writing there takes over
-  function climb(el, delay) {
-    const text = el.textContent, m = text.match(/^(\d+(?:\.(\d+))?)(\D*)$/);
-    if (!m || !canAnimateNow() || el.dataset.live) return;
-    const to = +m[1], dec = (m[2] || "").length, t0 = performance.now() + delay;
-    let mine = text;
-    const step = (t) => {
-      if (el.textContent !== mine) return;
-      const u = clamp((t - t0) / 520, 0, 1);
-      mine = u < 1 ? (to * (1 - (1 - u) ** 4)).toFixed(dec) + m[3] : text;
-      el.textContent = mine;
-      if (u < 1) requestAnimationFrame(step);
-    };
-    step(performance.now());
-  }
-  // the result lands: colours, the name opens, the marks one by one, the numbers climb
-  function reveal(wide) {
-    if (!canAnimateNow()) return;
-    nmDan.animate([{ clipPath: wide ? "inset(-8% 50%)" : "inset(-8% 100% -8% 0)" }, { clipPath: "inset(-8% -2%)" }], { duration: 560, easing: EASE });
-    nmSub.parentElement.animate([{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 160, easing: EASE, fill: "backwards" });
-    nmEmb.querySelectorAll(".cx-m").forEach((m, i) => m.animate(
-      [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 320 + i * 130, easing: "ease-out", fill: "backwards" }));
-    statEls.forEach((el, i) => climb(el, i * 50));
-    if (!courseOn) drops.pop(nmWrap.offsetLeft + nmWrap.offsetWidth / 2, nmWrap.offsetTop + nmWrap.offsetHeight / 2, nmWrap.offsetWidth * 0.8);
-  }
-
-  window.__danSkinData = (d) => {
-    if (!d) return;
-    const wasScanning = scanning;
-    lastData = d;
-    stopScan();
+  window.__danSkinData = (d) => { if (d && !calc.result(d)) apply(d, false); };
+  // landing: the last lap has started (calc.aim), and strike() comes at its end
+  function apply(d, landing) {
+    lastData = d; ghost.of(d.category);
     const cat = String(d.category || "");
     const label = String(d.reformLabel || "");
     const count = Number(d.tierCount) || 0;
@@ -367,7 +559,7 @@
       D.title = lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase();
     } else {
       D.look = lookFromPalette(d.palette);
-      spec = { text: d.symbol, look: D.look, q, fx: "shine" };
+      spec = { img: d.emblem || "", text: d.symbol, look: D.look, q, fx: "shine" };
       D.title = String(d.danTitle || "").toUpperCase();
     }
     D.spec = spec;
@@ -384,15 +576,16 @@
     const type = /\bLN\b/.test(cat) ? "" : String(d.chartType || "");
     if (type) nmKick.appendChild(document.createElement("b")).textContent = type;
     else nmKick.append("estimated dan");
+    D.mod = String(d.mod || "");
+    if (D.mod) nmKick.insertAdjacentHTML("beforeend", modTag());
     const key = `${D.title}|${cat}|${q}`;
-    if (wasScanning || key !== D.key) land(nmWrap);
-    if (wasScanning) reveal(hud.classList.contains("expanded"));
+    if (!landing && key !== D.key) land(nmWrap);
     D.key = key;
     D.ready = true;
     if (nmGraph.ok || curve) buildNormalGraph(false);
     if (courseOn) refreshCourseLook();
     maybeEnterCourse();
-  };
+  }
 
   // ── a map was selected ───────────────────────────────────────────────────
   window.__danSkinMap = (p) => {
@@ -401,9 +594,10 @@
     if (md5 && md5 === mapMd5) return;          // same chart (a mod change re-sends it)
     mapMd5 = md5;
     G++;
+    ripple();
     course = null; curve = null; beatGrid.reset(); drops.setChart(null);
     nmGraph.ok = false; csGraph.ok = false;
-    const cv = $("nm-graph"); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    if (!sea.on) nmGraph.ctx.clearRect(0, 0, nmGraph.cv.width, nmGraph.cv.height);
     hud.classList.remove("no-chart");
     hideFinal();
     P = null;
@@ -463,19 +657,77 @@
     maybeEnterCourse();
   };
 
-  function buildNormalGraph(wipe) {
+  function buildNormalGraph(fresh) {
     if (!curve || !course) return;
     nmGraph.build((course.first_ms || 0) - 1000, (course.last_ms || 0) + 1000);
-    if (!wipe || !canAnimateNow()) { nmGraph.reveal = 1; nmGraph.draw(drawMs(), true); return; }
-    const g = G, t0 = performance.now();
-    nmGraph.reveal = 0;
-    const step = (t) => {
-      if (g !== G) return;
-      nmGraph.reveal = Math.min(1, (t - t0) / 700);
-      nmGraph.draw(drawMs(), true);
-      if (nmGraph.reveal < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    if (fresh && nmGraph.ok && canAnimateNow() && !courseOn) {
+      if (!sea.on) ripple();
+      sea.to = sample(); sea.up.fill(0); wake();
+    } else if (fresh || !sea.on) { sea.on = false; nmGraph.draw(drawMs(), true); }
+  }
+
+  // Another map: its density is not known yet.  Where the runner goes by, the line of
+  // the last one falls to a calm water;  when the new one is known, it rises as he
+  // passes again.  On the same map he only reads it
+  const SEA = 280, sea = { on: false, t0: 0, x: 0, from: null, to: null, dn: new Float64Array(SEA + 1), up: new Float64Array(SEA + 1) }, heights = new Float32Array(SEA + 1);
+  function sample() {                               // the graph's line at SEA + 1 places, 0 at the foot .. 1
+    const H = nmGraph.cv.height, W = nmGraph.cv.width;
+    return Float32Array.from({ length: SEA + 1 }, (_, i) => 1 - nmGraph.ys[Math.round((i / SEA) * W)] / H);
+  }
+  function waterFrom(line, to) {
+    if (!canAnimateNow() || courseOn || !nmGraph.cv.clientWidth) { sea.on = false; return; }
+    const was = sea.on;
+    sea.from = line; sea.to = to; sea.on = true; sea.t0 = performance.now(); sea.dn.fill(0); sea.up.fill(to && to === line ? 1 : 0);
+    if (!was && !calc.on) { run.p = 0; run.now = sea.t0; }
+    sea.x = along(run.p); wake();
+  }
+  const ripple = () => waterFrom(sea.on ? Float32Array.from(heights) : nmGraph.ok ? sample() : null, null);
+  function readAgain() { if (!sea.on && nmGraph.ok && curve) { const l = sample(); waterFrom(l, l); } }
+  function drawSea(now) {
+    if (!sea.on) { run.op = 0; return false; }
+    const cv = nmGraph.cv, g = nmGraph.ctx, d = DPR(), t = (now - sea.t0) / 1000;
+    const cw = Math.round(cv.clientWidth * d), ch = Math.round(cv.clientHeight * d), risen = sea.to && sea.up[SEA] > 0 && now - sea.up[SEA] > 460;
+    if (!cw || courseOn || still() || (risen && !calc.on && run.op < 0.02) || (!sea.to && !calc.on && t > 14)) {
+      sea.on = false; g.clearRect(0, 0, cv.width, cv.height);
+      if (nmGraph.ok) { nmGraph.lit0 = now; nmGraph.draw(drawMs(), true); }
+      return false;
+    }
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    const x = passed(), mark = (i) => { if (sea.to) { if (!sea.up[i]) sea.up[i] = now; } if (!sea.dn[i]) sea.dn[i] = now; };
+    if (x >= sea.x) for (let i = Math.ceil(sea.x * SEA); i <= x * SEA; i++) mark(i);
+    else { for (let i = Math.ceil(sea.x * SEA); i <= SEA; i++) mark(i); for (let i = 0; i <= x * SEA; i++) mark(i); }
+    sea.x = x;
+    const reading = calc.busy || (run.aim && run.p < run.aim.b) || !risen;
+    run.op += ((reading ? 1 : 0) - run.op) * 0.14;
+    for (let i = 0; i <= SEA; i++) {
+      const q = i / SEA, calm = (0.11 + 0.035 * Math.sin(q * 13 - t * 4.4) + 0.022 * Math.sin(q * 29 + t * 3.1)) * Math.min(1, Math.sin(Math.PI * q) * 3);
+      let h = lerp(sea.from ? sea.from[i] : calm * part(t, 0, 0.3), calm, sea.dn[i] ? inOut(part(now, sea.dn[i], 300)) : 0);
+      if (sea.up[i]) { const u = part(now, sea.up[i], 460); h = lerp(h, sea.to[i], u >= 1 ? 1 : outBack(u, 1.5)); }
+      heights[i] = h;
+    }
+    const X = (i) => (i / SEA) * cw, Y = (i) => ch - clamp(heights[i], 0, 1) * ch, hx = x * cw, o = run.op * part(x, 0, 0.05) * (1 - part(x, 0.95, 0.05));
+    const path = () => { g.beginPath(); g.moveTo(0, Y(0)); for (let i = 1; i <= SEA; i++) g.lineTo(X(i), Y(i)); }, under = () => { path(); g.lineTo(cw, ch); g.lineTo(0, ch); g.closePath(); };
+    g.clearRect(0, 0, cw, ch); g.lineJoin = "round";
+    under(); g.fillStyle = "rgba(255,255,255,.06)"; g.fill();
+    if (o > 0.01) {                                 // the light of the runner, behind him
+      const r = cw * 0.16, l = g.createLinearGradient(hx - r, 0, hx, 0);
+      l.addColorStop(0, "rgba(255,255,255,0)"); l.addColorStop(1, `rgba(255,255,255,${(0.3 * o).toFixed(3)})`);
+      g.save(); g.beginPath(); g.rect(hx - r, 0, r, ch); g.clip(); under(); g.fillStyle = l; g.fill(); g.restore();
+    }
+    path(); g.strokeStyle = "rgba(5,10,24,.34)"; g.lineWidth = 3.4 * d; g.stroke();
+    path(); g.strokeStyle = "rgba(238,242,250,.46)"; g.lineWidth = 1.3 * d; g.stroke();
+    if (o > 0.01) {
+      const y = Y(Math.round(x * SEA)), l = g.createLinearGradient(0, 0, 0, ch);
+      l.addColorStop(0, "rgba(255,255,255,0)"); l.addColorStop(1, `rgba(255,255,255,${(0.6 * o).toFixed(3)})`);
+      g.fillStyle = l; g.fillRect(hx - 0.6 * d, 0, 1.2 * d, ch);
+      g.globalAlpha = o; g.beginPath(); g.arc(hx, y, 2.7 * d, 0, 7); g.fillStyle = "#fff"; g.shadowColor = "rgba(255,255,255,.9)"; g.shadowBlur = 9 * d; g.fill(); g.shadowBlur = 0; g.globalAlpha = 1;
+    }
+    return true;
+  }
+  // he runs while there is something to read
+  function runner(now) {
+    if ((calc.on || sea.on) && !run.aim) run.p += Math.min(400, now - run.now) / LAP;
+    run.now = now;
   }
   new ResizeObserver(() => { if (curve && !courseOn) buildNormalGraph(false); }).observe($("nm-graph"));
 
@@ -483,7 +735,7 @@
   // It takes over when a play (or a replay) of a marathon starts; while it is
   // only selected, the calculator stays
   function maybeEnterCourse() {
-    if (courseOn || CLK.state !== 2 || !D.ready || !course || !course.marathon || scanning) return;
+    if (courseOn || CLK.state !== 2 || !D.ready || !course || !course.marathon || calc.busy) return;
     enterCourse();
   }
   function courseLevel() { return D.reform ? level(D.dp) : null; }
@@ -548,10 +800,15 @@
   new ResizeObserver(() => { if (courseOn && V.view !== -1) { const v = V.view; V.view = -1; setView(v, true); } }).observe($("cs-graph"));
 
   const perfLevel = (acc, n) => playedAt(D.dp, acc, n);
+  // These run in every frame of a play: what is already there is not written again
+  // (the page worked its layout out sixty times a second for the same text)
+  const put = (el, html) => { if (el.shownHtml !== html) { el.shownHtml = html; el.innerHTML = html; } };
+  const dress = (el, cls) => { if (el.className !== cls) el.className = cls; };
+  const style = (el, key, v) => { if (el.style[key] !== v) el.style[key] = v; };
   function setVerdict(acc, sub) {
     const v = $("cs-verdict"), [ct, ok] = clearType(acc);
-    v.textContent = ct; v.className = `cs-verdict ${ok ? "cx-grad" : "bad"}`;
-    $("cs-vsub").textContent = sub;
+    put(v, ct); dress(v, `cs-verdict ${ok ? "cx-grad" : "bad"}`);
+    put($("cs-vsub"), sub);
   }
   function curStage() {
     if (!P) return 0;
@@ -626,7 +883,7 @@
       V.phase = "break"; V.card = k; V.resultAcc = s.acc; V.cardUntil = performance.now() + 2600;
       const lv = D.reform ? perfLevel(s.acc, s.n) : null;
       swap(csMain, () => {
-        $("cs-acc").innerHTML = `${s.acc.toFixed(2)}<small>%</small>`;
+        put($("cs-acc"), `${s.acc.toFixed(2)}<small>%</small>`);
         if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
         setVerdict(s.acc, `STAGE ${k + 1} RESULT`);
         land(pfWrap);
@@ -655,7 +912,7 @@
       s.dataset.line = "";
     });
     swap(csMain, () => {
-      $("cs-acc").innerHTML = `${o.acc.toFixed(2)}<small>%</small>`;
+      put($("cs-acc"), `${o.acc.toFixed(2)}<small>%</small>`);
       if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
       setVerdict(o.acc, r.sub);
       land(pfWrap);
@@ -669,7 +926,7 @@
   const splash = window.ResultSplash.create(hud);
   window.__danSkinResult = (r) => {
     if (courseOn) return;
-    const map = D.ready && !scanning ? { ...D.spec, title: D.title, sub: nmSub.textContent, reform: D.reform, dp: D.dp } : null;
+    const map = D.ready && !calc.busy ? { ...D.spec, title: D.title, sub: nmSub.textContent, reform: D.reform, dp: D.dp } : null;
     splash.show({ ...r, map });
   };
   function followResult(p) {
@@ -748,6 +1005,7 @@
     const state = Number(p.game_state) || 0;
     followResult(p);
     beatGrid.report(p);
+    preview = !!p.preview;
     showLeft(p);
 
     if (state === 2) {
@@ -829,15 +1087,15 @@
     if (V.phase === "ready" && a.n > 0) V.phase = "live";
     const status = $("cs-status"), pz = pauseCount();
     let line = "";
-    if (P && P.paused && CLK.state === 2) line = `<span class="pz blink">PAUSED</span> · STAGE ${k + 1} / ${N}${pauseTag(pz)}`;
-    else if (V.phase === "ready") line = `MARATHON · ${N} STAGES · ${fmt(span / sp)}`;
+    if (P && P.paused && CLK.state === 2) line = `<span class="pz blink">PAUSED</span> · STAGE ${k + 1} / ${N}${pauseTag(pz)}${modTag()}`;
+    else if (V.phase === "ready") line = `MARATHON · ${N} STAGES · ${fmt(span / sp)}${modTag()}`;
     else if (V.phase === "live") {
       // compact has no room for both the density and the pause count
       const showNps = ms >= st[k].start && (!pz || hud.classList.contains("expanded"));
-      line = `STAGE ${k + 1} / ${N} · ${fmt(Math.min(span, ms - st[0].start) / sp)}${showNps ? ` · ${(nps(ms) * sp).toFixed(1)} NPS` : ""}${pauseTag(pz)}`;
+      line = `STAGE ${k + 1} / ${N} · ${fmt(Math.min(span, ms - st[0].start) / sp)}${showNps ? ` · ${(nps(ms) * sp).toFixed(1)} NPS` : ""}${pauseTag(pz)}${modTag()}`;
     } else if (V.phase === "break") {
       const nx = st[V.card + 1], left = Math.max(0, (nx.start - ms) / 1000 / sp);
-      line = `BREAK · STAGE ${V.card + 2} IN ${left.toFixed(1)}s${pauseTag(pz)}`;
+      line = `BREAK · STAGE ${V.card + 2} IN ${left.toFixed(1)}s${pauseTag(pz)}${modTag()}`;
       if (ms >= nx.start - 150 && now >= V.cardUntil) {
         V.phase = "live"; V.card = -1;
         swap(csMain, () => resetPerf());
@@ -848,18 +1106,18 @@
     if (V.phase === "live" || V.phase === "ready") {
       V.accShown += (V.accTarget - V.accShown) * 0.18;
       if (a.n === 0) V.accShown = 0;
-      $("cs-acc").innerHTML = `${V.accShown.toFixed(2)}<small>%</small>`;
+      put($("cs-acc"), `${V.accShown.toFixed(2)}<small>%</small>`);
       if (a.n) setVerdict(V.accShown, `STAGE ${k + 1} PACE`);
-      else { const v = $("cs-verdict"); v.className = "cs-verdict none"; v.textContent = "—"; $("cs-vsub").textContent = `STAGE ${k + 1} · READY`; }
+      else { const v = $("cs-verdict"); dress(v, "cs-verdict none"); put(v, "—"); put($("cs-vsub"), `STAGE ${k + 1} · READY`); }
       if (V.view !== k) setView(k);
     }
     // clear ruler (94 → 100)
     const rAcc = V.phase === "live" || V.phase === "ready" ? V.accShown : V.resultAcc;
     const has = V.phase !== "ready" && (V.phase !== "live" || a.n > 0);
-    const pos = clamp(((rAcc - 94) / 6) * 100, 0, 100);
+    const pos = clamp(((rAcc - 94) / 6) * 100, 0, 100).toFixed(1);
     const fill = $("cs-rfill"), mk = $("cs-rmk");
-    fill.style.width = `${has ? pos : 0}%`; fill.classList.toggle("under", has && rAcc < 96);
-    mk.style.left = `${has ? pos : 0}%`; mk.style.opacity = has ? 1 : 0;
+    style(fill, "width", `${has ? +pos : 0}%`); fill.classList.toggle("under", has && rAcc < 96);
+    style(mk, "left", `${has ? +pos : 0}%`); style(mk, "opacity", has ? "1" : "0");
     $("cs-ruler").querySelectorAll(".tl").forEach((t) => t.classList.toggle("hit", has && rAcc >= Number(t.dataset.v)));
     csGraph.draw(ms);
     // stages
@@ -869,10 +1127,10 @@
       const done = !!(x && x.done), live = V.phase === "live" && i === k && !done;
       const unknown = done && x.unknown;
       const [, ok, ab] = clearType(done ? x.acc : 0);
-      el.className = `sg${live ? " live" : ""}${done && !unknown ? (ok ? " done clear" : " done fail") : ""}`;
+      dress(el, `sg${live ? " live" : ""}${done && !unknown ? (ok ? " done clear" : " done fail") : ""}`);
       const c = pauseCount(i), zz = c ? ` <i class="pz">‖${c}</i>` : "";
-      el.querySelector(".v").innerHTML = (unknown ? "—" : done ? `${x.acc.toFixed(2)} <i>${ab}</i>` : live && a.n ? V.accShown.toFixed(2) : "—") + zz;
-      el.querySelector("b").style.width = `${clamp((ms - s.start) / (s.end - s.start), 0, 1) * 100}%`;
+      put(el.querySelector(".v"), (unknown ? "—" : done ? `${x.acc.toFixed(2)} <i>${ab}</i>` : live && a.n ? V.accShown.toFixed(2) : "—") + zz);
+      style(el.querySelector("b"), "width", `${Math.round(clamp((ms - s.start) / (s.end - s.start), 0, 1) * 500) / 5}%`);
     });
   }
 
@@ -895,7 +1153,9 @@
   const KICKB = BAND.map((b, i) => (b.mid > 40 && b.mid < 140 ? i : -1)).filter((i) => i >= 0);
   const BASSB = BAND.map((b, i) => (b.mid < 160 ? i : -1)).filter((i) => i >= 0);
   const db = new Float32Array(NB), avg = new Float32Array(NB).fill(-200), shown = new Float32Array(NB);
-  let ceil = -60, eP = 0, fm = 0, fv = 0, top = 1e-4, lastHit = -1e9, kick = 0;
+  let ceil = -60, eP = 0, fm = 0, fv = 0, top = 1e-4, lastHit = -1e9;
+  let kick = 0, lightGain = 1;                              // kick: the pulse now, 0..1
+  const swell = window.BeatGrid.swell();
   const queue = [];
   let clockOff = 0, offSamples = [];
   const PAINT_MS = 12;
@@ -950,11 +1210,11 @@
     if (s <= 0.12) return;
     beatGrid.heard(now);
     if (beatGrid.planned() || !CLK.playing) return;           // the chart's grid places the pulses (onBeat)
-    decay = 0.13;
-    kick = Math.max(kick, s);
+    lightGain = 1;
+    swell.hit(performance.now(), s);
     if (s > 0.6 && beatOn()) ringOut(courseOn ? pfWrap : nmWrap, s);
   }
-  function hear(now, dt) {
+  function hear(now) {
     const t = showTime();
     while (queue.length > 1 && queue[1].at <= t) queue.shift();
     const f0 = queue[0], f1 = queue[1];
@@ -967,10 +1227,7 @@
         onset(now, f0.db, fdt);
       }
     } else if (f0 && f0.at <= t) queue.shift();     // stale: the music stopped
-    kick *= Math.exp(-dt / decay);
-    if (kick < 0.002) kick = 0;
   }
-  let lightGain = 1, decay = 0.13;
   window.__danSkinEnvelope = (p) => {
     if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return;
     beatGrid.setEnvelope(p);
@@ -979,6 +1236,14 @@
 
   const paintBg = window.BeatGrid.background({ art, scrim, light });
   let lastWrap = null, lastPulse = "";
+  // the parts of the background have a layer each only while they pulse (skin.css)
+  let beatsAt = -1e9;
+  function beats(now) {
+    if (kick > 0) beatsAt = now;
+    const on = now - beatsAt < 2500;
+    if (on !== hud.classList.contains("beats")) hud.classList.toggle("beats", on);
+    return on;
+  }
   function applyPulse() {
     const k = kick * (canAnimateNow() ? 1 : 0.3), wrap = courseOn ? pfWrap : nmWrap;
     // the tail of a pulse moves hundredths of a pixel and less than one level of
@@ -1005,31 +1270,28 @@
   setInterval(askSpectrum, 3000);
 
   // ── one loop for everything that moves; it stops when nothing does ───────
-  let raf = 0, prev = 0;
+  const anim = window.BeatGrid.loop(frame);
   function frame(now) {
-    raf = 0;
-    if (document.hidden) { kick = 0; applyPulse(); return; }
-    const dt = Math.min(0.1, (now - prev) / 1000) || 0.016;
-    prev = now;
-    const ms = drawMs();
+    if (document.hidden) { swell.stop(); kick = 0; applyPulse(); settleAll(now); return false; }
+    runner(now);
+    const counting = calc.step(now), melts = picture.draw(now), ms = drawMs(), runs = drawSea(now);
     if (courseOn) renderCourse(now, ms);
-    else if (nmGraph.ok && nmGraph.reveal >= 1) nmGraph.draw(ms);
-    hear(now, dt);
+    else if (nmGraph.ok && !runs) nmGraph.draw(ms);
+    hear(now);
     if (beatOn() || bgOn()) beatGrid.step(now); else beatGrid.forget();
     drops.step(songNow(), CLK.state === 2 && CLK.playing);
+    kick = swell.at(now);
+    const pulses = beats(now);
     applyPulse();
     const easing = courseOn && Math.abs(V.accTarget - V.accShown) > 0.005;
     // the song moves something here: a playhead or the chart's beats.  Without a
-    // timeline (Etterna) it moves nothing; each report wakes the loop once more
+    // timeline it moves nothing; each report wakes the loop once more
     const moves = CLK.playing && (courseOn || nmGraph.ok || beatGrid.planned());
-    if (moves || drops.active() || queue.length || kick > 0 || easing || (courseOn && V.phase === "break")) raf = requestAnimationFrame(frame);
+    return counting || melts || runs || pulses || now - nmGraph.lit0 < 300 || moves || drops.active() || queue.length > 0 || kick > 0 || easing || (courseOn && V.phase === "break");
   }
-  function wake() {
-    if (raf || document.hidden) return;
-    prev = performance.now();
-    raf = requestAnimationFrame(frame);
-  }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { wake(); askSpectrum(); } });
+  function wake() { if (!document.hidden) anim.wake(); }
+  function settleAll(now) { calc.step(now); picture.stop(); drawSea(now); }        // not seen: everything where it ends
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { wake(); askSpectrum(); } else settleAll(performance.now()); });
 
   // Settings changed (overlay.js _applySettings)
   window.__danSkinVizRefresh = () => {

@@ -34,7 +34,7 @@
   var MENU = params.get("obs") === "1" ? "obs" : (params.get("menu") === "tosu" ? "tosu" : "");
 
   var SKIN_PAGES = { "1": "/index.html" };
-  for (var n = 2; n <= 14; n++) SKIN_PAGES[String(n)] = "/ui-" + n + "/index.html";
+  for (var n = 2; n <= 15; n++) SKIN_PAGES[String(n)] = "/ui-" + n + "/index.html";
 
   function call(name, args) {
     return fetch("/api/call/" + encodeURIComponent(name), {
@@ -99,7 +99,8 @@
     save_settings: function (json) { return call("save_settings", [json]); },
     get_skin_dimensions: function () { return call("get_skin_dimensions"); },
     // the setup page's small preview does not keep the 128-band spectrum busy
-    want_spectrum: function () { return params.get("preview") === "1" ? resolved(false) : call("want_spectrum"); },
+    get_map_picture: function (w, h) { return call("get_map_picture", [w, h]); },
+    want_spectrum: function (kind) { return params.get("preview") === "1" ? resolved(false) : call("want_spectrum", kind ? [kind] : []); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },
     get_update_state: function () { return call("get_update_state"); },

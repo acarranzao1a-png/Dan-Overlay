@@ -1,9 +1,9 @@
-# error_report.py -- when something fails, a text file on the desktop.
+# error_report.py -- when something fails, a text file in a folder on the desktop.
 #
 # What counts as an error: an exception nobody caught (any thread), anything our
 # own code logs as an error, and JavaScript errors of the skins.  The first one
-# of a session writes "DanOverlay error <date>.txt" on the desktop; the next
-# different ones are added to the same file.  The user is told once, with
+# of a session writes "DanOverlay error <date>.txt" in the folder "DanOverlay
+# error logs" on the desktop; the next different ones are added to the same file.  The user is told once, with
 # buttons to send it.
 #
 # Nothing leaves the computer by itself: the file is sent by the user, on
@@ -29,6 +29,7 @@ from pathlib import Path
 
 CONTACT = "agent_ale"                                  # who to send it to, on Discord
 DISCORD_URL = "https://discord.com/channels/@me"       # the user's own messages
+FOLDER = "DanOverlay error logs"
 _MAX_ERRORS = 15                                       # per file
 _IGNORED_LOGGERS = ("websocket", "urllib3", "asyncio", "PIL", "matplotlib")
 _IGNORED_JS = ("ResizeObserver loop", "chrome-extension://", "Script error.")
@@ -104,8 +105,9 @@ def record(summary: str, detail: str = "") -> str | None:
             if first:
                 name = "DanOverlay error %s.txt" % datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S")
                 body = _header()
-                for folder in (desktop_dir(), Path.home()):
+                for folder in (desktop_dir() / FOLDER, Path.home() / FOLDER):
                     try:
+                        folder.mkdir(parents=True, exist_ok=True)
                         path = folder / name
                         path.write_text(_scrub(body), encoding="utf-8")
                         _state["path"] = str(path)
@@ -148,7 +150,7 @@ def _tell(path: str, summary: str) -> None:
             notify({"type": "error_report", "summary": _scrub(summary)[:160], **(last_report() or {})})
         except Exception:  # noqa: BLE001
             pass
-    _system_notification("DanOverlay had an error", "A report was saved on your desktop:\n%s" % os.path.basename(path))
+    _system_notification("DanOverlay had an error", "A report was saved in \"%s\", on your desktop:\n%s" % (FOLDER, os.path.basename(path)))
 
 
 def _system_notification(title: str, text: str) -> None:
@@ -287,3 +289,7 @@ def install(version: str = "", mode: str = "", notify=None, context=None) -> Non
 def closing() -> None:
     """The program is ending: errors from here on are only the noise of it."""
     _state["closing"] = True
+
+
+def is_closing() -> bool:
+    return _state["closing"]

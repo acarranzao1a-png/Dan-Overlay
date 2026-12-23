@@ -11,7 +11,7 @@
         shown = r.path;
         box.textContent = "";
         var b = document.createElement("b"); b.textContent = "DanOverlay had an error."; box.appendChild(b);
-        box.appendChild(document.createTextNode(" A report was saved on your desktop: " + r.file));
+        box.appendChild(document.createTextNode(" A report was saved in \"DanOverlay error logs\", on your desktop: " + r.file));
         var row = document.createElement("div"); box.appendChild(row);
         [["Send it on Discord", "discord"], ["Copy path", "path"], ["Show file", "folder"], ["Close", "close"]].forEach(function (a) {
           var x = document.createElement("button"); x.type = "button"; x.textContent = a[0];

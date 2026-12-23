@@ -23,11 +23,41 @@ def _read_file_text(path: str | Path) -> str:
         return f.read()
 
 
+def _strip_sm_comments(text: str) -> str:
+    """Strip StepMania // line comments while preserving URLs like http:// or https://."""
+    return re.sub(r"(?<!:)//[^\r\n]*", "", text)
+
+
 def _read_tag(text: str, tag: str) -> str | None:
     """Extract StepMania/SSC tag value (#TAG:value;). Returns None if tag is missing."""
-    pattern = rf"#{re.escape(tag)}\s*:\s*(.*?);"
-    match = re.search(pattern, text, flags=re.IGNORECASE | re.DOTALL)
-    return match.group(1).strip() if match else None
+    match = re.search(rf"#{re.escape(tag)}\s*:", text, flags=re.IGNORECASE)
+    return text[match.end():_value_end(text, match.end())].strip() if match else None
+
+
+_NEXT_TAG = re.compile(r"\n[ \t]*#")
+
+
+def _value_end(text: str, start: int) -> int:
+    """Where a tag's value ends: at its ';' or, when the file forgot it, at the
+    next line that starts with '#', as the game reads it.  Without this a missing
+    ';' after #BPMS loses the BPM and the whole chart plays at 120."""
+    end = text.find(";", start)
+    if end < 0:
+        end = len(text)
+    nxt = _NEXT_TAG.search(text, start, end)
+    return nxt.start() if nxt else end
+
+
+def _row_beat(beat: float) -> float:
+    """The game places notes and timing changes on rows of 1/48 of a beat, so a
+    stop written at 238.667 falls on the note at 238.6667, not before it."""
+    return round(beat * 48.0) / 48.0
+
+
+def _norm_stepstype(raw: str) -> str:
+    """'StepsType_Dance_Single' (what the game's Lua gives) -> 'dance-single'."""
+    st = (raw or "").strip().lower().replace("_", "-")
+    return st[len("stepstype-"):] if st.startswith("stepstype-") else st
 
 
 def _parse_float(raw: str | None, default: float = 0.0) -> float:
@@ -50,7 +80,7 @@ def _parse_timing_pairs(raw: str | None) -> list[tuple[float, float]]:
             continue
         left, right = item.split("=", 1)
         try:
-            result.append((float(left.strip()), float(right.strip())))
+            result.append((_row_beat(float(left.strip())), float(right.strip())))
         except ValueError:
             continue
     result.sort(key=lambda x: x[0])
@@ -59,14 +89,17 @@ def _parse_timing_pairs(raw: str | None) -> list[tuple[float, float]]:
 
 def _parse_measure_rows(note_data: str) -> list[tuple[float, str]]:
     """Parse comma-separated measures into [(beat, '1000'), ...] tuples."""
-    measures = note_data.split(",")
+    # Strip // comments BEFORE splitting on ',' so commas inside measure
+    # comments (e.g. "// measure 12, chorus") never inject phantom measures.
+    cleaned_data = re.sub(r"//[^\r\n]*", "", note_data)
+    measures = cleaned_data.split(",")
     rows = []
     measure_start_beat = 0.0
 
     for measure in measures:
         clean_lines = []
         for line in measure.splitlines():
-            line = re.sub(r"//.*$", "", line).strip()
+            line = line.strip()
             if line:
                 clean_lines.append(line)
 
@@ -78,7 +111,7 @@ def _parse_measure_rows(note_data: str) -> list[tuple[float, str]]:
         beat_step = 4.0 / row_count
 
         for i, row in enumerate(clean_lines):
-            beat = measure_start_beat + i * beat_step
+            beat = _row_beat(measure_start_beat + i * beat_step)
             rows.append((beat, row))
 
         measure_start_beat += 4.0
@@ -124,6 +157,82 @@ def _beat_to_seconds(beat: float, bpms: list[tuple[float, float]],
     return current_time
 
 
+def _song_clock(bpms: list[tuple[float, float]], stops: list[tuple[float, float]],
+                delays: list[tuple[float, float]], warps: list[tuple[float, float]],
+                offset: float):
+    """The song time (seconds) of a beat, as a function to be called with beats in
+    ascending order: it walks the sorted timing lists once."""
+
+    def played(a: float, b: float) -> float:
+        """Beats in [a, b] that are not skipped by a warp."""
+        if b <= a:
+            return 0.0
+        if not warps:
+            return b - a
+        warped = 0.0
+        for wb, wl in warps:
+            we = wb + wl
+            if we <= a:
+                continue
+            if wb >= b:
+                break
+            warped += max(0.0, min(b, we) - max(a, wb))
+        return max(0.0, (b - a) - warped)
+
+    bpm_i = stop_i = delay_i = 0
+    total = -offset
+    at_beat = 0.0
+    bpm = bpms[0][1] if bpms else 120.0
+
+    def seconds_at(beat: float) -> float:
+        nonlocal bpm_i, stop_i, delay_i, total, at_beat, bpm
+        while bpm_i + 1 < len(bpms) and bpms[bpm_i + 1][0] <= beat:
+            next_beat, next_bpm = bpms[bpm_i + 1]
+            if bpm > 0:
+                total += played(at_beat, next_beat) * 60.0 / bpm
+            at_beat, bpm = next_beat, next_bpm
+            bpm_i += 1
+        while stop_i < len(stops) and stops[stop_i][0] < beat:       # a stop comes after its beat
+            total += stops[stop_i][1]
+            stop_i += 1
+        while delay_i < len(delays) and delays[delay_i][0] <= beat:  # a delay before it
+            total += delays[delay_i][1]
+            delay_i += 1
+        return total + (played(at_beat, beat) * 60.0 / bpm if bpm > 0 else 0.0)
+
+    return seconds_at
+
+
+def _beat_grid(seconds_at, last_beat: float) -> list[tuple[float, float, int]]:
+    """Where the beats fall, as an .osu writes it: (time ms, beat length ms, beats
+    per bar), a new entry only where the beat changes.  Bars are of 4 beats, so
+    an entry in the middle of one counts what is left of it."""
+    bars = max(1, int(last_beat // 4) + 2)
+    ms = [seconds_at(float(b)) * 1000.0 for b in range(bars * 4 + 1)]
+    grid: list[tuple[float, float, int]] = []
+
+    def add(t: float, length: float, meter: int):
+        if length <= 1.0:                        # beats a warp skips
+            return
+        if grid and meter == 4 and grid[-1][2] == 4:
+            t0, len0, _m = grid[-1]
+            n = round((t - t0) / len0)
+            if n % 4 == 0 and abs(t0 + n * len0 - t) <= 2.0 and abs(length - len0) <= 0.25:
+                return                           # the running beat already says so
+        grid.append((t, length, meter))
+
+    for bar in range(bars):
+        b = ms[bar * 4:bar * 4 + 5]
+        even = (b[4] - b[0]) / 4.0
+        if all(abs(b[0] + i * even - b[i]) <= 1.5 for i in range(1, 4)):
+            add(b[0], even, 4)
+            continue
+        for i in range(4):
+            if i == 0 or abs((b[i + 1] - b[i]) - (b[i] - b[i - 1])) > 0.5:
+                add(b[i], b[i + 1] - b[i], 4 - i)
+    return grid
+
+
 def _build_rows(notes: list[tuple[int, int]], tolerance_ms: float = 2.0) -> list[dict]:
     """Group sorted notes into rows: [{'t': ms, 'cols': (c1, ...)}, ...]."""
     if not notes:
@@ -144,11 +253,37 @@ def _build_rows(notes: list[tuple[int, int]], tolerance_ms: float = 2.0) -> list
     return rows
 
 
+_STEPSTYPE_KEYS = {
+    "dance-single": 4,
+    "maniax-single": 4,
+    "pump-single": 5,
+    "dance-solo": 6,
+    "kb7-single": 7,
+    "dance-double": 8,
+    "dance-couple": 8,
+    "dance-routine": 8,
+    "pump-double": 10,
+}
+
+
+def _infer_keycount(stepstype: str, note_rows: list[tuple[float, str]]) -> int:
+    """Resolve keycount from StepMania stepstype, falling back to first note row width."""
+    st = _norm_stepstype(stepstype)
+    if st in _STEPSTYPE_KEYS:
+        return _STEPSTYPE_KEYS[st]
+    for _beat, row_str in note_rows:
+        if row_str and all(ch in "01234MLFKmlfk" for ch in row_str):
+            return len(row_str)
+    return 4
+
+
 # ── .SM and .SSC Chart Parsers ───────────────────────────────────────────────
 
 def _parse_sm_charts(text: str) -> list[dict]:
     """Extract all #NOTES:...; blocks from a .sm file."""
-    blocks = re.findall(r"#NOTES\s*:\s*(.*?);", text, flags=re.IGNORECASE | re.DOTALL)
+    clean_text = _strip_sm_comments(text)
+    blocks = [clean_text[m.end():_value_end(clean_text, m.end())]
+              for m in re.finditer(r"#NOTES\s*:", clean_text, flags=re.IGNORECASE)]
     charts = []
     for i, block in enumerate(blocks):
         parts = block.split(":", 5)
@@ -168,22 +303,24 @@ def _parse_sm_charts(text: str) -> list[dict]:
 
 def _parse_ssc_charts(text: str) -> tuple[str, list[dict]]:
     """Extract header and all #NOTEDATA blocks from a .ssc file."""
-    matches = list(re.finditer(r"#NOTEDATA\s*:\s*;", text, flags=re.IGNORECASE))
+    clean_text = _strip_sm_comments(text)
+    matches = list(re.finditer(r"#NOTEDATA\s*:\s*;", clean_text, flags=re.IGNORECASE))
     if not matches:
-        return text, []
+        return clean_text, []
 
-    header = text[:matches[0].start()]
+    header = clean_text[:matches[0].start()]
     charts = []
 
     for i, match in enumerate(matches):
         start = match.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        block = text[start:end]
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(clean_text)
+        block = clean_text[start:end]
 
         stepstype = (_read_tag(block, "STEPSTYPE") or "").strip()
         description = (_read_tag(block, "DESCRIPTION") or _read_tag(block, "CHARTNAME") or "").strip()
         difficulty = (_read_tag(block, "DIFFICULTY") or "").strip()
         meter = (_read_tag(block, "METER") or "").strip()
+        credit = (_read_tag(block, "CREDIT") or "").strip()
         note_data = _read_tag(block, "NOTES")
 
         if note_data is None:
@@ -192,11 +329,15 @@ def _parse_ssc_charts(text: str) -> tuple[str, list[dict]]:
         bpms_tag = _read_tag(block, "BPMS")
         stops_tag = _read_tag(block, "STOPS")
         delays_tag = _read_tag(block, "DELAYS")
+        warps_tag = _read_tag(block, "WARPS")
+        fakes_tag = _read_tag(block, "FAKES")
         offset_tag = _read_tag(block, "OFFSET")
 
         bpms = _parse_timing_pairs(bpms_tag if bpms_tag is not None else _read_tag(header, "BPMS"))
         stops = _parse_timing_pairs(stops_tag if stops_tag is not None else _read_tag(header, "STOPS"))
         delays = _parse_timing_pairs(delays_tag if delays_tag is not None else _read_tag(header, "DELAYS"))
+        warps = _parse_timing_pairs(warps_tag if warps_tag is not None else _read_tag(header, "WARPS"))
+        fakes = _parse_timing_pairs(fakes_tag if fakes_tag is not None else _read_tag(header, "FAKES"))
         offset = _parse_float(offset_tag if offset_tag is not None else _read_tag(header, "OFFSET"), 0.0)
 
         charts.append({
@@ -205,10 +346,13 @@ def _parse_ssc_charts(text: str) -> tuple[str, list[dict]]:
             "description": description,
             "difficulty": difficulty,
             "meter": meter,
+            "credit": credit,
             "note_data": note_data.strip(),
             "bpms": bpms,
             "stops": stops,
             "delays": delays,
+            "warps": warps,
+            "fakes": fakes,
             "offset": offset,
         })
 
@@ -259,19 +403,33 @@ def _extract_diff_tokens(raw_str: str) -> tuple[str, str]:
     return diff_name, extracted_meter
 
 
-def _select_best_chart(charts: list[dict], difficulty: str = "", meter: str = "", description: str = "") -> dict | None:
-    """Find the chart matching requested difficulty, meter, or description."""
+def _select_best_chart(charts: list[dict], difficulty: str = "", meter: str = "",
+                       description: str = "", stepstype: str = "") -> dict | None:
+    """Find the chart matching requested stepstype, difficulty, meter, or description."""
     if not charts:
         return None
 
-    # Filter for 4K (dance-single)
-    single_charts = [c for c in charts if c.get("stepstype", "").lower() in ("dance-single", "")]
-    pool = single_charts if single_charts else charts
+    req_st = _norm_stepstype(stepstype)
+    pool = [c for c in charts if _norm_stepstype(c.get("stepstype", "")) == req_st] if req_st else []
+    if not pool:
+        # Prefer 4K (dance-single), then 7K (kb7-single), before falling back to all charts
+        single_charts = [c for c in charts if c.get("stepstype", "").lower() in ("dance-single", "")]
+        if single_charts:
+            pool = single_charts
+        else:
+            kb7_charts = [c for c in charts if c.get("stepstype", "").lower() == "kb7-single"]
+            pool = kb7_charts if kb7_charts else charts
 
-    req_diff_name, req_diff_meter = _extract_diff_tokens(difficulty)
+    # "[Edit 5] Hard version": the description must not be read as the difficulty
+    head, _, tail = (difficulty or "").partition("]")
+    req_diff_name, req_diff_meter = _extract_diff_tokens(head)
     target_meter = str(meter).strip() if meter else req_diff_meter
-    target_diff = req_diff_name if req_diff_name else _normalize_diff_str(difficulty)
+    target_diff = req_diff_name if req_diff_name else _normalize_diff_str(head)
     target_desc = str(description).strip().lower() if description else ""
+
+    # If difficulty string carries a description suffix (e.g. "[Edit 1] MyEdit"), keep it as fallback hint
+    if not target_desc:
+        target_desc = tail.strip().lower()
 
     # 1. Exact match on diff + meter + description
     if target_diff and target_meter and target_desc:
@@ -316,7 +474,8 @@ def _select_best_chart(charts: list[dict], difficulty: str = "", meter: str = ""
 # ── Public API ───────────────────────────────────────────────────────────────
 
 def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
-                  description: str = "", chart_index: int | None = None) -> dict:
+                  description: str = "", chart_index: int | None = None,
+                  stepstype: str = "") -> dict:
     """Parses a .sm or .ssc file and returns a DanOverlay unified `parsed` structure.
 
     Parameters
@@ -331,45 +490,59 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
         Target chart description.
     chart_index : int | None
         Explicit chart index if known.
+    stepstype : str
+        Optional explicit StepMania StepsType (e.g. 'dance-single', 'kb7-single').
 
     Returns
     -------
     dict conforming to DanOverlay's `parsed` format (identical to `parsear_osu_v2`).
     """
     path = Path(file_path)
+    typed = re.search(r"@([a-z0-9]+-[a-z0-9-]+)$", difficulty or "")
+    if typed:       # '[Difficulty_Hard 12]@dance-solo', see MapInfo.chart_id
+        difficulty = difficulty[:typed.start()]
+        stepstype = stepstype or typed.group(1)
     if not path.is_file():
         return {
             "notes": [],
             "note_events": [],
             "rows": [],
+            "mode": 3,
+            "keycount_native": 0,
+            "keycount_output": 0,
             "rejected": True,
             "warnings": [f"File not found: {path}"],
         }
 
     ext = path.suffix.lower()
     text = _read_file_text(path)
+    clean_text = _strip_sm_comments(text)
 
-    title = _read_tag(text, "TITLE") or path.stem
-    artist = _read_tag(text, "ARTIST") or ""
-    subtitle = _read_tag(text, "SUBTITLE") or ""
-    credit = _read_tag(text, "CREDIT") or ""
-    bg_file = _read_tag(text, "BACKGROUND") or ""
-    banner_file = _read_tag(text, "BANNER") or ""
-    offset = _parse_float(_read_tag(text, "OFFSET"), 0.0)
-    bpms = _parse_timing_pairs(_read_tag(text, "BPMS"))
-    stops = _parse_timing_pairs(_read_tag(text, "STOPS"))
-    delays = _parse_timing_pairs(_read_tag(text, "DELAYS"))
+    title = _read_tag(clean_text, "TITLE") or path.stem
+    artist = _read_tag(clean_text, "ARTIST") or ""
+    subtitle = _read_tag(clean_text, "SUBTITLE") or ""
+    credit = _read_tag(clean_text, "CREDIT") or ""
+    bg_file = _read_tag(clean_text, "BACKGROUND") or ""
+    banner_file = _read_tag(clean_text, "BANNER") or ""
+    offset = _parse_float(_read_tag(clean_text, "OFFSET"), 0.0)
+    bpms = _parse_timing_pairs(_read_tag(clean_text, "BPMS"))
+    stops = _parse_timing_pairs(_read_tag(clean_text, "STOPS"))
+    delays = _parse_timing_pairs(_read_tag(clean_text, "DELAYS"))
+    warps = _parse_timing_pairs(_read_tag(clean_text, "WARPS"))
 
     if ext == ".ssc":
-        header, charts = _parse_ssc_charts(text)
+        header, charts = _parse_ssc_charts(clean_text)
     else:
-        charts = _parse_sm_charts(text)
+        charts = _parse_sm_charts(clean_text)
 
     if not charts:
         return {
             "notes": [],
             "note_events": [],
             "rows": [],
+            "mode": 3,
+            "keycount_native": 0,
+            "keycount_output": 0,
             "rejected": True,
             "warnings": ["No chart note data found in simfile"],
         }
@@ -377,7 +550,13 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
     if chart_index is not None and 0 <= chart_index < len(charts):
         chosen_chart = charts[chart_index]
     else:
-        chosen_chart = _select_best_chart(charts, difficulty=difficulty, meter=meter, description=description)
+        chosen_chart = _select_best_chart(
+            charts,
+            difficulty=difficulty,
+            meter=meter,
+            description=description,
+            stepstype=stepstype,
+        )
 
     if not chosen_chart:
         chosen_chart = charts[-1]
@@ -386,62 +565,39 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
     chart_bpms = chosen_chart.get("bpms", bpms) or bpms
     chart_stops = chosen_chart.get("stops", stops) or stops
     chart_delays = chosen_chart.get("delays", delays) or delays
+    chart_warps = chosen_chart.get("warps", warps) or warps
     chart_offset = chosen_chart.get("offset", offset) if "offset" in chosen_chart else offset
 
     note_rows = _parse_measure_rows(chosen_chart.get("note_data", ""))
+    keycount = _infer_keycount(chosen_chart.get("stepstype", ""), note_rows)
 
     # Pre-sort timing lists for single-pass O(N) cursor advancement
     bpms_list = sorted(chart_bpms or [(0.0, 120.0)], key=lambda x: x[0])
     stops_list = sorted(chart_stops or [], key=lambda x: x[0])
     delays_list = sorted(chart_delays or [], key=lambda x: x[0])
+    warps_list = sorted([(b, l) for b, l in (chart_warps or []) if l > 0.0], key=lambda x: x[0])
 
-    num_bpms = len(bpms_list)
-    num_stops = len(stops_list)
-    num_delays = len(delays_list)
+    # Notes under a warp or a fake segment pass by without being played
+    skipped = [(b, b + l) for b, l in warps_list + (chosen_chart.get("fakes") or []) if l > 0.0]
 
-    bpm_idx = 0
-    stop_idx = 0
-    delay_idx = 0
-
-    accum_time = -chart_offset
-    curr_beat = 0.0
-    curr_bpm = bpms_list[0][1] if bpms_list else 120.0
+    seconds_at = _song_clock(bpms_list, stops_list, delays_list, warps_list, chart_offset)
 
     raw_notes = []
     note_events = []
     ln_count = 0
     object_count = 0
-    hold_starts = [None] * 4
+    hold_starts = [None] * keycount
 
     for beat, row_str in note_rows:
-        if len(row_str) != 4:
+        if len(row_str) != keycount:
             continue
 
-        # Advance BPM changes up to this beat
-        while bpm_idx + 1 < num_bpms and bpms_list[bpm_idx + 1][0] <= beat:
-            next_beat, next_bpm = bpms_list[bpm_idx + 1]
-            beat_delta = next_beat - curr_beat
-            if beat_delta > 0 and curr_bpm > 0:
-                accum_time += beat_delta * 60.0 / curr_bpm
-            curr_beat = next_beat
-            curr_bpm = next_bpm
-            bpm_idx += 1
+        t_ms = int(round(seconds_at(beat) * 1000.0))
 
-        # Advance stops up to this beat (stop_beat < beat)
-        while stop_idx < num_stops and stops_list[stop_idx][0] < beat:
-            accum_time += stops_list[stop_idx][1]
-            stop_idx += 1
-
-        # Advance delays up to this beat (delay_beat <= beat)
-        while delay_idx < num_delays and delays_list[delay_idx][0] <= beat:
-            accum_time += delays_list[delay_idx][1]
-            delay_idx += 1
-
-        rem_beat = beat - curr_beat
-        t_sec = accum_time + ((rem_beat * 60.0 / curr_bpm) if curr_bpm > 0 else 0.0)
-        t_ms = int(round(t_sec * 1000.0))
-
+        unplayed = any(a <= beat < b for a, b in skipped)
         for col, sym in enumerate(row_str):
+            if unplayed and sym != "3":
+                continue
             if sym == "1":  # Tap
                 raw_notes.append((t_ms, col))
                 note_events.append({"time_ms": t_ms, "col": col, "event_type": "tap", "is_ln": False})
@@ -490,11 +646,13 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
     last_ms = deduped[-1][0] if deduped else 0
     drain_time_s = max(0.0, (last_ms - first_ms) / 1000.0)
 
-    # BPM stats
-    bpm_values = [bpm_val for _, bpm_val in chart_bpms] if chart_bpms else [120.0]
-    bpm_base = bpm_values[0] if bpm_values else 120.0
-    bpm_min = min(bpm_values) if bpm_values else bpm_base
-    bpm_max = max(bpm_values) if bpm_values else bpm_base
+    # BPM stats (ignore non-positive gimmick/warp BPMs)
+    bpm_values = [bpm_val for _, bpm_val in (chart_bpms or []) if bpm_val > 0]
+    if not bpm_values:
+        bpm_values = [120.0]
+    bpm_base = bpm_values[0]
+    bpm_min = min(bpm_values)
+    bpm_max = max(bpm_values)
     bpm_common = bpm_base
 
     chart_diff = chosen_chart.get("difficulty", "")
@@ -527,6 +685,10 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
         "hp": 8.0,
         "drain_time_s": drain_time_s,
         "offset": chart_offset,
+        # beat grid for the skins' pulses: (time ms, beat length ms, beats per bar)
+        "timing": _beat_grid(
+            _song_clock(bpms_list, stops_list, delays_list, warps_list, chart_offset),
+            note_rows[-1][0] if note_rows else 0.0),
         "note_count": len(deduped),
         "ln_count": ln_count,
         "ln_ratio": (ln_count / max(object_count, 1)) if object_count else 0.0,
@@ -541,7 +703,10 @@ def parse_simfile(file_path: str | Path, difficulty: str = "", meter: str = "",
             "bg_file": bg_file,
             "banner_file": banner_file,
         },
-        "is_7k": False,
+        "mode": 3,
+        "keycount_native": keycount,
+        "keycount_output": keycount,
+        "is_7k": (keycount == 7),
         "rejected": False,
         "warnings": [],
         "format": ext.replace(".", ""),

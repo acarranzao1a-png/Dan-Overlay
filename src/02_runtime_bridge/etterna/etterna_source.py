@@ -4,7 +4,7 @@ etterna_source.py — Runtime bridge for Etterna / StepMania 5.x.
 Monitors Etterna's state files in the `Save/` folder:
   - DanOverlayBridge.txt (or DanielBridge.txt as fallback): Selected chart, difficulty, rate, MSD.
   - DanOverlayGameplay.txt (or DanielGameplay.txt): Active playback position during play.
-  - DanOverlayMenu.txt (or DanielMenu.txt): Music preview position in song select.
+  - DanOverlayMenu.txt: Music preview position in song select.
 
 Emits:
   - MAP_CHANGED : MapInfo instance when song, difficulty, or rate changes.
@@ -14,6 +14,7 @@ Emits:
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -32,7 +33,13 @@ POLL_INTERVAL_S = 0.06  # ~16 Hz polling for smooth gameplay tracking
 _BRIDGE_NAMES = ("DanOverlayBridge.txt", "DanielBridge.txt")
 _GAMEPLAY_NAMES = ("DanOverlayGameplay.txt", "DanielGameplay.txt")
 _EVAL_NAMES = ("DanOverlayEval.txt", "DanielEval.txt")
-_MENU_NAMES = ("DanOverlayMenu.txt", "DanielMenu.txt")
+_MENU_NAME = "DanOverlayMenu.txt"
+
+# A play the game never closed (it was killed): loading for longer than this, or
+# this far past the last note, is not a play any more
+_LOADING_MAX_S = 60.0
+_TAIL_MAX_MS = 60_000
+_PREVIEW_EMIT_S = 0.15         # the pages carry the song forward between reports
 
 # LRU metadata cache to avoid re-parsing simfiles and re-scanning disk on revisited maps
 _etterna_metadata_cache: dict[tuple, tuple] = {}
@@ -90,6 +97,35 @@ def _read_kv_file(path: Path) -> dict[str, str] | None:
     return data
 
 
+def _written_at(path: Path) -> float:
+    """When the game wrote a state file (the same clock as time.time())."""
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return 0.0
+
+
+def _preview_now(save_dir: Path, song_dir: str, audio_path: str, now: float) -> dict | None:
+    """Where the menu's preview of the selected song is, or None if it is silent.
+
+    The game says so when it starts, loops, is moved or is paused; from there it
+    is the time since the file was written.  A song with a preview file of its own
+    sounds something else than the chart: that one is not followed."""
+    data = _read_kv_file(save_dir / _MENU_NAME)
+    if not data or data.get("sounding") != "1" or data.get("song_dir") != song_dir:
+        return None
+    name = re.split(r"[\\/]", data.get("file", ""))[-1].lower()
+    if name and audio_path and name != os.path.basename(audio_path).lower():
+        return None
+    try:
+        start, rate = float(data["music_seconds"]), float(data.get("rate") or 1.0)
+    except (KeyError, ValueError):
+        return None
+    at, paused = _written_at(save_dir / _MENU_NAME), data.get("paused") == "1"
+    return {"ms": int((start + (0.0 if paused else max(0.0, now - at) * rate)) * 1000),
+            "paused": paused, "speed": rate, "said": at}
+
+
 def _parse_kv_file(path: Path) -> dict[str, str] | None:
     try:
         data = {}
@@ -105,33 +141,106 @@ def _parse_kv_file(path: Path) -> dict[str, str] | None:
         return None
 
 
-def _resolve_step_file(raw_path: str, song_dir: str, etterna_root: Path) -> Path | None:
+_KEYS_OF = {"dance-solo": 6, "kb7-single": 7, "dance-double": 8}
+
+
+def _chart_type(stepstype: str) -> str:
+    """'StepsType_Dance_Single', as the game's Lua names it -> 'dance-single'."""
+    return stepstype.strip().lower().replace("stepstype_", "").replace("_", "-")
+
+
+def _find_save_dir(etterna_root: Path) -> Path | None:
+    """Locate Etterna's Save/ folder across Windows (portable / UAC APPDATA) and Linux (portable / XDG)."""
+    candidates: list[Path] = [etterna_root / "Save"]
+    if sys.platform == "win32":
+        for env_key in ("APPDATA", "LOCALAPPDATA"):
+            base = os.environ.get(env_key, "")
+            if base:
+                candidates.append(Path(base) / "Etterna" / "Save")
+    else:
+        home = Path.home()
+        xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+        xdg_cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+        try:
+            for p in sorted(home.glob(".etterna*"), reverse=True):
+                if p.is_dir():
+                    candidates.append(p / "Save")
+        except OSError:
+            pass
+        candidates.extend([
+            home / ".etterna" / "Save",
+            xdg_data / "etterna" / "Save",
+            xdg_data / "Etterna" / "Save",
+            xdg_cfg / "etterna" / "Save",
+            xdg_cfg / "Etterna" / "Save",
+        ])
+
+    existing = [d for d in candidates if d.is_dir()]
+    if not existing:
+        return None
+    # Prefer the Save directory that actually holds an active bridge file
+    for d in existing:
+        for bname in _BRIDGE_NAMES:
+            if (d / bname).is_file():
+                return d
+    return existing[0]
+
+
+def _resolve_step_file(raw_path: str, song_dir: str, etterna_root: Path,
+                       save_dir: Path | None = None) -> Path | None:
     """Resolves step_file path whether absolute, relative to song_dir, or relative to Etterna."""
     if not raw_path:
         return None
 
-    clean_raw = raw_path.lstrip("/\\")
-    clean_song_dir = song_dir.lstrip("/\\") if song_dir else ""
+    # Normalize backslashes so Wine/StepMania relative paths work on Linux too
+    norm_raw = raw_path.replace("\\", "/") if sys.platform != "win32" else raw_path
+    norm_song_dir = song_dir.replace("\\", "/") if (song_dir and sys.platform != "win32") else (song_dir or "")
+    clean_raw = norm_raw.lstrip("/\\")
+    clean_song_dir = norm_song_dir.lstrip("/\\") if norm_song_dir else ""
 
-    p = Path(raw_path)
+    p = Path(norm_raw)
     if p.is_file():
         return p.resolve()
 
-    candidates = [
-        etterna_root / clean_raw,
-        etterna_root / "Songs" / clean_raw,
-        etterna_root / clean_song_dir / Path(clean_raw).name,
-        etterna_root / "Songs" / clean_song_dir / Path(clean_raw).name,
-    ]
+    roots = [etterna_root]
+    if save_dir is not None and save_dir.parent not in roots:
+        roots.append(save_dir.parent)
+    if sys.platform != "win32":
+        home = Path.home()
+        xdg_data = Path(os.environ.get("XDG_DATA_HOME") or (home / ".local" / "share"))
+        extras = [home / ".etterna", xdg_data / "etterna", xdg_data / "Etterna"]
+        try:
+            extras = [p for p in sorted(home.glob(".etterna*"), reverse=True) if p.is_dir()] + extras
+        except OSError:
+            pass
+        for extra in extras:
+            if extra.is_dir() and extra not in roots:
+                roots.append(extra)
 
-    if song_dir:
-        sd = Path(song_dir)
+    raw_name = Path(clean_raw).name
+    candidates: list[Path] = []
+    for root in roots:
         candidates.extend([
-            sd / Path(clean_raw).name,
-            sd / clean_raw,
-            etterna_root / sd / Path(clean_raw).name,
-            etterna_root / "Songs" / sd / Path(clean_raw).name,
+            root / clean_raw,
+            root / "Songs" / clean_raw,
         ])
+        if clean_song_dir:
+            candidates.extend([
+                root / clean_song_dir / raw_name,
+                root / "Songs" / clean_song_dir / raw_name,
+            ])
+
+    if norm_song_dir:
+        sd = Path(norm_song_dir)
+        candidates.extend([
+            sd / raw_name,
+            sd / clean_raw,
+        ])
+        for root in roots:
+            candidates.extend([
+                root / sd / raw_name,
+                root / "Songs" / sd / raw_name,
+            ])
 
     for c in candidates:
         try:
@@ -294,10 +403,13 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
     last_first_ms = last_end_ms = 0
     last_eval_ts = None
     last_playing_state = False
-    gameplay_session_start_wall = None
-    gameplay_session_start_sec = 0.0
+    rate = 1.0
+    last_preview = None
+    last_audio_path = ""
     cached_root = None
     last_root_check = 0.0
+    save_dir = None
+    resolved_key, resolved_step = None, None
 
     while not stop_event.is_set():
         try:
@@ -305,6 +417,8 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
             check_interval = 1.5 if cached_root is not None else 3.0
             if now_check - last_root_check >= check_interval:
                 cached_root = find_etterna_root(configured_root)
+                # looked up with the root, not 16 times a second
+                save_dir = _find_save_dir(cached_root) if cached_root else None
                 last_root_check = now_check
             etterna_root = cached_root
 
@@ -315,7 +429,6 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     last_bridge_key = None
                     last_eval_ts = None
                     last_playing_state = False
-                    gameplay_session_start_wall = None
                     event_bus.emit(OVERLAY_STATE, {
                         "state": STATE_WAITING_TOSU,
                         "message": "Waiting for game...",
@@ -336,23 +449,14 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                         logger.info("etterna_source: bridge installed into %s theme(s)", len(installed))
                 except Exception as exc:
                     logger.warning("etterna_source: reactive install failed: %s", exc)
-                save_dir = etterna_root / "Save"
-                if save_dir.is_dir():
+                if save_dir is not None:
                     for name in _EVAL_NAMES:
                         ev = _read_kv_file(save_dir / name)
                         if ev and ev.get("timestamp"):
                             last_eval_ts = ev.get("timestamp")
                             break
 
-            save_dir = etterna_root / "Save"
-            if not save_dir.is_dir():
-                # A per-machine install under Program Files gets its Save folder
-                # redirected by UAC, so the game writes there while the install
-                # root still looks empty.
-                redirected = Path(os.environ.get("APPDATA", "")) / "Etterna" / "Save"
-                if redirected.is_dir():
-                    save_dir = redirected
-            if not save_dir.is_dir():
+            if save_dir is None:
                 time.sleep(0.5)
                 continue
 
@@ -370,6 +474,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                 step_file_raw = bridge_data.get("step_file", "")
                 difficulty = bridge_data.get("difficulty", "")
                 meter = bridge_data.get("meter", "")
+                stepstype = bridge_data.get("stepstype", "")
                 description = bridge_data.get("description", "")
                 rate_str = bridge_data.get("rate", "1.0")
 
@@ -378,16 +483,19 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                 except ValueError:
                     rate = 1.0
 
-                resolved_step = _resolve_step_file(step_file_raw, song_dir, etterna_root)
+                raw_key = (step_file_raw, song_dir, etterna_root, save_dir)
+                if raw_key != resolved_key or resolved_step is None:
+                    resolved_step = _resolve_step_file(step_file_raw, song_dir, etterna_root, save_dir=save_dir)
+                    resolved_key = raw_key
                 step_path_str = str(resolved_step) if resolved_step else step_file_raw
 
-                current_key = (step_path_str, difficulty, meter, description, rate)
+                current_key = (step_path_str, difficulty, meter, description, stepstype, rate)
 
                 if current_key != last_bridge_key and resolved_step and resolved_step.is_file():
                     last_bridge_key = current_key
                     mod_label = f"{rate:.2f}x" if abs(rate - 1.0) > 1e-4 else "NM"
 
-                    meta_key = (step_path_str, difficulty, meter, description)
+                    meta_key = (step_path_str, difficulty, meter, description, stepstype)
                     cached_meta = _etterna_metadata_cache.get(meta_key)
                     if cached_meta is not None:
                         bg_path, banner_path, audio_path, charter, pack, drain_s, offset_ms, first_note_beat = cached_meta
@@ -419,7 +527,13 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                                     from sm_parser import parse_simfile
                                 except ImportError:
                                     from .sm_parser import parse_simfile
-                            parsed_sm = parse_simfile(str(resolved_step), difficulty=difficulty, meter=meter)
+                            parsed_sm = parse_simfile(
+                                str(resolved_step),
+                                difficulty=difficulty,
+                                meter=meter,
+                                description=description,
+                                stepstype=stepstype,
+                            )
                             drain_s = float(parsed_sm.get("drain_time_s", 0.0) or 0.0)
                             notes = parsed_sm.get("notes") or []
                             offset_ms = float(parsed_sm.get("offset", 0.0) or 0.0) * 1000.0
@@ -436,21 +550,31 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     total_time_ms = int(round(drain_s * 1000.0 / rate)) if drain_s > 0 else 0
                     first_note_audio_ms = offset_ms + first_note_beat
 
+                    last_audio_path = audio_path
                     last_total_time_ms = total_time_ms
                     last_first_note_audio_ms = first_note_audio_ms
                     # note times already are song times (sm_parser applies the offset)
                     last_first_ms = int(first_note_beat)
                     last_end_ms = int(first_note_beat + drain_s * 1000.0) if drain_s > 0 else 0
 
+                    # the game's Lua says "Difficulty_Challenge"
+                    diff_name = re.sub(r"^difficulty_", "", difficulty, flags=re.IGNORECASE)
+                    version_str = f"[{f'{diff_name} {meter}'.strip()}]" if (diff_name or meter) else description
+                    if "edit" in difficulty.lower() and description and description.lower() not in version_str.lower():
+                        version_str = f"{version_str} {description}".strip()
+                    chart_type = _chart_type(stepstype)
+
                     map_info = MapInfo(
-                        md5=f"etterna_{resolved_step.stem}_{difficulty}_{meter}",
+                        md5=f"etterna_{resolved_step.stem}_{difficulty}_{meter}_{description}_{chart_type}",
                         path=str(resolved_step),
                         artist=artist,
                         title=title,
-                        version=f"[{difficulty} {meter}]".strip() if (difficulty or meter) else description,
+                        version=version_str,
                         mapper=charter,
                         sr_official=0.0,
-                        keycount=4,
+                        keycount=_KEYS_OF.get(chart_type, 4),
+                        # a simfile can hold a 4K and a 6K chart of the same level
+                        chart_id=f"{version_str}@{chart_type}" if chart_type else "",
                         mod_speed=rate,
                         mod_label=mod_label,
                         bg_path=bg_path,
@@ -492,62 +616,109 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                         "ms": last_total_time_ms,
                         "total_ms": last_total_time_ms,
                         "playing": False,
-                        "wall": time.perf_counter(),
+                        "wall": time.time(),
+                        "speed": rate,
                         "game_state": 3 if eval_failed else 7,
                         "gameplay_accuracy": eval_acc,
                         "results_accuracy": eval_acc,
                         "game": "etterna",
                     })
 
+            # A play is over once the game shows the menu or the results, even if it
+            # never said so (leaving with Esc, in themes with an older bridge)
+            over_at = _written_at(save_dir / _MENU_NAME)
+            if eval_data and eval_data.get("state") == "7":
+                over_at = max(over_at, _written_at(save_dir / name))
+
             # 3. Check Gameplay state file (ScreenGameplay playing / position)
+            is_playing = False
             gameplay_data = None
             for name in _GAMEPLAY_NAMES:
                 gameplay_data = _read_kv_file(save_dir / name)
                 if gameplay_data:
+                    gameplay_file = save_dir / name
                     break
 
             if gameplay_data:
-                is_playing = (gameplay_data.get("playing") == "1")
+                is_playing = (gameplay_data.get("playing") == "1") and _written_at(gameplay_file) > over_at
                 try:
                     music_s = float(gameplay_data.get("music_seconds", 0.0) or 0.0)
                 except ValueError:
                     music_s = 0.0
 
-                now_wall = time.perf_counter()
+                if not bridge_data:
+                    # a play whose chart is not known yet: only it knows its rate
+                    try:
+                        rate = float(gameplay_data.get("rate") or 1.0)
+                    except ValueError:
+                        rate = 1.0
+
+                now_wall = time.time()
+                cur_music_ms = 0
+                loading = gameplay_data.get("started") == "0"
                 if is_playing:
-                    if not last_playing_state:
-                        last_playing_state = True
-                        gameplay_session_start_wall = now_wall
-                        gameplay_session_start_sec = music_s
+                    # The song is where the game said when it wrote the file, plus
+                    # the time since: right after a restart, and also when
+                    # DanOverlay starts in the middle of a play
+                    age = max(0.0, now_wall - _written_at(gameplay_file))
+                    if loading:
+                        is_playing = age < _LOADING_MAX_S
+                    else:
+                        cur_music_ms = int((music_s + age * rate) * 1000)
+                        # the game was closed in the middle of a play: it never said so
+                        is_playing = not last_end_ms or cur_music_ms < last_end_ms + _TAIL_MAX_MS
 
-                    # Advance music time smoothly during active gameplay
-                    elapsed_wall = now_wall - (gameplay_session_start_wall or now_wall)
-                    cur_music_ms = int((gameplay_session_start_sec + elapsed_wall * rate) * 1000)
-
+                if is_playing:
+                    last_playing_state = True
                     # the pages carry the song forward between reports
-                    if now_wall - last_music_emit_time >= 0.1:
+                    if abs(now_wall - last_music_emit_time) >= 0.1:
                         last_music_emit_time = now_wall
                         event_bus.emit(MUSIC_TIME, {
                             "ms": cur_music_ms,
-                            "total_ms": last_total_time_ms,
+                            "total_ms": last_end_ms or last_total_time_ms,
                             "first_ms": last_first_ms,
                             "end_ms": last_end_ms,
                             "playing": True,
+                            "paused": loading,       # nothing sounds yet
                             "wall": now_wall,
+                            "speed": rate,
                             "game_state": 2,
                             "game": "etterna",
                         })
                 elif last_playing_state:
                     last_playing_state = False
-                    gameplay_session_start_wall = None
                     event_bus.emit(MUSIC_TIME, {
                         "ms": int(music_s * 1000),
                         "total_ms": last_total_time_ms,
                         "playing": False,
                         "wall": now_wall,
+                        "speed": rate,
                         "game_state": 0,
                         "game": "etterna",
                     })
+
+            # 4. The menu: the preview of the selected song
+            now_wall = time.time()
+            preview = None
+            if bridge_data and not is_playing and last_bridge_key == current_key:
+                preview = _preview_now(save_dir, song_dir, last_audio_path, now_wall)
+            changed = (preview and (preview["said"], preview["paused"])) != (last_preview and (last_preview["said"], last_preview["paused"]))
+            if changed or (preview and now_wall - last_music_emit_time >= _PREVIEW_EMIT_S):
+                last_music_emit_time = now_wall
+                if preview or not is_playing:
+                    at = preview or last_preview
+                    event_bus.emit(MUSIC_TIME, {
+                        "ms": at["ms"],
+                        "total_ms": last_end_ms or last_total_time_ms,
+                        "playing": False,
+                        "preview": preview is not None,
+                        "paused": preview is None or preview["paused"],
+                        "wall": now_wall,
+                        "speed": at["speed"],
+                        "game_state": 5,
+                        "game": "etterna",
+                    })
+                last_preview = preview
 
             time.sleep(poll_interval)
 

@@ -47,7 +47,6 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
-body.green-screen { background-color: #00ff00 !important; }
 #overlay { width: 100%; height: 100%; padding: 6px; background: transparent; }
 
 /* ── Card ─────────────────────────────────────────────────────────────── */
@@ -63,7 +62,7 @@ body.green-screen { background-color: #00ff00 !important; }
 }
 /* gradient letters are see-through (a shadow would show inside them), and the
    result splashes have their own dark background */
-.cx-grad, .cx-shimmer, .cx-etxt, .cx-hud .rs, .cx-fin { text-shadow: none; }
+.cx-grad, .cx-etxt, .cx-hud .rs, .cx-fin { text-shadow: none; }
 .cx-hud::after {                       /* hairline frame */
   content: "";
   position: absolute;
@@ -75,6 +74,11 @@ body.green-screen { background-color: #00ff00 !important; }
 }
 .cx-k { font: 800 9px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); text-transform: uppercase; white-space: nowrap; }
 .cx-k b { font-weight: 800; color: color-mix(in oklab, var(--a) 72%, #fff); }
+/* the rate: Etterna white, osu! its mod's colour, with a closer edge for white pictures */
+.cx-k .cx-mod { color: #f4f6fb; text-transform: none; text-shadow: 0 1px 2px rgb(5, 10, 24), 0 0 3px rgba(5, 10, 24, 0.9), 0 0 7px rgba(5, 10, 24, 0.75); }
+.cx-k .cx-mod[data-mod="DT"] { color: #ffc24a; }
+.cx-k .cx-mod[data-mod="NC"] { color: #d3b0ff; }
+.cx-k .cx-mod[data-mod="HT"] { color: #7be9f8; }
 
 /* the dan's gradient on text, drifting slowly back and forth */
 .cx-grad {
@@ -86,19 +90,15 @@ body.green-screen { background-color: #00ff00 !important; }
   animation: cxDrift 5.5s ease-in-out infinite alternate;
 }
 @keyframes cxDrift { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
-.cx-shimmer {
-  background: linear-gradient(90deg, #4f5b75 0%, var(--ink) 45%, #4f5b75 90%);
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: cxShim 1s linear infinite;
-}
-@keyframes cxShim { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-
 /* ── Background: the map, blurred; a scrim keeps the text readable ────── */
-.cx-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.cx-art { position: absolute; inset: 0; overflow: hidden; will-change: transform; }
+/* One layer for the whole background at rest.  Its parts have each their own only
+   while they pulse (skin.js, .beats): without a graphics card every layer as large
+   as the card is mixed again in every frame */
+.cx-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; will-change: transform; }
+.cx-art { position: absolute; inset: 0; overflow: hidden; }
+.cx-hud.beats .cx-art { will-change: transform; }
+.cx-hud.beats :is(.cx-scrim, .cx-light) { will-change: opacity; }
+.cx-hud:not(.beats) .cx-light { visibility: hidden; }
 .cx-art #danBg {
   position: absolute;
   inset: -24px;
@@ -108,13 +108,10 @@ body.green-screen { background-color: #00ff00 !important; }
   opacity: 0;
   transition: opacity 0.5s ease, filter 0.25s ease;
 }
-body.green-screen .cx-art,
-body.green-screen .cx-light { display: none; }
 .cx-scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, rgba(5, 10, 24, 0.80), rgba(5, 10, 24, 0.56) 46%, rgba(5, 10, 24, 0.76));
-  will-change: opacity;             /* the pulse fades it: its own layer, or it is painted again every frame */
 }
 .cx-hud[data-view="course"] .cx-scrim { background: radial-gradient(80% 75% at 50% 45%, rgba(5, 10, 24, 0.70), rgba(5, 10, 24, 0.84)); }
 .cx-tint {
@@ -133,7 +130,6 @@ body.green-screen .cx-light { display: none; }
   inset: 0;
   opacity: 0;
   background: radial-gradient(74% 92% at 50% 50%, transparent 30%, color-mix(in srgb, var(--a) 62%, #fff) 135%);
-  will-change: opacity;
 }
 
 /* ── Layers: the normal view and the marathon view share the card ───── */
@@ -154,43 +150,27 @@ body.green-screen .cx-light { display: none; }
 }
 .cx-ring { width: var(--e); height: var(--e); border-radius: 50%; border: 2px solid var(--a); opacity: 0; }
 .cx-emb { position: relative; width: var(--e); height: var(--e); display: grid; place-items: center; will-change: transform; }
-.cx-emb img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
+.cx-emb img { width: 100%; height: 100%; object-fit: contain; display: block; position: relative; }
+/* its shadow, drawn once (skin.js) */
+.cx-sh { position: absolute; left: -25%; top: calc(-25% + 6px); width: 150%; height: 150%; opacity: 0.45; }
 
-/* analysing: everything is grey until the result brings its colours.  A dial
-   turns round the emblems, a light runs under the name and over the density.
-   Only transforms and opacities move, and nothing of it exists the rest of the time */
-.nm-ghost {                            /* the emblem's outline in plain silver: all twenty read alike */
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  background: linear-gradient(160deg, #eef2fa, #69748c);
-  -webkit-mask: center / contain no-repeat;
-  mask: center / contain no-repeat;
-}
-.cx-dial {
-  position: absolute;
-  inset: calc(var(--e) * -0.15);
-  border-radius: 50%;
-  display: none;
-  pointer-events: none;
-  background: conic-gradient(transparent 0 38%, #19bdf0 62%, #6a4ff0 78%, #ff2468 92%, #ff6a3d), rgba(255, 255, 255, 0.13);
-  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-  mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
-}
-.cx-hud.is-computing .cx-dial { display: block; animation: cxDial 1.15s linear infinite; }
-@keyframes cxDial { to { transform: rotate(360deg); } }
-.nm-wait, .nm-graph.nm-scan { display: none; pointer-events: none; overflow: hidden; }
-.cx-hud.is-computing .nm-sub { position: relative; }
-.cx-hud.is-computing .nm-sub > :not(.nm-wait) { visibility: hidden; }
-.cx-hud.is-computing .nm-wait { display: block; position: absolute; left: 0; top: 50%; width: 150px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); }
-.cx-hud.expanded.is-computing .nm-wait { left: 50%; margin-left: -75px; }
-.nm-wait i { display: block; width: 45%; height: 100%; background: linear-gradient(90deg, transparent, #fff, transparent); animation: cxWait 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
-@keyframes cxWait { from { transform: translateX(-45%); } to { transform: translateX(167%); } }
-.cx-hud.is-computing .nm-graph.nm-scan { display: block; }
-.nm-scan i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, transparent calc(100% - 72px), rgba(255, 255, 255, 0.2) calc(100% - 2px), #fff calc(100% - 2px)); animation: cxScan 1.3s linear infinite; }
-@keyframes cxScan { from { transform: translateX(-100%); } to { transform: translateX(14%); } }
-.cx-hud.is-computing .nm-stats b { opacity: 0.34; }
-.cx-hud.is-computing .nm-dan { letter-spacing: 0.06em; }
+/* analysing: everything is grey until the result brings its colours (skin.js) */
+.cx-dial { position: absolute; inset: calc(var(--e) * -0.16); width: calc(var(--e) * 1.32); height: calc(var(--e) * 1.32); visibility: hidden; pointer-events: none; }
+.cx-hud.calc .cx-nm .cx-emb > *, .cx-hud.calc .cx-nm .cx-glow { opacity: 0; }
+.cx-hud.calc .cx-nm .cx-emb > * { transition: opacity 0.12s linear; }          /* (only on the way out: it comes back at once) */
+.cx-hud.calc .cx-nm .cx-glow { transition: opacity 0.15s linear; }
+.cx-tint { transition: opacity 0.45s ease; }
+.cx-hud.calc .cx-tint { opacity: 0; transition-duration: 0.15s; }
+.nm-sub > * { transition: opacity 0.3s ease 0.12s, transform 0.42s var(--out) 0.12s; }
+.cx-hud.calc .nm-sub > * { opacity: 0; transform: translateY(4px); transition: opacity 0.14s linear, transform 0.14s ease-in; }
+/* the emblem while the hand sweeps it, and the letters that lie down and stand up */
+.nm-flow { position: relative; width: var(--e); height: var(--e); visibility: hidden; pointer-events: none; }
+.nm-letters { z-index: 2; text-shadow: none; }
+.nm-letters span { position: absolute; display: grid; white-space: pre; will-change: transform; }
+.nm-letters span > * { grid-area: 1 / 1; font: inherit; font-style: normal; }
+.nm-letters i { color: transparent; }
+.nm-letters b { color: #fff; }
+.nm-road { z-index: 1; }
 
 /* text emblem (Celestial, Signicial, Shoegazer, LN, 7K): gradient inside a heavy outline */
 .cx-etxt {
@@ -216,17 +196,17 @@ body.green-screen .cx-light { display: none; }
 /* sublevel marks: LOW −−, MID-LOW −, MID none, MID-HIGH +, HIGH ++ (the
    emblem's own effect: a shine, the red smear of η θ ι, κ's RGB glitch) */
 .cx-marks { position: absolute; top: -4%; right: -18%; transform: skewX(-12deg); pointer-events: none; transition: opacity 0.3s ease; }
-.cx-ink {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--e) * 0.07);
-  filter: drop-shadow(1.4px 0 0 #08060e) drop-shadow(-1.4px 0 0 #08060e) drop-shadow(0 1.4px 0 #08060e)
-          drop-shadow(0 -1.4px 0 #08060e) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
-}
-.cx-m { display: block; width: calc(var(--e) * 0.22); height: calc(var(--e) * 0.22); background: linear-gradient(90deg, var(--stops)); }
-.cx-m.plus { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
-.cx-m.minus { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); filter: saturate(0.6) brightness(0.8); }
-.cx-emb[data-fx="shine"] .cx-m { background-size: 300% 100%; animation: cxShine 2.8s linear infinite; }
+.cx-ink { display: flex; align-items: center; gap: calc(var(--e) * 0.07); }
+.cx-m { position: relative; display: block; width: calc(var(--e) * 0.22); height: calc(var(--e) * 0.22); }
+/* the outline is a larger copy of the shape: as five drop shadows it was worked out
+   again in every frame the emblem moved, and in every step of the shine */
+.cx-m::before { content: ""; position: absolute; inset: -1.7px; background: #08060e; }
+.cx-m::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--stops)); }
+.cx-m.plus::before { clip-path: polygon(calc(36% - 1.2px) 0, calc(64% + 1.2px) 0, calc(64% + 1.2px) calc(36% - 1.2px), 100% calc(36% - 1.2px), 100% calc(64% + 1.2px), calc(64% + 1.2px) calc(64% + 1.2px), calc(64% + 1.2px) 100%, calc(36% - 1.2px) 100%, calc(36% - 1.2px) calc(64% + 1.2px), 0 calc(64% + 1.2px), 0 calc(36% - 1.2px), calc(36% - 1.2px) calc(36% - 1.2px)); }
+.cx-m.plus::after { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
+.cx-m.minus::before { clip-path: polygon(0 calc(36% - 1.2px), 100% calc(36% - 1.2px), 100% calc(64% + 1.2px), 0 calc(64% + 1.2px)); }
+.cx-m.minus::after { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); opacity: 0.78; }
+.cx-emb[data-fx="shine"] .cx-m::after { background-size: 300% 100%; animation: cxShine 2.8s linear infinite; }
 .cx-emb[data-fx="rgb"] .cx-marks { filter: drop-shadow(2px 0 0 rgba(255, 40, 90, 0.75)) drop-shadow(-2px 0 0 rgba(40, 240, 255, 0.75)); animation: cxRgb 2.6s steps(1) infinite; }
 .cx-emb[data-fx="smear"] .cx-marks { filter: drop-shadow(3px 0 1.5px rgba(255, 40, 30, 0.55)) drop-shadow(-2px 0 2px rgba(120, 0, 0, 0.6)); animation: cxSmear 3.2s steps(1) infinite; }
 @keyframes cxShine { from { background-position: 0 0; } to { background-position: 300% 0; } }
@@ -262,8 +242,8 @@ body.green-screen .cx-light { display: none; }
   column-gap: 16px;
 }
 .cx-nm .cx-embwrap { grid-area: emb; --e: 84px; justify-self: start; align-self: center; margin-left: 2px; }
-.nm-id { grid-area: id; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.nm-map { grid-area: map; min-width: 0; margin-top: 5px; }
+.nm-id { grid-area: id; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.nm-map { grid-area: map; position: relative; min-width: 0; margin-top: 5px; }
 .nm-dan { font: 900 34px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.01em; align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; }
 .nm-dan[data-len="m"] { font-size: 27px; }
 .nm-dan[data-len="l"] { font-size: 21px; }
@@ -304,6 +284,7 @@ body.green-screen .cx-light { display: none; }
 }
 .cx-hud.expanded .cx-nm .cx-embwrap { --e: 100px; justify-self: center; margin: 0; }
 /* the marks stick out on the right: letter and marks are centred together */
+.cx-hud.expanded .cx-nm .cx-embwrap { left: 0; transition: left 0.3s var(--out); }
 .cx-hud.expanded .cx-nm .cx-embwrap.has-marks { left: -9px; }
 .cx-hud.expanded .nm-map { text-align: center; margin: 0 0 4px; }
 .cx-hud.expanded .nm-title { font-size: 15px; }
@@ -324,9 +305,7 @@ body.green-screen .cx-light { display: none; }
    sits centred between equal margins; in wide the map stays on top, where it
    is with the graph, and emblem | dan | stats take the centre of the card */
 html[data-graph="off"] .cx-hud .nm-graph,
-html[data-graph="off"] .cx-hud.is-computing .nm-graph.nm-scan,
-.cx-hud.no-chart .nm-graph,
-.cx-hud.no-chart.is-computing .nm-graph.nm-scan { display: none; }
+.cx-hud.no-chart .nm-graph { display: none; }
 html[data-graph="off"] .cx-hud:not(.expanded) .cx-nm,
 .cx-hud.no-chart:not(.expanded) .cx-nm {
   padding: 14px 16px;
@@ -414,10 +393,11 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
   background: rgba(5, 10, 24, 0.9);
   backdrop-filter: blur(8px);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.45s ease, visibility 0s linear 0.45s;
 }
-.cx-fin.show { opacity: 1; }
+.cx-fin.show { opacity: 1; visibility: visible; transition-delay: 0s; }
 .fin-l { display: flex; align-items: center; gap: 22px; justify-self: center; }
 .cx-fin .cx-embwrap { --e: 64px; }
 .fin-acc { font: 900 36px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; margin-top: 5px; }

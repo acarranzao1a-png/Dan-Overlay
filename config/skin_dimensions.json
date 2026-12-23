@@ -393,6 +393,22 @@
           }
         }
       }
+    },
+    "15": {
+      "name": "Josh type shit v2",
+      "zoom": 1.0,
+      "layouts": {
+        "default": {
+          "viewport": {
+            "w": 640,
+            "h": 360
+          },
+          "window_outer": {
+            "w": 656,
+            "h": 399
+          }
+        }
+      }
     }
   },
   "comment": "DanOverlay skin dimensions reference. For every skin and layout: viewport is the inner size the UI is laid out at, window_outer is view size including the OS frame (16 px width, 39 px height). zoom is the CSS zoom the skin runs at."
