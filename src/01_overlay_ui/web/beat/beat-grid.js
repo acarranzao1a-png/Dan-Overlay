@@ -127,7 +127,7 @@
       // as strong as the drums hit this beat; until the song has been read, by the bar
       const hit = bar.hits ? Math.min(1, (bar.hits[Math.round((at - bar.t) / gb.r.len)] || 0) / 0.5) : down ? 1 : 0.7;
       let s = FEEL[bar.div] * (0.74 + 0.26 * hit) * (0.8 + 0.2 * bar.loud);
-      if (now - lastHeard < 110) s = Math.min(1, s * 1.05);
+      if (bar.hits || now - lastHeard < 110) s = Math.min(1, s * 1.05);
       // at: when it began, a part of a frame ago;  gap: ms to the next one;  light:
       // softer when they come fast;  ring: on the first beat of a loud bar
       onPulse({ s, at: now - late / clock.speed, gap, light: clamp(gap / 333, 0.5, 1), ring: down && bar.div === 1 && bar.loud > 0.6 });

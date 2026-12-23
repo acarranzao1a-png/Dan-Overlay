@@ -96,8 +96,6 @@ body {
 
   /* Contenedor Principal (El Cristal Base) */
   background: rgba(12, 12, 15, 0.85);
-  backdrop-filter: blur(30px);
-  -webkit-backdrop-filter: blur(30px);
 
   /* Dynamic border from primary color */
   border: var(--cfg-bcast-border-thick, 1px) solid rgba(var(--dan-primary-raw, 120, 160, 255), var(--cfg-bcast-border-bright, 0.75));

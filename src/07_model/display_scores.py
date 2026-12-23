@@ -117,13 +117,10 @@ def _cached(key: tuple, producer):
 
 
 def _no_window() -> dict:
+    # Normal priority: below it, a program that needs 0.05 s waits for over 20 s
+    # when the game keeps the processor busy, and its time runs out.
     if sys.platform == "win32":
-        return {
-            "creationflags": (
-                getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
-            )
-        }
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     return {}
 
 
@@ -145,12 +142,19 @@ def _count_hit_objects(osu_path: str) -> int:
     return total
 
 
+# qsr.exe says so when the PC has no .NET 8: FrameworkMissing, CoreHostLibMissing,
+# CoreHostLibLoad.  Then it is not tried again on every map.
+_NO_DOTNET = {0x80008096, 0x80008083, 0x80008082}
+_qsr_no_dotnet = False
+
+
 def qsr(osu_path: str, cache_path: str | None = None, difficulty: str = "") -> dict | None:
     """Quaver Skill Rating, or None when it cannot be trusted."""
-    if not os.path.isfile(_QSR):
+    if _qsr_no_dotnet or not os.path.isfile(_QSR):
         return None
 
     def run():
+        global _qsr_no_dotnet
         proc = None
         try:
             proc = subprocess.run(
@@ -159,6 +163,7 @@ def qsr(osu_path: str, cache_path: str | None = None, difficulty: str = "") -> d
             )
         except (OSError, subprocess.TimeoutExpired):
             proc = None
+        no_dotnet = proc is not None and (proc.returncode & 0xFFFFFFFF) in _NO_DOTNET
 
         # Fallback to dotnet qsr.dll if direct apphost execution fails or exits non-zero
         if proc is None or proc.returncode != 0 or not proc.stdout.strip():
@@ -173,6 +178,7 @@ def qsr(osu_path: str, cache_path: str | None = None, difficulty: str = "") -> d
                     proc = None
 
         if proc is None or proc.returncode != 0 or not proc.stdout.strip():
+            _qsr_no_dotnet = no_dotnet
             return None
         try:
             data = json.loads(proc.stdout)
@@ -231,8 +237,9 @@ def msd527(osu_path: str, rate: float = 1.0, goal: float = 0.93, mode: str = "ss
 
 
 def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None,
-            difficulty: str = "") -> dict:
-    """Everything the overlay may want to show, honouring the user's choice."""
+            difficulty: str = "", parts: tuple = ("msd", "qsr")) -> dict:
+    """Everything the overlay may want to show, honouring the user's choice.
+    `parts`: only these, for a caller that does not want to wait for both."""
     mode = display_mode()
     out = {"display_metric": mode, "display_msd": None, "display_qsr": None}
     if mode == "off":
@@ -244,7 +251,7 @@ def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None,
             from pipeline import _ensure_osu_path_for_c_engines
             temp_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, difficulty=difficulty)
             try:
-                return collect(temp_path, rate, cache_path=cache_path or osu_path, difficulty=difficulty)
+                return collect(temp_path, rate, cache_path=cache_path or osu_path, difficulty=difficulty, parts=parts)
             finally:
                 if is_temp and os.path.exists(temp_path):
                     try:
@@ -254,8 +261,11 @@ def collect(osu_path: str, rate: float = 1.0, cache_path: str | None = None,
         except Exception:
             pass
 
-    fut_msd = _DISPLAY_POOL.submit(msd527, osu_path, rate, cache_path=cache_path, difficulty=difficulty)
-    fut_qsr = _DISPLAY_POOL.submit(qsr, osu_path, cache_path=cache_path, difficulty=difficulty)
-    out["display_msd"] = fut_msd.result()
-    out["display_qsr"] = fut_qsr.result()
+    futures = {}
+    if "msd" in parts:
+        futures["display_msd"] = _DISPLAY_POOL.submit(msd527, osu_path, rate, cache_path=cache_path, difficulty=difficulty)
+    if "qsr" in parts:
+        futures["display_qsr"] = _DISPLAY_POOL.submit(qsr, osu_path, cache_path=cache_path, difficulty=difficulty)
+    for key, future in futures.items():
+        out[key] = future.result()
     return out

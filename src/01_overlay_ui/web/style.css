@@ -93,11 +93,14 @@ html, body {
 /* ── Background image layer ───────────────────────────────── */
 .dan-bg {
   position:            absolute;
-  inset:               -10px; /* Prevent blur edge artifacts */
+  /* Prevent blur edge artifacts */
+  inset:               calc(-10px - 2 * var(--cfg-blur, 0px));
   background-size:     cover;
   background-position: center;
-  /* Brightness controlled by settings slider */
-  filter:              saturate(0.8) brightness(var(--cfg-brightness));
+  /* Brightness and blur controlled by settings sliders.  The blur is here and not
+     a backdrop-filter of the scrim: this is painted once per picture, that one was
+     worked out again in every frame and took half a core */
+  filter:              saturate(0.8) brightness(var(--cfg-brightness)) blur(var(--cfg-blur, 0px)) saturate(120%);
   z-index:             0;
   transition:          opacity 500ms ease-in-out;
 }
@@ -111,9 +114,6 @@ html, body {
     rgba(12, 14, 20, 0.4) 0%,
     rgba(8, 10, 15, 0.75) 100%
   );
-  /* Blur controlled by settings slider */
-  backdrop-filter: blur(var(--cfg-blur)) saturate(120%);
-  -webkit-backdrop-filter: blur(var(--cfg-blur)) saturate(120%);
   z-index: 1;
 }
 

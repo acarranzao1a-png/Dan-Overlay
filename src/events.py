@@ -18,6 +18,7 @@ ANALYSIS_COMPLETE = "analysis_complete"  # AnalysisResult
 ANALYSIS_ERROR = "analysis_error"        # {"md5": str, "error": str}
 AUDIO_BANDS = "audio_bands"              # {"bands": list[float], "active": bool}
 SPECTRUM_WANTED = "spectrum_wanted"      # {"kind": "spectrum" | "bands"}  a page draws the audio (heartbeat)
+ANALYSIS_EXTRAS = "analysis_extras"      # {"md5", "mod_speed", "values"}  MSD and QSR that came after the dan
 STAR_RATING = "star_rating"              # {"md5", "mod_speed", "sr"}  Etterna has no stars of its own: Sunny's
 AUDIO_ENVELOPE = "audio_envelope"        # {"md5", "step_ms", "low": list[int]}  loudness of the low end, whole song
 COURSE_DATA = "course_data"              # {"md5": str, "available": bool, ...}  chart timeline (Course skin)

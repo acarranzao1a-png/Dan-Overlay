@@ -402,8 +402,7 @@ function initVisualizer() {
   vizKick();
 }
 
-// In Etterna the song is decoded only while a page draws it (audio_service.py):
-// the skins with bars say so here, those with a spectrum on their own.  Most skins
+// The song is decoded only while a page draws it (audio_service.py): the skins with bars say so here, those with a spectrum on their own.  Most skins
 // keep the bars off screen, for this file's sake: those need no audio
 function _barsShown(el) {
   if (!el || (el.checkVisibility && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) return false;
@@ -411,11 +410,12 @@ function _barsShown(el) {
   return r.width > 1 && r.height > 1 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
 }
 async function _askBars() {
-  if (document.hidden || _lastMapPayload?.game !== "etterna") return;
+  if (document.hidden) return;
   if (!_barsShown(ui.vizCanvas) && !_barsShown(document.getElementById("miniViz"))) return;
   try { const fn = await _waitForPywebviewMethod("want_spectrum", 3000); if (fn) await fn("bands"); } catch (_) { }
 }
 setInterval(_askBars, 3000);
+setTimeout(_askBars, 600);
 
 function initMiniViz() {
   const container = document.getElementById("miniViz");
@@ -1579,16 +1579,24 @@ function relativeLuminance(rgb) {
 // `payload.overall_msd` is the value the engine itself uses and is always
 // present, so it is the last-resort fallback when the optional binaries are
 // missing or the conversion was rejected.
+//
+// `payload.display_pending`: one of the two is still being worked out and comes
+// on its own (_paintExtras).  Its place is kept, so nothing moves when it does.
+let _qsrSeen = false;            // this PC gets a QSR (it needs .NET)
 function _metricDisplay(payload) {
   const mode = _settings.displayMetric || "both";
   const dm = payload ? payload.display_msd : null;
   const dq = payload ? payload.display_qsr : null;
   const engineMsd = Number((payload && payload.overall_msd) || 0);
-  const msd = dm && Number(dm.overall) > 0 ? Number(dm.overall) : engineMsd;
+  const pending = !!(payload && payload.display_pending);
+  const msd = dm && Number(dm.overall) > 0 ? Number(dm.overall) : pending && mode !== "off" ? 0 : engineMsd;
   const qsr = dq && Number(dq.qsr) > 0 ? Number(dq.qsr) : 0;
+  if (qsr > 0) _qsrSeen = true;
+  else if (payload && !pending && payload.mode !== "7k") _qsrSeen = false;
+  const due = pending && _qsrSeen;
 
-  if (mode === "qsr" && qsr > 0) return { value: qsr, unit: "QSR", secondary: 0, secondaryUnit: "" };
-  if (mode === "both" && qsr > 0) return { value: msd, unit: "MSD", secondary: qsr, secondaryUnit: "QSR" };
+  if (mode === "qsr" && (qsr > 0 || due)) return { value: qsr, unit: "QSR", secondary: 0, secondaryUnit: "" };
+  if (mode === "both" && (qsr > 0 || due)) return { value: msd, unit: "MSD", secondary: qsr > 0 ? qsr : -1, secondaryUnit: "QSR" };
   return { value: msd, unit: "MSD", secondary: 0, secondaryUnit: "" };
 }
 
@@ -1655,7 +1663,7 @@ function _renderSecondaryMetric(secondary, secondaryUnit) {
   const valEl = document.getElementById("danSecondaryVal");
   const fallback = document.getElementById("danSecondaryMetricFallback");
 
-  if (!(secondary > 0)) {
+  if (!(secondary > 0) && secondary !== -1) {          // -1: on its way
     if (el) el.style.display = "none";
     if (ghostEl) ghostEl.style.display = "none";
     if (dotEl) dotEl.style.display = "none";
@@ -1664,7 +1672,7 @@ function _renderSecondaryMetric(secondary, secondaryUnit) {
   }
 
   const unit = secondaryUnit || "QSR";
-  const formattedVal = secondary.toFixed(2);
+  const formattedVal = secondary > 0 ? secondary.toFixed(2) : "--.--";
   const textContent = `${unit} ${formattedVal}`;
 
   if (valEl) {
@@ -1724,6 +1732,75 @@ function _chartType(skillsets) {
   return kinds[0][1] - kinds[1][1] < 0.02 * kinds[0][1] ? "HYBRID" : kinds[0][0];
 }
 
+const _SKILLSET_LABELS = {
+  stream: "STREAM", jumpstream: "JS", handstream: "HS",
+  stamina: "STAM", jackspeed: "JACK", chordjack: "CJ", technical: "TECH",
+};
+
+// The best two MinaCalc skillsets, as the chart type label of skins 1-6 and 8
+function _patternOf(skillsets) {
+  const SKILLSET_FAMILY = {
+    stream: "STREAM", jumpstream: "STREAM",
+    handstream: "STAMINA", stamina: "STAMINA",
+    jackspeed: "JACK", chordjack: "JACK",
+    technical: "TECH",
+  };
+  const [top1, top2] = Object.entries(skillsets || {})
+    .filter(([, v]) => Number(v) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]));
+  const lbl1 = top1 ? (_SKILLSET_LABELS[top1[0]] || top1[0].toUpperCase()) : "";
+  const lbl2 = top2 ? (_SKILLSET_LABELS[top2[0]] || top2[0].toUpperCase()) : "";
+  const showBoth = top2 && (Number(top2[1]) / Number(top1[1])) > 0.55;
+  return {
+    familyText: showBoth ? `${lbl1} · ${lbl2}` : (lbl1 || "PATTERN"),
+    primaryFamily: top1 ? (SKILLSET_FAMILY[top1[0]] || "HYBRID") : "HYBRID",
+  };
+}
+
+// The same for skins 10-15: the best one, and the J / P / X / A mini bars
+function _paintSkillsets(skillsets) {
+  const best = Object.entries(skillsets)
+    .filter(([, v]) => Number(v) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+  const label = best ? (_SKILLSET_LABELS[best[0]] || best[0].toUpperCase()) : "PATTERN";
+  document.querySelectorAll('[data-bind="skillset"], #ui-skillset').forEach(el => el.textContent = label);
+  for (const [bar, key] of [["j", "jumpstream"], ["p", "handstream"], ["x", "stream"], ["a", "stamina"]]) {
+    const el = document.getElementById(`jpxa-${bar}`) || document.querySelector(`[data-bar="${bar}"]`);
+    if (el) el.style.width = `${Math.min(95, Math.max(15, Math.round(Number(skillsets[key] || 15) * 3.5)))}%`;
+  }
+}
+
+// MSD or QSR that came after the dan (extra_scores.py, a busy PC): only their
+// own places change.  The dan, its colours and its animation are left alone.
+function _paintExtras(payload, before) {
+  const now = _metricDisplay(payload), ms = _settings.reduceMotion === true ? 1 : 320;
+  const fade = (el) => el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "ease-out" });
+  const msdNow = now.value !== before.value || now.unit !== before.unit;
+  _updateMetricLabels(now.unit);
+  _renderSecondaryMetric(now.secondary, now.secondaryUnit);
+  if (now.secondary > 0 && before.secondary !== now.secondary) document.querySelectorAll("#danSecondaryVal, [data-mirror='danSecondaryVal']").forEach(fade);
+  if (msdNow && (_CURRENT_SKIN === "7" || _CURRENT_SKIN === "8")) _animateSunnyMetric("danMetrics", before.value, now.value, ms * 2.5, 1);
+  else if (msdNow) document.querySelectorAll('[data-bind="msd"], #danMetrics, [data-mirror="danMetrics"]').forEach((el) => {
+    el.textContent = now.value > 0 ? now.value.toFixed(2) : "--.--";
+    if (el.dataset.lastText != null) el.dataset.lastText = el.textContent;
+    fade(el);
+  });
+  if (payload.mode === "7k") return;
+  if (Number(_CURRENT_SKIN) >= 10) _paintSkillsets(payload.skillsets || {});
+  else if (ui.chartFamily) {
+    const p = _patternOf(payload.skillsets);
+    if (ui.chartFamily.textContent !== p.familyText) {
+      ui.chartFamily.textContent = p.familyText;
+      ui.chartFamily.setAttribute("data-family", p.primaryFamily);
+      setAnimatedText(ui.badgeRight, p.familyText);
+      fade(ui.chartFamily);
+    }
+  }
+  if (typeof window.__danSkinExtras === "function") {
+    try { window.__danSkinExtras({ chartType: _chartType(payload.skillsets), msd: now, pending: !!payload.display_pending }); } catch (err) { console.error(err); }
+  }
+}
+
 function _renderAnalysisPayload(payload) {
   _lastPayload = payload;
   const metricInfo = _metricDisplay(payload);
@@ -1733,30 +1810,8 @@ function _renderAnalysisPayload(payload) {
   } catch (_) { }
   if (!payload) return;
 
-  const SKILLSET_LABELS = {
-    stream: "STREAM", jumpstream: "JS", handstream: "HS",
-    stamina: "STAM", jackspeed: "JACK", chordjack: "CJ", technical: "TECH",
-  };
-  const SKILLSET_FAMILY = {
-    stream: "STREAM", jumpstream: "STREAM",
-    handstream: "STAMINA", stamina: "STAMINA",
-    jackspeed: "JACK", chordjack: "JACK",
-    technical: "TECH",
-  };
-
   // ── Top-2 MinaCalc skillsets for chart type label ──────────────
-  const skillsets = payload.skillsets || {};
-  const topTwo = Object.entries(skillsets)
-    .filter(([, v]) => Number(v) > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]))
-    .slice(0, 2);
-  const top1 = topTwo[0];
-  const top2 = topTwo[1];
-  const lbl1 = top1 ? (SKILLSET_LABELS[top1[0]] || top1[0].toUpperCase()) : "";
-  const lbl2 = top2 ? (SKILLSET_LABELS[top2[0]] || top2[0].toUpperCase()) : "";
-  const showBoth = top2 && (Number(top2[1]) / Number(top1[1])) > 0.55;
-  const familyText = showBoth ? `${lbl1} · ${lbl2}` : (lbl1 || "PATTERN");
-  const primaryFamily = top1 ? (SKILLSET_FAMILY[top1[0]] || "HYBRID") : "HYBRID";
+  const { familyText, primaryFamily } = _patternOf(payload.skillsets);
 
   // ── Mod badge ──────────────────────────────────────────────────
   const modLabel = String(payload.mod || "");
@@ -2087,6 +2142,12 @@ function _animateSunnyMetric(id, start, end, duration = 800, decimals = 1, isWid
   _sunnyAnimReqs[id] = window.requestAnimationFrame(step);
 }
 
+function _noSunnyMetric(id) {                       // not known, or not yet
+  if (_sunnyAnimReqs[id]) window.cancelAnimationFrame(_sunnyAnimReqs[id]);
+  const el = document.getElementById(id);
+  if (el) el.textContent = "--.-";
+}
+
 function _updateSunnyRebirthSkin(payload) {
   _stopSunnyDotsAnimation();
   const srNumEl = document.getElementById("ui-sr-num");
@@ -2131,7 +2192,8 @@ function _updateSunnyRebirthSkin(payload) {
   _renderSecondaryMetric(metricInfo.secondary, metricInfo.secondaryUnit);
   const msdVal = metricInfo.value;
   const curMsd = parseFloat(document.getElementById("danMetrics")?.textContent) || 0;
-  _animateSunnyMetric("danMetrics", curMsd, msdVal, 800, 1);
+  if (msdVal > 0) _animateSunnyMetric("danMetrics", curMsd, msdVal, 800, 1);
+  else _noSunnyMetric("danMetrics");
 
   const skillsetEl = document.getElementById("ui-skillset");
   if (skillsetEl) {
@@ -2374,7 +2436,8 @@ function _updateHeroDanLazerSkin(payload) {
   _renderSecondaryMetric(metricInfo.secondary, metricInfo.secondaryUnit);
   const msdVal = metricInfo.value;
   const curMsd = parseFloat(document.getElementById("danMetrics")?.textContent) || 0;
-  _animateSunnyMetric("danMetrics", curMsd, msdVal, 800, 1);
+  if (msdVal > 0) _animateSunnyMetric("danMetrics", curMsd, msdVal, 800, 1);
+  else _noSunnyMetric("danMetrics");
 
   const srVal = Number(payload.osu_sr || 0) || _starRating(payload);
   const curSr = parseFloat(document.getElementById("ui-sr")?.textContent) || 0;
@@ -2701,7 +2764,7 @@ function _updateChromaStreamSkin(payload) {
     _renderSecondaryMetric(metricInfo.secondary, metricInfo.secondaryUnit);
     const msd = metricInfo.value;
     const osuSr = Number(payload.osu_sr || 0) || _starRating(payload);
-    const displayVal = msd > 0 ? msd.toFixed(2) : (osuSr > 0 ? osuSr.toFixed(2) : "--.--");
+    const displayVal = msd > 0 ? msd.toFixed(2) : (osuSr > 0 && !payload.display_pending ? osuSr.toFixed(2) : "--.--");
     msdEl.textContent = displayVal;
   }
 }
@@ -3073,16 +3136,7 @@ function _updateProposalsSkin(payload) {
     _bindMapParts((payload.title || payload.artist) ? payload : _lastMapPayload);
 
     // Skillset & stats
-    const SKILLSET_LABELS = {
-      stream: "STREAM", jumpstream: "JS", handstream: "HS",
-      stamina: "STAM", jackspeed: "JACK", chordjack: "CJ", technical: "TECH",
-    };
-    const skillsets = payload.skillsets || {};
-    const top1 = Object.entries(skillsets)
-      .filter(([, v]) => Number(v) > 0)
-      .sort((a, b) => Number(b[1]) - Number(a[1]))[0];
-    const skillLabel = top1 ? (SKILLSET_LABELS[top1[0]] || top1[0].toUpperCase()) : "PATTERN";
-    document.querySelectorAll('[data-bind="skillset"], #ui-skillset').forEach(el => el.textContent = skillLabel);
+    _paintSkillsets(payload.skillsets || {});
 
     const metricInfo = _metricDisplay(payload);
     _updateMetricLabels(metricInfo.unit);
@@ -3123,19 +3177,6 @@ function _updateProposalsSkin(payload) {
       el.classList.toggle('active', i < tierInfo.count);
     });
 
-    // J / P / X / A mini bars
-    const jVal = Math.min(95, Math.max(15, Math.round(Number(skillsets.jumpstream || 15) * 3.5)));
-    const pVal = Math.min(95, Math.max(15, Math.round(Number(skillsets.handstream || 15) * 3.5)));
-    const xVal = Math.min(95, Math.max(15, Math.round(Number(skillsets.stream || 15) * 3.5)));
-    const aVal = Math.min(95, Math.max(15, Math.round(Number(skillsets.stamina || 15) * 3.5)));
-    const jEl = document.getElementById('jpxa-j') || document.querySelector('[data-bar="j"]');
-    const pEl = document.getElementById('jpxa-p') || document.querySelector('[data-bar="p"]');
-    const xEl = document.getElementById('jpxa-x') || document.querySelector('[data-bar="x"]');
-    const aEl = document.getElementById('jpxa-a') || document.querySelector('[data-bar="a"]');
-    if (jEl) jEl.style.width = `${jVal}%`;
-    if (pEl) pEl.style.width = `${pVal}%`;
-    if (xEl) xEl.style.width = `${xVal}%`;
-    if (aEl) aEl.style.width = `${aVal}%`;
     lastDanRaw = danTitle;
 
     // Skins that draw the dan themselves (ui-13: emblem, dan ruler, gradients)
@@ -3147,6 +3188,7 @@ function _updateProposalsSkin(payload) {
           palette: Array.isArray(palette) ? palette.slice() : [],
           reformLabel: category === "REFORM 4K" ? String(payload.dan_label || "") : "",
           chartType: _chartType(payload.skillsets),
+          msdDue: !!payload.display_pending && !(msdVal > 0),      // it comes later (__danSkinExtras)
           mod: _modText(_lastMapPayload),
         });
       } catch (_) { }
@@ -4019,6 +4061,16 @@ function applyFromPythonBridge(payload) {
       if (typeof window.__danSkinEnvelope === "function") {
         try { window.__danSkinEnvelope(payload); } catch (err) { console.error(err); }
       }
+      return;
+    }
+
+    // MSD and QSR that the dan did not wait for (extra_scores.py)
+    if (payload.type === "analysis_extras") {
+      const map = _lastMapPayload || {};
+      if (payload.md5 !== map.md5 || payload.mod_speed !== map.mod_speed || !_lastAnalysisPayload) return;
+      const before = _metricDisplay(_lastAnalysisPayload);
+      Object.assign(_lastAnalysisPayload, payload.values);
+      _paintExtras(_lastAnalysisPayload, before);
       return;
     }
 

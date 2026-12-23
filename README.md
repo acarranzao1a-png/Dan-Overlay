@@ -29,11 +29,10 @@
   &nbsp;·&nbsp;
   <a href="src/08_isor_engine/README.md">How ISOR works</a>
   &nbsp;·&nbsp;
-  <a href="docs/changelog-3.3.1.md">Changelog</a>
+  <a href="docs/changelog-4.0.md">Changelog</a>
 </p>
 
-<!-- DanOverlay 4.0 — beta / prototype branch (testing phase, not an official release yet) -->
-<p align="center"><sub><b>DanOverlay 4.0 (Beta / Prototype)</b> — currently in testing phase, not an official release yet.<br>The releases page still offers 3.3.1 (Windows). To try 4.0, on Windows or Linux, <a href="#building-from-source">build it from this branch</a>.</sub></p>
+<p align="center"><sub><b>DanOverlay 4.0 is the biggest update so far:</b> a rewritten engine, tosu and OBS without a window, Linux, and a much lighter window. <a href="docs/changelog-4.0.md">See everything that changed.</a></sub></p>
 
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
@@ -134,8 +133,9 @@ DanOverlay runs as it is, with no installer. The first time, it opens its **cont
     <td width="50%" valign="top">
       <h4>Shortcuts</h4>
       <kbd>Tab</kbd> pin or unpin the overlay above the game<br>
-      <kbd>F1</kbd> or <kbd>Ctrl</kbd> + <kbd>,</kbd> settings<br>
-      <kbd>F2</kbd> reset the window size
+      <kbd>Ctrl</kbd> + <kbd>,</kbd> settings<br>
+      <kbd>G</kbd> make the chart image<br>
+      <kbd>R</kbd> free or locked window size
     </td>
     <td width="50%" valign="top">
       <h4>Mods and rates</h4>
@@ -196,7 +196,7 @@ You connect tosu or OBS once. After that, **every DanOverlay option is changed f
 From then on, change the skin and its options in the panel and OBS updates by itself, even while you are live. There is no need to paste the link again.
 
 <p align="center">
-  <img src="docs/assets/screens/panel-obs.webp" alt="Control panel, OBS tab: the link to copy, live preview, options and the 14 skins" width="820">
+  <img src="docs/assets/screens/panel-obs.webp" alt="Control panel, OBS tab: the link to copy, live preview, options and the skins" width="820">
 </p>
 
 The background is transparent, so the overlay sits right over the game. These are the three looks of the Course skin, as OBS receives them:
@@ -223,12 +223,15 @@ A normal window you can move anywhere. <kbd>Tab</kbd> keeps it on top of the gam
 
 **There is no in-game overlay for Etterna yet**, only tosu has one, for osu!. That is why the window was made much lighter in 4.0, with the same design and still at 60 FPS:
 
-| Window on Windows (588 × 227) | Memory before | Now | CPU before | Now |
+| Window on Windows | Memory 3.3.1 | 4.0 | CPU 3.3.1 | 4.0 |
 | :--- | :---: | :---: | :---: | :---: |
-| Etterna, Course skin | 188 MB | **84 MB** | 65 % | **19 %** |
-| osu!, Course skin with beat pulses | 253 MB | **71 MB** | 83 % | **58 %** |
+| Playing osu! | 238 MB | **65 MB** | 138 % | **110 %** |
+| Etterna, choosing a song | 205 MB | **53 MB** | 102 % | **39 %** |
 
-<sub>Old and new builds measured at the same time on one PC. Memory as in Task Manager, CPU as a share of one core.</sub>
+<sub>Both versions measured at the same time on one PC, with the same skin (Modern), once a map had been analysed. Memory as in Task Manager, CPU as a share of one core. The final build draws some skins with less CPU than this table shows.</sub>
+
+- **Behind a full-screen game, or minimised, the window stops drawing** and uses almost nothing. It comes back by itself. If it is pinned with <kbd>Tab</kbd>, or OBS is open, it keeps drawing.
+- **When DanOverlay starts, memory goes up to about 240 MB for a moment.** Loading the ISOR model takes around a second, longer on a slow PC. It happens once per start, and then the memory goes back down.
 
 If you do not need the window, **Only tosu and OBS** is the lightest option.
 
@@ -254,7 +257,7 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 | **RHEL**, AlmaLinux, Rocky | 10 | 2.39 |
 | **Arch**, CachyOS, EndeavourOS, Manjaro | up to date | 2.44 |
 
-<sub>The table comes from the glibc each system ships and what the 4.0-beta.13 build asks for. Tried so far: <b>Bazzite</b>, by a user during testing, and Ubuntu 26.04 on a virtual desktop. Reports from other systems are welcome.</sub>
+<sub>The table comes from the glibc each system ships and what DanOverlay asks for. Reports from any system are welcome.</sub>
 
 **Too old for the ready-made build:** Ubuntu 22.04, Mint 21, Pop!_OS 22.04, Debian 12 and RHEL 9. Building with `./build_linux.sh` on that same system makes one that fits it. Alpine and other musl systems are not supported.
 
@@ -264,17 +267,17 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
   <img src="docs/assets/screens/linux-bazzite.webp" alt="DanOverlay in its own window on Bazzite, showing a Zeta Low map" width="560">
 </p>
 
-<p align="center"><sub>A user running DanOverlay on <b>Bazzite</b> during the 4.0 tests (beta.7), working correctly with osu! and OBS open.</sub></p>
+<p align="center"><sub>DanOverlay on <b>Bazzite</b>, with osu! and OBS open.</sub></p>
 
 <p align="center">
   <img src="docs/assets/screens/linux-processes.webp" alt="Process list on Bazzite: DanOverlay's main process using 49 MB" width="820">
 </p>
 
-**What the user saw:** it works well, and DanOverlay's main process stays at around **49 to 52 MB with the window open**, clearly less than before, even without switching to OBS / tosu mode. (**RES** is the memory in use, in KB.)
+DanOverlay's main process stays at around **49 to 52 MB with the window open**. (**RES** is the memory in use, in KB.)
 
 **Why it is so low:** a few seconds after the last map, DanOverlay hands the memory it is not using back to Linux. What it needs comes back by itself with the next map.
 
-<sub>One user's test on one computer, as an example. The window that draws the skin is a process of its own, listed apart and not included in this figure; in OBS / tosu mode it does not run.</sub>
+<sub>Measured on one computer, as an example. The window that draws the skin is a process of its own, listed apart and not included in this figure; in OBS / tosu mode it does not run.</sub>
 
 ### Installing it on Linux
 
@@ -282,7 +285,7 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 2. Run [tosu](https://tosu.app) for osu! data. osu!stable works through Wine (osu-winello), osu!lazer as AppImage or Flatpak.
 3. Press <kbd>Tab</kbd> on the window to keep it over the game, and add the OBS link if you stream.
 
-On Wayland without XWayland the window works, but it cannot stay on top of a full-screen game. Etterna is looked for in `~/.etterna*`, portable folders and Wine, and its themes are bridged when the folder can be written; this part has not been tried on a real Linux install yet. If it does not find yours, use the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md).
+On Wayland without XWayland the window works, but it cannot stay on top of a full-screen game. Etterna is looked for in `~/.etterna*`, portable folders and Wine, and its themes are bridged when the folder can be written. If it does not find yours, use the [manual bridge guide](src/02_runtime_bridge/etterna/bridges/README.md).
 
 ### What comes next
 
@@ -1052,7 +1055,7 @@ The overlay frontend (~4400 lines). Handles:
 - **Audio visualizer** — real-time FFT spectrum bars
 - **Chart export** — renders NPS/density chart via a canvas-based renderer
 - **Animations** — fade transitions, pulse effects, smooth badge updates
-- **Keyboard shortcuts** — Tab (pin overlay), F1 (settings), F2 (reset window)
+- **Keyboard shortcuts** — Tab (pin overlay), Ctrl+, (settings), G (chart image), R (free or locked size)
 
 #### Skins
 
@@ -1436,6 +1439,8 @@ build.bat --dev    # --onedir, faster to compile
 - **Signicial** — Authorised use of the Signicial Dan scale in the overlay.
 - **Etterna MinaCalc MSD** — Multi-skillset difficulty ratings utilized for pattern characterization.
 - **tosu** — Real-time osu! memory and WebSocket data provider.
+
+<p align="center"><b>Thank you to everyone who has supported DanOverlay and stayed with it all the way to 4.0.</b><br>I hope you like it more than ever.</p>
 
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 

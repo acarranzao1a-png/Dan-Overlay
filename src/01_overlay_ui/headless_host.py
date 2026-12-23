@@ -75,8 +75,10 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         except Exception:  # noqa: BLE001
             pass
         coordinator = get_coordinator()
-        if "engine" in parsed and coordinator is not None:
-            coordinator.set_engine(parsed["engine"])
+        if coordinator is not None:
+            if "engine" in parsed:
+                coordinator.set_engine(parsed["engine"])
+            coordinator.display_setting_changed()
         # Push live visual/skin changes to every open browser/OBS/tosu overlay
         # and to the desktop window if open.
         try:

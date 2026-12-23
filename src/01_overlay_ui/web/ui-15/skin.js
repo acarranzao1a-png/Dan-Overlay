@@ -215,15 +215,16 @@
 
   // where the three rows go: one block, centred, whatever is in it and its sizes
   function rows(d, w) {
-    const cap = d.value ? 6.58 * S.msd * T : 0, name = w.fs * 0.7, pill = d.tier ? 10.04 * S.tier * T : 0;
-    const g1 = d.value ? 3.86 * (0.4 + 0.6 * S.msd) * T : 0, g2 = d.tier ? 3.55 * (0.4 + 0.6 * S.tier) * T : 0;
+    const has = d.value || d.due, cap = has ? 6.58 * S.msd * T : 0, name = w.fs * 0.7, pill = d.tier ? 10.04 * S.tier * T : 0;
+    const g1 = has ? 3.86 * (0.4 + 0.6 * S.msd) * T : 0, g2 = d.tier ? 3.55 * (0.4 + 0.6 * S.tier) * T : 0;
     const top = H / 2 - (cap + g1 + name + g2 + pill) / 2;
     return [top - 2.82 * S.msd * T, top + cap + g1 + name / 2, top + cap + g1 + name + g2];
   }
   function tierWidth(t) { const was = tx.textContent; tx.textContent = t; const w = tx.offsetWidth; tx.textContent = was; return w; }
 
   // ── what is shown: C.now, and C.next on its way ──────────────────────────
-  // d: { key, name, tier, value "34.02", unit, look, em (canvas or image), mode }
+  // d: { key, name, tier, value "34.02", unit, look, em (canvas or image), mode, sig,
+  //      due: the value comes later and its place is kept }
   const IDLE = { key: "", name: ["D", "A", "N", "O", "V", "E", "R", "L", "A", "Y"], tier: "READY", value: "", unit: "MSD", look: BRAND, em: null, mode: "" };
   const C = { st: "rest", now: IDLE, next: null, w1: null, w2: null, tc: 0, tr: 0, box: null, y: null };
   let melt = null, kick = 0, covered = false;               // kick: the pulse now, 0..1
@@ -552,16 +553,18 @@
   // ── a result arrives ─────────────────────────────────────────────────────
   const bound = (k) => { const e = document.querySelector(`.js-offscreen [data-bind="${k}"]`); return e ? e.textContent.trim() : ""; };
   let turnData = 0;
+  const keyOf = (o) => [o.name.join(""), o.tier, o.value, o.unit, o.look.stops, o.sig].join("|");
   window.__danSkinData = async (d) => {
     if (!d) return;
     const turn = ++turnData, reform = !!String(d.reformLabel || ""), lv = reform ? level(Number(d.dp) || 0) : null;
-    const look = reform ? LOOK[lv.i] : lookFromPalette(d.palette), v = parseFloat(bound("msd"));
+    const look = reform ? LOOK[lv.i] : lookFromPalette(d.palette);
     const name = reform ? (lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase()) : String(d.danTitle || "—").toUpperCase();
-    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), value: v > 0 ? Math.min(99.99, v).toFixed(2) : "", unit: /QSR/i.test(bound("msd-lbl")) ? "QSR" : "MSD",
-      look, mode: d.category };
-    out.key = [name, out.tier, out.value, out.unit, look.stops, reform ? "" : d.emblem || d.symbol].join("|");
+    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol };
     const icon = reform ? `emblems/${lv.i + 1}.webp` : d.emblem;                     // a tier or a stage has its own
     out.em = (icon && await load(icon)) || letterEmblem(d.symbol, look);
+    const v = parseFloat(bound("msd"));                                              // now: it may have come while the icon loaded
+    out.value = v > 0 ? Math.min(99.99, v).toFixed(2) : ""; out.unit = /QSR/i.test(bound("msd-lbl")) ? "QSR" : "MSD";
+    out.due = !!d.msdDue && !out.value; out.key = keyOf(out);
     if (turn !== turnData || !ready) { if (!ready) waiting = out; return; }
     show(out);
   };
@@ -569,6 +572,20 @@
     if (still()) { if (anim.on) finish(); dropNext(); C.next = out; C.w2 = makeWord(out); out.tw = tierWidth(out.tier); settle(); return; }
     result(out, performance.now());
   }
+  // an MSD that the dan did not wait for (a busy PC): it appears in the place kept for it
+  window.__danSkinExtras = ({ msd, pending }) => {
+    const value = msd.value > 0 ? Math.min(99.99, msd.value).toFixed(2) : "", d = C.next || C.now, turn = turnData;
+    if (d === IDLE || !value && pending || !d.due && d.value === value && d.unit === msd.unit) return;
+    if (C.st === "calc" && performance.now() >= C.tr) {                              // it is landing
+      setTimeout(() => { if (turn === turnData) window.__danSkinExtras({ msd, pending }); }, 200);
+      return;
+    }
+    Object.assign(d, { value, unit: msd.unit, due: false }); d.key = keyOf(d);
+    if (C.next) { C.y1 = rows(C.next, C.w2); return; }
+    if (C.st !== "rest" || !ready) return;
+    settle();
+    if (!still()) for (const e of [msdEl, flow.cv]) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+  };
   // overlay.js marks the wait for a result with is-computing
   let computing = false;
   const begin = () => { if (ready && computing && !still()) { turnData++; startCalc(performance.now()); } };
@@ -581,7 +598,7 @@
   const hit = (s, gap, at = performance.now()) => { swell.hit(at, s, gap); wake(); };       // gap: ms to the next one, if it is known
   const beat = window.BeatGrid.create({ offsetMs: () => S.offset, dataset: root.dataset, onPulse: (p) => hit(p.s, p.gap, p.at) });
   const ear = window.Kicks.create({ offsetMs: () => S.offset, onKick: (s) => { beat.heard(performance.now()); if (!beat.planned() && beat.clock.playing) hit(s); } });
-  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""); if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; beat.reset(); begin(); };
+  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""); if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; beat.reset(); begin(); askSong(); };
   window.__danSkinCourse = (p) => beat.setChart(p);
   window.__danSkinEnvelope = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; hasSong = true; beat.setEnvelope(p); };
   window.__danSkinPlay = (p) => { if (!p) return; beat.report(p); if (wantsBeat() && beat.active()) wake(); };
@@ -604,10 +621,11 @@
   }
   // Python works the song out only for a page that asks.  With the chart's own
   // beats this needs just how loud the song is, once; without them, its spectrum
-  setInterval(() => {
+  function askSong() {
     if (!wantsBeat() || still() || (beat.planned() && hasSong)) return;
     void apiCall("want_spectrum");
-  }, 3000);
+  }
+  setInterval(askSong, 3000);
 
   // ── settings, size, start ────────────────────────────────────────────────
   let ready = false, waiting = null, lookNow = "";

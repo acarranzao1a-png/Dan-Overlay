@@ -185,8 +185,8 @@ mkdir -p "$SPEC_DIR"
   --paths "$ROOT/src/07_model" --paths "$ROOT/src/08_isor_engine" \
   --hidden-import sr_core --hidden-import sr_core.algorithm --hidden-import sr_core.osu_file_parser \
   --hidden-import events --hidden-import contracts --hidden-import tosu_source \
-  --hidden-import analysis_coordinator --hidden-import bridge --hidden-import audio_service \
-  --hidden-import chart_export --hidden-import web_server --hidden-import headless_host --hidden-import live_session --hidden-import memory_saver --hidden-import app_window --hidden-import qt_window \
+  --hidden-import analysis_coordinator --hidden-import extra_scores --hidden-import bridge --hidden-import audio_service \
+  --hidden-import chart_export --hidden-import web_server --hidden-import headless_host --hidden-import live_session --hidden-import memory_saver --hidden-import cover_watch --hidden-import app_window --hidden-import qt_window \
   --hidden-import audio_visualizer --hidden-import course_data \
   --hidden-import platform_compat --hidden-import error_report --hidden-import updater --hidden-import parser --hidden-import validator \
   --hidden-import feature_extractor --hidden-import primary_sr_bridge --hidden-import classifier \

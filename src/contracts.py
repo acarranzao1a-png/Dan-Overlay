@@ -175,6 +175,7 @@ class AnalysisResult:
     display_metric: str = ""
     display_msd: Optional[dict] = None
     display_qsr: Optional[float] = None
+    display_pending: bool = False      # MSD or QSR still on their way (extra_scores.py)
 
     def to_dict(self):
         return {
@@ -231,6 +232,7 @@ class AnalysisResult:
             "display_metric": self.display_metric,
             "display_msd": self.display_msd,
             "display_qsr": self.display_qsr,
+            "display_pending": self.display_pending,
         }
 
     @staticmethod
@@ -309,4 +311,5 @@ class AnalysisResult:
             display_metric=str(raw.get("display_metric", "") or ""),
             display_msd=raw.get("display_msd"),
             display_qsr=raw.get("display_qsr"),
+            display_pending=bool(raw.get("display_pending", False)),
         )

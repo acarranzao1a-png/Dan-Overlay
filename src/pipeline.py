@@ -13,6 +13,7 @@ import concurrent.futures
 import copy
 import os
 import sys
+import threading
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_ROOT, "02_runtime_bridge"))
@@ -372,15 +373,37 @@ def _monotonic_floor(lo_res, hi_res, dp_to_label, dp_to_sublevel, fields_fns, dp
     return hi
 
 
+# The last simfile read: the dan and the MSD want the same chart at the same time,
+# and reading it takes about as long as its MSD.
+_SIMFILE_LOCK = threading.Lock()
+_simfile_last: tuple = (None, None)
+
+
+def forget_simfile():
+    global _simfile_last
+    _simfile_last = (None, None)
+
+
 def _load_parsed_chart(file_path: str, difficulty: str = "") -> dict:
     """Parses .osu, .sm, or .ssc into the unified DanOverlay chart dict."""
+    global _simfile_last
     ext = os.path.splitext(file_path)[1].lower()
     if ext in (".sm", ".ssc"):
         try:
             from etterna import parse_simfile
         except ImportError:
             from etterna.sm_parser import parse_simfile
-        return parse_simfile(file_path, difficulty=difficulty)
+        try:
+            st = os.stat(file_path)
+        except OSError:
+            return parse_simfile(file_path, difficulty=difficulty)
+        key = (os.path.abspath(file_path), st.st_mtime_ns, st.st_size, str(difficulty or ""))
+        with _SIMFILE_LOCK:
+            last, parsed = _simfile_last
+            if last != key:
+                parsed = parse_simfile(file_path, difficulty=difficulty)
+                _simfile_last = (key, parsed)
+        return dict(parsed)
     from parser import parsear_osu_v2
     return parsear_osu_v2(file_path, enforce_mode_mania=True)
 
@@ -450,7 +473,18 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
     return tmp_path, True
 
 
-def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = ""):
+def msd_fields(msd_res):
+    """(overall, skillsets) of an MSD dict, for UI badges and chart export."""
+    if not isinstance(msd_res, dict):
+        return 0.0, {}
+    skillsets = {}
+    for k in ("stream", "jumpstream", "handstream", "stamina", "jackspeed", "chordjack", "technical"):
+        if k in msd_res and msd_res[k] is not None:
+            skillsets[k] = float(msd_res[k])
+    return float(msd_res.get("overall", 0.0) or 0.0), skillsets
+
+
+def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = "", display: bool = True):
     """Execution path for the ISOR Rewrite engine (4K Rice/Hybrid)."""
     from validator import validate_domain
     from isor_engine import analyze_beatmap_isor
@@ -482,6 +516,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             strict_domain=strict_domain,
             rate=rate,
             difficulty=difficulty,
+            display=display,
         )
         if isinstance(res, dict):
             res["engine"] = "legacy"
@@ -509,7 +544,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
         except Exception:  # noqa: BLE001
             return {"display_metric": "off", "display_msd": None, "display_qsr": None}
 
-    display_future = _PIPELINE_POOL.submit(_safe_display)
+    display_future = _PIPELINE_POOL.submit(_safe_display) if display else None
     _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     try:
         raw_isor = analyze_beatmap_isor(
@@ -524,7 +559,8 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
             return _error_payload(raw_isor.get("error") if raw_isor else "isor_analysis_failed")
         # Wait for concurrent display_scores while engine_path is still on disk.
         try:
-            _display = display_future.result()
+            if display_future is not None:
+                _display = display_future.result()
         except Exception:  # noqa: BLE001
             _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     except Exception as exc:
@@ -533,7 +569,8 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
         if is_temp:
             # Ensure display worker is no longer reading the temp file before removal.
             try:
-                display_future.result(timeout=5)
+                if display_future is not None:
+                    display_future.result(timeout=5)
             except Exception:  # noqa: BLE001
                 pass
             if os.path.exists(engine_path):
@@ -546,17 +583,10 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     msd_res = raw_isor.get("msd") or {}
     if not msd_res and isinstance(_display.get("display_msd"), dict):
         msd_res = _display["display_msd"]
+    _overall_msd, _skillsets = msd_fields(msd_res)
     sunny_strains = raw_isor.get("sunny_strains") or {}
     raw_sr = float(raw_isor.get("raw_sr", 0.0) or 0.0)
     family = str(raw_isor.get("family", "hybrid") or "hybrid")
-
-    # Build display MSD skillset dict for UI badges & chart export
-    _overall_msd = float(msd_res.get("overall", 0.0) or 0.0) if isinstance(msd_res, dict) else 0.0
-    _skillsets = {}
-    if isinstance(msd_res, dict):
-        for k in ("stream", "jumpstream", "handstream", "stamina", "jackspeed", "chordjack", "technical"):
-            if k in msd_res and msd_res[k] is not None:
-                _skillsets[k] = float(msd_res[k])
 
     # Rate adjusted map stats from the base parsed chart
     _raw_bpm = float(parsed.get("bpm", 0.0) or 0.0)
@@ -641,7 +671,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     }
 
 
-def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None, difficulty: str = ""):
+def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None, difficulty: str = "", display: bool = True):
     """Estimate the Dan rank using the core pipeline runtime logic.
 
     Parameters
@@ -658,6 +688,10 @@ def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None,
         "isor" (default) or "legacy".
     difficulty : str
         Target difficulty name/version (e.g. for StepMania .sm/.ssc simfiles).
+    display : bool
+        False leaves out the display-only MSD (v527) and QSR.  They come from
+        programs of their own, and on a busy PC the dan would wait for them;
+        the overlay asks for them apart (02_runtime_bridge/extra_scores.py).
 
     Returns
     -------
@@ -688,8 +722,8 @@ def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None,
                         break
                 _t = (_r - _lo) / max(_hi - _lo, 1e-9)
 
-            _res_lo = analyze_map(osu_path, mod=mod, strict_domain=strict_domain, rate=_lo, engine="legacy", difficulty=difficulty)
-            _res_hi = analyze_map(osu_path, mod=mod, strict_domain=strict_domain, rate=_hi, engine="legacy", difficulty=difficulty)
+            _res_lo = analyze_map(osu_path, mod=mod, strict_domain=strict_domain, rate=_lo, engine="legacy", difficulty=difficulty, display=display)
+            _res_hi = analyze_map(osu_path, mod=mod, strict_domain=strict_domain, rate=_hi, engine="legacy", difficulty=difficulty, display=display)
             if isinstance(_res_lo, dict) and isinstance(_res_hi, dict) \
                     and _res_lo.get("dp") is not None and _res_hi.get("dp") is not None:
                 from rank_engine import dp_to_label, dp_to_sublevel
@@ -752,7 +786,7 @@ def analyze_map(osu_path, mod="NM", strict_domain=False, rate=None, engine=None,
                 _interp_result["custom_rate_interpolated"] = True
                 return _interp_result
 
-    return _analyze_map_impl(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, engine=_engine, difficulty=difficulty)
+    return _analyze_map_impl(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, engine=_engine, difficulty=difficulty, display=display)
 
 
 # ── Full-result cache for _analyze_map_impl ────────────────────────
@@ -760,7 +794,7 @@ _impl_cache: OrderedDict[tuple, dict] = OrderedDict()
 _IMPL_CACHE_MAX = 24
 
 
-def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine="isor", difficulty: str = ""):
+def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine="isor", difficulty: str = "", display: bool = True):
     try:
         _mtime = os.stat(osu_path).st_mtime_ns
     except OSError:
@@ -774,6 +808,7 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
         # None means the mod's own rate, which is not 1.0x for DT/HT
         round(float(rate), 4) if rate is not None else None,
         str(engine).lower(),
+        bool(display),
     )
     _hit = _impl_cache.get(_key)
     if _hit is not None:
@@ -781,9 +816,9 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
         return copy.deepcopy(_hit)
 
     if str(engine).lower() == "isor":
-        _result = _analyze_map_isor(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty)
+        _result = _analyze_map_isor(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
     else:
-        _result = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty)
+        _result = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
         if isinstance(_result, dict):
             _result["engine"] = "legacy"
 
@@ -796,7 +831,7 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
     return _result
 
 
-def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = ""):
+def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = "", display: bool = True):
     """Core pipeline implementation (no custom-rate interpolation)."""
     from validator import validate_domain
     from feature_extractor import extract_features
@@ -1016,7 +1051,8 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
     _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     display_future = None
     try:
-        display_future = _PIPELINE_POOL.submit(_safe_display)
+        if display:
+            display_future = _PIPELINE_POOL.submit(_safe_display)
         mina_future = _PIPELINE_POOL.submit(_safe_mina)
         primary_future = _PIPELINE_POOL.submit(
             _compute_primary_rank_result,
@@ -1026,7 +1062,8 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
         primary_core = primary_future.result()
         mina = mina_future.result()
         try:
-            _display = display_future.result()
+            if display_future is not None:
+                _display = display_future.result()
         except Exception:
             _display = {"display_metric": "off", "display_msd": None, "display_qsr": None}
     finally:

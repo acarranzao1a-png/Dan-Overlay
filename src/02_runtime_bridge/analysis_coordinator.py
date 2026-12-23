@@ -29,6 +29,7 @@ from events import (
     ANALYSIS_ERROR, OVERLAY_STATE, STAR_RATING,
 )
 from contracts import AnalysisResult, STATE_ANALYZING, STATE_ERROR
+from extra_scores import ExtraScores
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ class AnalysisCoordinator:
         self._stars_job = None
         self._stars_event = threading.Event()
         self._stars_thread = None
+        # MSD and QSR: shown next to the dan, which does not wait for them
+        self._extras = ExtraScores(event_bus, lambda token: token == self._current_token)
 
         event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
 
@@ -171,6 +174,7 @@ class AnalysisCoordinator:
         # Cache hit — return instantly without debounce.
         if not force and cache_key in self._cache:
             self._bus.emit(ANALYSIS_COMPLETE, self._cache[cache_key])
+            self._extras.rest(map_info, token, self._cache[cache_key])
             self._want_stars(map_info, token, self._cache[cache_key])
             return
 
@@ -261,12 +265,14 @@ class AnalysisCoordinator:
                 from pipeline import analyze_map
 
                 mod = map_info.mod_label or "NM"
+                msd = self._extras.begin(map_info)
                 raw = analyze_map(
                     map_info.path,
                     mod=mod,
                     rate=map_info.mod_speed,
                     engine=engine,
                     difficulty=diff_ver,
+                    display=False,
                 )
                 raw["osu_sr"] = map_info.sr_official
 
@@ -276,6 +282,7 @@ class AnalysisCoordinator:
                     if self._current_token != token:
                         continue
 
+                self._extras.with_dan(raw, msd)
                 result = AnalysisResult.from_pipeline(
                     raw, mod_label=map_info.mod_label
                 )
@@ -293,6 +300,7 @@ class AnalysisCoordinator:
                         self._cache.pop(old, None)
 
                 self._bus.emit(ANALYSIS_COMPLETE, result)
+                self._extras.rest(map_info, token, result, msd)
                 self._want_stars(map_info, token, result)
 
             except Exception as exc:
@@ -319,6 +327,10 @@ class AnalysisCoordinator:
                 with self._lock:
                     if self._inflight_key == cache_key:
                         self._inflight_key = None
+
+    def display_setting_changed(self):
+        """The settings were saved: the QSR may be shown now (extra_scores.py)."""
+        self._extras.setting_changed()
 
     # ── star rating of Etterna charts ────────────────────────────────
 

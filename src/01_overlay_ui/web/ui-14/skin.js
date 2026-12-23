@@ -540,7 +540,26 @@
   }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { danFit = ""; fitDan(); });
 
-  window.__danSkinData = (d) => { if (d && !calc.result(d)) apply(d, false); };
+  let given = null;                                          // the last result, shown already or not
+  window.__danSkinData = (d) => { given = d || given; if (d && !calc.result(d)) apply(d, false); };
+  // the type of chart comes after the dan when the PC is busy
+  window.__danSkinExtras = ({ chartType }) => {
+    if (!given || !chartType || given.chartType === chartType) return;
+    given.chartType = chartType;
+    if (lastData !== given) return;
+    kicker(given);
+    nmKick.animate([{ opacity: 0 }, { opacity: 1 }], { duration: canAnimateNow() ? 320 : 1, easing: "ease-out" });
+  };
+  function kicker(d) {
+    const cat = String(d.category || "");
+    nmKick.textContent = `${cat.replace(/\s*4K$/, " 4K") || "DanOverlay"} · `;
+    // the type of a rice chart; a long-note course is graded on something else
+    const type = /\bLN\b/.test(cat) ? "" : String(d.chartType || "");
+    if (type) nmKick.appendChild(document.createElement("b")).textContent = type;
+    else nmKick.append("estimated dan");
+    D.mod = String(d.mod || "");
+    if (D.mod) nmKick.insertAdjacentHTML("beforeend", modTag());
+  }
   // landing: the last lap has started (calc.aim), and strike() comes at its end
   function apply(d, landing) {
     lastData = d; ghost.of(d.category);
@@ -571,13 +590,7 @@
     if (n > 13) nmDan.dataset.len = "l"; else if (n > 9) nmDan.dataset.len = "m"; else delete nmDan.dataset.len;
     fitDan();
     nmSub.textContent = String(d.tierName || "").toUpperCase() || "—";
-    nmKick.textContent = `${cat.replace(/\s*4K$/, " 4K") || "DanOverlay"} · `;
-    // the type of a rice chart; a long-note course is graded on something else
-    const type = /\bLN\b/.test(cat) ? "" : String(d.chartType || "");
-    if (type) nmKick.appendChild(document.createElement("b")).textContent = type;
-    else nmKick.append("estimated dan");
-    D.mod = String(d.mod || "");
-    if (D.mod) nmKick.insertAdjacentHTML("beforeend", modTag());
+    kicker(d);
     const key = `${D.title}|${cat}|${q}`;
     if (!landing && key !== D.key) land(nmWrap);
     D.key = key;
@@ -595,7 +608,8 @@
     mapMd5 = md5;
     G++;
     ripple();
-    course = null; curve = null; beatGrid.reset(); drops.setChart(null);
+    course = null; curve = null; hasSong = false; beatGrid.reset(); drops.setChart(null);
+    askSpectrum();
     nmGraph.ok = false; csGraph.ok = false;
     if (!sea.on) nmGraph.ctx.clearRect(0, 0, nmGraph.cv.width, nmGraph.cv.height);
     hud.classList.remove("no-chart");
@@ -1230,10 +1244,12 @@
   }
   window.__danSkinEnvelope = (p) => {
     if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return;
+    hasSong = true;
     beatGrid.setEnvelope(p);
     drops.setAudio(p);
   };
 
+  let hasSong = false;                                       // its envelope is here
   const paintBg = window.BeatGrid.background({ art, scrim, light });
   let lastWrap = null, lastPulse = "";
   // the parts of the background have a layer each only while they pulse (skin.css)
@@ -1256,9 +1272,10 @@
     beat(wrap, beatOn() ? k : 0);
     paintBg(k, window.BeatGrid.bgPower(), lightGain);
   }
-  // Tell Python this page wants the spectrum (it computes it only on demand)
+  // Python works the song out only for a page that asks.  With the chart's own
+  // beats this needs just how loud the song is, once; without them, its spectrum
   async function askSpectrum() {
-    if (document.hidden || (!beatOn() && !bgOn() && !drops.waiting())) return;
+    if (document.hidden || (!beatOn() && !bgOn() && !drops.waiting()) || (hasSong && beatGrid.planned())) return;
     try {
       const fn = typeof _waitForPywebviewMethod === "function"
         ? await _waitForPywebviewMethod("want_spectrum", 3000)

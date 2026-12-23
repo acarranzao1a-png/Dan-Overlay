@@ -54,7 +54,7 @@ class AudioService:
         }
         self._lock = threading.Lock()
         self._spectrum_until = 0.0
-        self._audio_until = 0.0        # Etterna: a page draws something of the audio
+        self._audio_until = 0.0        # a page draws something of the audio
         self._envelope_md5 = None      # song whose envelope was already sent
         self._starts: list = []        # song clock: (wall, start) of the last reports
 
@@ -122,20 +122,22 @@ class AudioService:
             if data.get("md5"):
                 self._state["music_md5"] = data["md5"]
 
-    def _etterna_audio(self, viz, state: dict) -> bool:
-        """Whether an Etterna song is to be heard now.
-
-        In a play, or once the preview of the selected song sounds, and only while
-        a page draws the audio: the rest of the time there is nothing decoded nor
-        kept (going through the song wheel costs nothing)."""
+    def _audio_wanted(self, viz, state: dict) -> bool:
+        """Whether the song is to be heard now: only while a page draws the audio.
+        The rest of the time there is nothing decoded nor kept, nor sent 30 times a
+        second.  An Etterna song, moreover, in a play or once the preview of the
+        selected song sounds (going through the song wheel costs nothing)."""
         md5 = state.get("music_md5", "")
         wanted = time.monotonic() < self._audio_until
-        if not wanted or md5 != viz._loaded_md5:
+        etterna = state.get("game") == "etterna"
+        if not wanted or (etterna and md5 != viz._loaded_md5):
             if viz._samples is not None:
                 with viz._lock:
                     viz._samples = None
                     viz._loaded_md5 = None
                 self._envelope_md5 = None       # sent again with the next song
+        if not etterna:
+            return wanted
         return bool(wanted and state.get("music_playing") and md5 and md5 != viz._failed_md5
                     and os.path.isfile(state.get("audio_path") or ""))
 
@@ -157,6 +159,7 @@ class AudioService:
         interval = 1.0 / 30  # 30 fps
         sent_idle = False
         sent_silent = False
+        again_at = 0.0             # a song that could not be read is not tried 30 times a second
 
         while not self._stop.is_set():
             t0 = time.perf_counter()
@@ -177,7 +180,7 @@ class AudioService:
                 with self._lock:
                     state_snap = dict(self._state)
 
-                if state_snap.get("game") == "etterna" and not self._etterna_audio(viz, state_snap):
+                if not self._audio_wanted(viz, state_snap):
                     if not sent_idle:
                         bus.emit(AUDIO_BANDS, {"bands": None, "active": False})
                         sent_idle = True
@@ -190,7 +193,9 @@ class AudioService:
                 advancing = (time.monotonic() - state_snap.get("last_time_change_mono", 0.0)) < 0.8
 
                 # Trigger background audio load on map change
-                if md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5:
+                if (md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5
+                        and (md5 != viz._failed_md5 or time.monotonic() >= again_at)):
+                    again_at = time.monotonic() + 3.0
                     viz._trigger_load(md5, state_snap)
 
                 with viz._lock:

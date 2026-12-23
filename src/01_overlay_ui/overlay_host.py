@@ -644,8 +644,10 @@ def open_window(session):
                     display_scores._settings_cache["at"] = 0.0
                 except Exception:
                     pass
-                if "engine" in parsed and "coordinator" in runtime:
-                    runtime["coordinator"].set_engine(parsed["engine"])
+                if "coordinator" in runtime:
+                    if "engine" in parsed:
+                        runtime["coordinator"].set_engine(parsed["engine"])
+                    runtime["coordinator"].display_setting_changed()
                 # Push live visual/skin updates to any connected OBS/tosu/browser pages.
                 bridge._send_to_sinks({"type": "settings_updated", "settings": parsed})
             except Exception as exc:

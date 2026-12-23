@@ -372,6 +372,11 @@ class LiveSession:
             self._saver.start()
         except Exception as exc:  # noqa: BLE001
             logger.debug("memory saver unavailable: %s", exc)
+        try:
+            from cover_watch import CoverWatch
+            CoverWatch(stop, window=lambda: self._window).start()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("cover watch unavailable: %s", exc)
 
     def _check_engine(self):
         """Log what runs here once, for the reports and the setup page."""

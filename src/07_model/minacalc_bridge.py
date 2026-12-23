@@ -257,10 +257,9 @@ def _calc_native(osu_path: str, rate: float) -> dict | None:
 
     etterna_rows, note_count, duration_s = parsed
 
-    _no_window = (
-        {"creationflags": subprocess.CREATE_NO_WINDOW | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)}
-        if sys.platform == "win32" else {}
-    )
+    # Normal priority: the dan of an LN chart waits for this, and below it the
+    # game can keep it from running until its time is up.
+    _no_window = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     try:
         result = subprocess.run(
             [_CLI_PATH],

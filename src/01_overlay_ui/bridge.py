@@ -12,7 +12,7 @@ from events import (
     TOSU_STATUS, MAP_CHANGED, MUSIC_TIME,
     ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_ERROR,
     AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE, COURSE_DATA, AUDIO_ENVELOPE,
-    STAR_RATING,
+    STAR_RATING, ANALYSIS_EXTRAS,
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
 
@@ -62,6 +62,7 @@ class OverlayBridge:
         event_bus.subscribe(ANALYSIS_STARTED, self._on_analysis_started)
         event_bus.subscribe(ANALYSIS_COMPLETE, self._on_analysis_complete)
         event_bus.subscribe(STAR_RATING, self._on_star_rating)
+        event_bus.subscribe(ANALYSIS_EXTRAS, self._on_analysis_extras)
         event_bus.subscribe(ANALYSIS_ERROR, self._on_analysis_error)
         event_bus.subscribe(AUDIO_BANDS, self._on_audio_bands)
         event_bus.subscribe(COURSE_DATA, self._on_course_data)
@@ -474,6 +475,15 @@ class OverlayBridge:
             if self._last_analysis_payload:
                 self._last_analysis_payload["sunny_sr"] = data["sr"]      # for late pages
         self._send({"type": "star_rating", **data})
+
+    def _on_analysis_extras(self, data):
+        with self._state_lock:
+            current = self._last_map_payload or {}
+            if current.get("md5") != data["md5"] or current.get("mod_speed") != data["mod_speed"]:
+                return          # stale: another map or rate is selected now
+            if self._last_analysis_payload:
+                self._last_analysis_payload.update(data["values"])       # for late pages
+        self._send({"type": "analysis_extras", **data})
 
     def _on_analysis_error(self, data):
         payload = {
