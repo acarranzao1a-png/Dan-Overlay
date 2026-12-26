@@ -17,7 +17,7 @@
 
 <p align="center"><img src="../../docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
-<table>
+<table align="center">
   <tr>
     <td align="center" width="25%"><h2>0.1662 / 0.0779</h2><sub><b>MAE (&cap; Koishi, 1,106 maps)</b><br>Unseen (OOF) &middot; Full Fit* (in-sample)</sub></td>
     <td align="center" width="25%"><h2>70.9% / 91.7%</h2><sub><b>&le; &plusmn;0.20 (&cap; Koishi, 1,106)</b><br>ALL 1,295: 65.3% &middot; 88.9%</sub></td>
