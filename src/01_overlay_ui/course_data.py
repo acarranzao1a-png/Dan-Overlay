@@ -16,9 +16,12 @@
 
 import logging
 import math
+import os
 import threading
+import time
 
 from events import MAP_CHANGED, COURSE_DATA
+from map_pace import PACE
 
 logger = logging.getLogger(__name__)
 
@@ -254,7 +257,7 @@ class CourseData:
         self._bus = event_bus
         self._lock = threading.Lock()
         self._gen = 0
-        self._cache: dict[str, dict] = {}
+        self._cache: dict[tuple, dict] = {}
         event_bus.subscribe(MAP_CHANGED, self._on_map_changed)
 
     def _on_map_changed(self, map_info):
@@ -266,17 +269,24 @@ class CourseData:
             self._gen += 1
             gen = self._gen
         # Always from a thread: the page gets the map first, then this
-        threading.Thread(target=self._work, args=(gen, md5, path, chart),
+        threading.Thread(target=self._work, args=(gen, md5, path, chart, PACE.hold(map_info)),
                          daemon=True, name="course-data").start()
 
-    def _work(self, gen, md5, path, chart):
+    def _work(self, gen, md5, path, chart, hold=0.0):
         data = None
-        kind = path.lower().rpartition(".")[2]
-        if kind in ("osu", "sm", "ssc"):
+        if hold > 0:                # going through the song list: the one the player stops at
+            time.sleep(hold)
+            if gen != self._gen:
+                return
+        ext = os.path.splitext(path)[1].lower() if path else ""
+        # By file too, not only by md5: tosu can name the new map while its path is
+        # still the last one's, and a marathon's stages stayed on a single song
+        key = (md5, path, chart)
+        if path and os.path.isfile(path):
             with self._lock:
-                data = self._cache.get(md5)
+                data = self._cache.get(key)
             if data is None:
-                info = parse_osu(path) if kind == "osu" else parse_sm(path, chart)
+                info = parse_sm(path, chart) if ext in (".sm", ".ssc") else parse_osu(path)
                 if info is not None:
                     try:
                         data = build_course(info)
@@ -285,7 +295,7 @@ class CourseData:
                         data = None
                 if data is not None and md5:
                     with self._lock:
-                        self._cache[md5] = data
+                        self._cache[key] = data
                         while len(self._cache) > _CACHE_MAX:
                             self._cache.pop(next(iter(self._cache)))
         with self._lock:

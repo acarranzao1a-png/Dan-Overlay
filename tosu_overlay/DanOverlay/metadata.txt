@@ -1,5 +1,6 @@
 Name: DanOverlay
 Author: 8DOUL
-Version: 4.0.7
+Version: 4.0
+Page: 8
 Resolution: 800x450
 AuthorLinks: https://github.com/acarranzao1a-png/Dan-Overlay

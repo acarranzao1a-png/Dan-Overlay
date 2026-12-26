@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>DanOverlay</title>
@@ -320,7 +321,7 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
   <section class="where" id="welcome" aria-labelledby="wTitle" hidden>
     <h2 id="wTitle">New in 4.0: no window needed</h2>
     <p class="hint" id="wLead" style="margin-top:8px">DanOverlay now runs <b>inside tosu</b> while you play and <b>in OBS</b> while you stream. Pick one below and follow its three steps. <b>Course</b> is the new main skin.</p>
-    <p class="hint" id="wNote" style="margin-top:8px"><b>The window is optional now.</b> It is the heaviest way to run DanOverlay and may be retired in a later version; tosu and OBS show exactly the same overlay.</p>
+    <p class="hint" id="wNote" style="margin-top:8px"><b>The window is optional now.</b> It is much lighter than before, and the way to go for Etterna or a second monitor; tosu and OBS show exactly the same overlay.</p>
     <div class="where-do">
       <button id="wDone" type="button" class="btn btn-s"><span>Got it</span></button>
       <button id="wNoWindow" type="button" class="btn btn-g btn-s"><span>Use only tosu / OBS</span></button>
@@ -450,6 +451,12 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
       <p class="lead">tosu and OBS use this skin too while they are on <b>Same as the window</b>.</p>
       <ul class="keys" id="keys" aria-label="Keys of the window"></ul>
       <div id="windowMenu"></div>
+      <details class="more" id="blackHelp">
+        <summary>Is the window black?</summary>
+        <p class="hint" style="margin-top:8px">DanOverlay notices it and opens the window again by itself. If it stays black, draw it another way: there are four, and the one you leave is kept. The last one uses Chrome or Edge. You can also <a href="https://go.microsoft.com/fwlink/p/?LinkId=2124703" target="_blank" rel="noopener">install WebView2 again</a>, from Microsoft: it is what draws the window.</p>
+        <button type="button" class="btn btn-s" id="redraw" style="margin-top:12px"><span>Draw it another way</span></button>
+        <p class="hint" id="redrawSaid" role="status" style="margin-top:10px"></p>
+      </details>
     </div>
   </section>
 
@@ -706,9 +713,18 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
   }
   function setMode(mode) { return call("set_pref", ["start", mode]).then(function (s) { applySetup(s); refresh(); }); }
 
+  $("redraw").addEventListener("click", function () {
+    $("redraw").disabled = true;
+    call("redraw_window").then(function (r) {
+      $("redrawSaid").textContent = r.status === "ok" ? "The window is opening again. Still black? Press it once more." : r.message;
+    }).catch(function () { $("redrawSaid").textContent = "It could not be done. Close DanOverlay and open it again."; })
+      .then(function () { setTimeout(function () { $("redraw").disabled = false; }, 3000); });
+  });
+
   // Linux: tosu has no in-game overlay there, so the window is what one plays with
   function speakLinux() {
     linux = true;
+    $("blackHelp").hidden = true;                 // the ways of drawing are WebView2's
     $("places").insertBefore($("tabWindow"), $("tabTosu"));
     $("places").insertBefore($("tabObs"), $("tabTosu"));
     tabs = [$("tabWindow"), $("tabObs"), $("tabTosu")];

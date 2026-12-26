@@ -185,6 +185,9 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             return {"status": "error", "message": "Not available here."}
         return session.set_mode(str(mode))
 
+    def redraw_window():
+        return session.redraw_window() if session is not None else {"status": "error", "message": "Not available here."}
+
     def open_control_panel():
         if session is None:
             return {"status": "error", "message": "Not available here."}
@@ -386,6 +389,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "open_release_page": open_release_page,
         "welcome_seen": welcome_seen,
         "get_run_mode": get_run_mode,
+        "redraw_window": redraw_window,
         "set_run_mode": set_run_mode, "show_window": show_window,
         "open_control_panel": open_control_panel,
         "quit": quit_app,

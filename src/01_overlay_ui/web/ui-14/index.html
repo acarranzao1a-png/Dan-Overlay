@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DanOverlay - Course</title>
   <link rel="stylesheet" href="../style.css" />
@@ -100,8 +101,10 @@
       <!-- Marathon (Dan ~ REFORM ~ course): live accuracy per stage -->
       <section class="cx-layer cx-cs" id="cx-cs" aria-hidden="true">
         <div class="cs-a">
-          <div class="cs-title cx-grad" id="cs-name">ALPHA DAN</div>
-          <div class="cx-k" id="cs-status">MARATHON</div>
+          <span class="cs-title cx-grad" id="cs-name">ALPHA DAN</span>
+          <span class="cs-sub" id="cs-sub"></span>
+          <span class="cs-tag" id="cs-tag"></span>
+          <span class="cs-time" id="cs-time"></span>
         </div>
         <div class="cs-b" id="cs-main">
           <div class="cx-embwrap" id="pf-wrap">
@@ -116,9 +119,6 @@
             <div class="cs-verdict none" id="cs-verdict">—</div>
             <div class="cx-k" id="cs-vsub">READY</div>
           </div>
-        </div>
-        <div class="cs-ruler" id="cs-ruler">
-          <div class="track"></div><div class="fill" id="cs-rfill"></div><div class="mk" id="cs-rmk"></div>
         </div>
         <div class="cs-graph"><canvas id="cs-graph"></canvas></div>
         <div class="cs-stages" id="cs-stages"></div>
@@ -377,6 +377,7 @@
   <script src="../beat/pulse-plan.js"></script>
   <script src="../beat/beat-grid.js"></script>
   <script src="../beat/drops.js"></script>
+  <script src="../beat/drop-act.js"></script>
   <script src="../result/dan-levels.js"></script>
   <script src="../result/result-splash.js"></script>
   <script src="../calc/calc.js"></script>

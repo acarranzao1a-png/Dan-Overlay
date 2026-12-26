@@ -327,7 +327,7 @@
     still, wake: () => wake(),
     begin() {
       const h = lastData ? home(lastData) : { v: 11, unit: 1 }, now = performance.now(), going = hud.classList.contains("calc");
-      set = window.Calc.set(lastData && lastData.category);
+      set = window.Calc.set(lastData && lastData.category); ghost.now(lastData && lastData.category);
       if (!going) { dial.v = h.v; dial.vel = 0; }                  // else it goes on from where it is
       unit = unit1 = h.unit || 1; from = Math.max(1, dial.v); hop = -1; ran = waveT0 = now; level = 0;
       measureRuler(); measureDrum(); measureLine();
@@ -338,7 +338,7 @@
       hud.style.setProperty("--a", trip(IDLE_A)); hud.style.setProperty("--a2", trip(IDLE_A2));
       accent = IDLE_A; accent2 = IDLE_A2;
       hud.classList.add("calc");
-      drops.fade();                                 // the last result's dots are not this map's
+      act.stop(); drops.fade();                     // the last result's dots are not this map's
     },
     show(d) { apply(d, false); },
     aim(d) {
@@ -401,7 +401,7 @@
     if (stage === wasStage) return;                 // L changed the layout
     wasStage = stage;
     if (rulerDp) placeRuler(rulerDp, "now");
-    measureRuler(); picture.stop(); fitName();
+    act.stop(); measureRuler(); picture.stop(); fitName();
     calc.relayout();
     geo = null;
     fitDiff();
@@ -447,7 +447,7 @@
       }
     },
   });
-  window.__danSkinBackground = (url) => picture.show(url);
+  window.__danSkinBackground = (url) => { act.stop(); picture.show(url); };
   const slant = (l, r) => `polygon(calc(${l} + 6px) -9px, calc(${r} + 6px) -9px, calc(${r} - 6px) calc(100% + 9px), calc(${l} - 6px) calc(100% + 9px))`;
   window.Calc.lines([
     { el: hud.querySelector(".px-title"), key: () => hud.querySelector(".px-title").textContent },
@@ -495,7 +495,8 @@
 
   // ── data from overlay.js (_updateProposalsSkin) ──────────────────────────
   let lastKey = "";
-  window.__danSkinData = (d) => { if (d && !calc.result(d)) apply(d, false); };
+  let given = null;                                          // the last dan, shown already or not
+  window.__danSkinData = (d) => { given = d || given; if (d && !calc.result(d)) apply(d, false); };
   // landing: the ruler is on its way to it (calc.aim), and land() comes when it gets there
   function apply(d, landing) {
     lastData = d; ghost.of(d.category);
@@ -517,14 +518,6 @@
       if (d.emblem) setEmblemImage(d.emblem); else setEmblemText(d.symbol);
     }
     setMarks(d.tierCount, label);
-    const lv = mode === "reform" ? window.DanLevels.level(Number(d.dp) || 1) : null;
-    const q = Number(d.tierCount) >= 1 && Number(d.tierCount) <= 5 ? Number(d.tierCount) - 1 : -1;
-    mapSpec = {
-      reform: !!lv, dp: Number(d.dp) || 0, q,
-      title: String((lv && lv.i >= 10 ? label : d.danTitle) || "").toUpperCase(), sub: String(d.tierName || "").toUpperCase(),
-      ...(lv ? { img: window.DanLevels.image(lv.i), look: window.DanLevels.LOOK[lv.i] }
-        : { img: d.emblem || "", text: d.symbol, look: { a: `rgb(${trip(accent)})`, stops: gStops.map(([o, c]) => `${c} ${Math.round(o * 100)}%`).join(", "), fx: "shine" } }),
-    };
     const modEl = $("px-mod");                   // the rate, in the colour of its mod
     modEl.textContent = String(d.mod || "");
     modEl.dataset.mod = /^(DT|NC|HT)/.exec(modEl.textContent)?.[0] || "";
@@ -544,12 +537,29 @@
 
   // ── the end of a play: result and the dan it was played at (../result/) ──
   const splash = window.ResultSplash.create(hud);
-  let mapSpec = null;          // the map's dan as the splash draws it
-  window.__danSkinResult = (r) => splash.show({ ...r, map: calc.busy ? null : mapSpec });
+  // the map's dan as the splash draws it: from the dan itself, which the card may
+  // still be on its way to show
+  function specOf(d) {
+    if (!d) return null;
+    const label = String(d.reformLabel || ""), lv = label ? window.DanLevels.level(Number(d.dp) || 1) : null;
+    const q = Number(d.tierCount) >= 1 && Number(d.tierCount) <= 5 ? Number(d.tierCount) - 1 : -1;
+    const spec = {
+      reform: !!lv, dp: Number(d.dp) || 0, q,
+      title: String((lv && lv.i >= 10 ? label : d.danTitle) || "").toUpperCase(), sub: String(d.tierName || "").toUpperCase(),
+    };
+    if (lv) return { ...spec, img: window.DanLevels.image(lv.i), look: window.DanLevels.LOOK[lv.i] };
+    const look = lookFromPalette(d.palette), a = Array.isArray(look.a) ? look.a : toRgb(look.a);
+    return { ...spec, img: d.emblem || "", text: d.symbol,
+      look: { a: `rgb(${trip(a)})`, stops: parseStops(look.g).map(([o, c]) => `${c} ${Math.round(o * 100)}%`).join(", "), fx: "shine" } };
+  }
+  window.__danSkinResult = (r) => splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null, lazer: inLazer });
+  window.__danSkinResultDan = (r) => splash.dan({ ...r, map: r.dan === "ready" ? specOf(given) : null });
+  let inLazer = false;
   function followResult(p) {
+    inLazer = !!p.lazer;
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) splash.update(window.ResultSplash.percent(p.results_accuracy));
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id); }
     else splash.leave();
   }
 
@@ -679,36 +689,32 @@
       if (b.ring) ringOut(b.s);
     },
   });
-  // the drops of the song: a puff of dots from below, and the emblem swells
-  const drops = window.Drops.create({
-    before: hud.querySelector(".px-ruler"), offsetMs, wake: () => wake(), look: () => gStops.map(([, c]) => c),
-    onDrop: (s) => {
-      lightGain = 1;
-      swell.hit(performance.now(), s, 900);
-      ringOut(s);
-      // on top of the pulse, which goes on under it
-      emb.animate([{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.05 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
-        { duration: 640, easing: "cubic-bezier(0.16, 1, 0.3, 1)", composite: "add" });
-    },
+  // the drops of the song: the card is the speaker (../beat/drop-act.js);  the puff of
+  // dots is for a result that lands
+  const act = window.DropAct.create({
+    kind: "cone", hud, under: cv, clock: beatGrid.clock, now: beatGrid.songNow, offsetMs, kick: () => kick, picture: () => picture,
+    look: () => ({ cols: gStops, dark: getComputedStyle(hud).getPropertyValue("--base"), img: embImg.hidden ? null : embImg }),
+    parts: () => [...hud.querySelectorAll(".px-ruler, .px-emblem, .px-dp, .px-tier, .px-name-row, .px-map-text, .px-metric, .px-vis")].map((el) => ({ el, emb: el.matches(".px-emblem"), name: el.matches(".px-name-row"), bars: el === cv })),
   });
-  const inPlay = () => beatGrid.clock.state === 2 && beatGrid.clock.playing;
+  const drops = window.Drops.create({ before: hud.querySelector(".px-ruler"), wake: () => wake(), look: () => gStops.map(([, c]) => c) });
+  const heard = () => window.Drops.heard(beatGrid.clock);
   const notMine = (p) => !!(p && p.md5 && mapMd5 && p.md5 !== mapMd5);
   window.__danSkinMap = (p) => {
     const md5 = String((p && p.md5) || "");
     if (md5 && md5 === mapMd5) return;          // same chart (a mod change re-sends it)
     mapMd5 = md5;
     splash.hide();
-    mapSpec = null;
+    given = null;
     beatGrid.reset();
-    drops.setChart(null);
+    act.setChart(null);
   };
-  window.__danSkinCourse = (p) => { if (p && !notMine(p)) { beatGrid.setChart(p); drops.setChart(p); } };
-  window.__danSkinEnvelope = (p) => { if (!notMine(p)) { beatGrid.setEnvelope(p); drops.setAudio(p); } };
+  window.__danSkinCourse = (p) => { if (p && !notMine(p)) { beatGrid.setChart(p); act.setChart(p); } };
+  window.__danSkinEnvelope = (p) => { if (!notMine(p)) { beatGrid.setEnvelope(p); act.setAudio(p); } };
   window.__danSkinPlay = (p) => {
     if (!p) return;
     followResult(p);
     beatGrid.report(p);
-    if ((beatGrid.active() && (beatOn() || bgOn())) || (drops.planned() && inPlay())) wake();
+    if ((beatGrid.active() && (beatOn() || bgOn())) || (act.planned() && heard())) wake();
   };
 
   // A kick is a jump in low-end energy well above what the last half second
@@ -862,7 +868,7 @@
   }
 
   function frame(now, dt) {
-    if (document.hidden) { swell.stop(); kick = 0; applyBeat(); calc.step(now); picture.stop(); return false; }
+    if (document.hidden) { act.stop(); swell.stop(); kick = 0; applyBeat(); calc.step(now); picture.stop(); return false; }
     const t = showTime();
     // the latest frame whose moment has come, and the next one
     while (queue.length > 1 && queue[1].at <= t) queue.shift();
@@ -887,14 +893,15 @@
     }
     const beating = beatOn() || bgOn();
     if (beating) beatGrid.step(now); else beatGrid.forget();
-    drops.step(beatGrid.songNow(), inPlay());
+    drops.step();
     kick = swell.at(now);
+    const acting = !calc.on && act.step(now);       // until it has put everything back
     const counting = calc.step(now), melts = picture.draw(now);
     wave = calc.busy ? Math.min(1, wave + dt * 4) : Math.max(0, wave - dt * 5);
     const pulses = pulsing(now);
     applyBeat();
     draw(dt);
-    let any = counting || melts || pulses || wave > 0 || now - burst < 760 || kick > 0 || drops.active() || (drops.planned() && inPlay()) || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
+    let any = counting || melts || acting || pulses || wave > 0 || now - burst < 760 || kick > 0 || drops.active() || (act.planned() && heard()) || queue.length > 0 || peaksMoving() || (beating && beatGrid.active());
     if (!any) for (let i = 0; i < N; i++) if (shown[i] > 0.002) { any = true; break; }
     if (!any && ctx) ctx.clearRect(0, 0, cv.width, cv.height);
     return any;

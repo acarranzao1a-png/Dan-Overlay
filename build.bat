@@ -154,6 +154,10 @@ if not exist "config\celestial_ruler.json" (
     echo [ERROR] Missing config\celestial_ruler.json
     exit /b 1
 )
+if not exist "config\signicial_ruler.json" (
+    echo [ERROR] Missing config\signicial_ruler.json
+    exit /b 1
+)
 if not exist "config\skin_dimensions.json" (
     echo [ERROR] Missing config\skin_dimensions.json
     exit /b 1
@@ -261,7 +265,7 @@ rem -- Verify / install dependencies --
 rem pandas and tzdata are intentionally absent: nothing in the app imports them,
 rem and they used to add tens of megabytes to the bundle and to the runtime
 rem footprint for nothing.
-set "REQUIRED_PY_PKGS=pyinstaller pywebview requests pillow numpy websocket-client pythonnet clr-loader"
+set "REQUIRED_PY_PKGS=pyinstaller pywebview certifi pillow numpy websocket-client pythonnet clr-loader"
 for %%P in (%REQUIRED_PY_PKGS%) do (
     %PY% -m pip show %%P >nul 2>&1
     if errorlevel 1 (
@@ -319,8 +323,10 @@ rem Runtime modules
 set "HIDDEN=%HIDDEN% --hidden-import events"
 set "HIDDEN=%HIDDEN% --hidden-import contracts"
 set "HIDDEN=%HIDDEN% --hidden-import tosu_source"
+set "HIDDEN=%HIDDEN% --hidden-import osu_clients"
 set "HIDDEN=%HIDDEN% --hidden-import analysis_coordinator"
 set "HIDDEN=%HIDDEN% --hidden-import extra_scores"
+set "HIDDEN=%HIDDEN% --hidden-import map_pace"
 set "HIDDEN=%HIDDEN% --hidden-import bridge"
 set "HIDDEN=%HIDDEN% --hidden-import audio_service"
 set "HIDDEN=%HIDDEN% --hidden-import audio_visualizer"
@@ -333,11 +339,13 @@ set "HIDDEN=%HIDDEN% --hidden-import headless_host"
 set "HIDDEN=%HIDDEN% --hidden-import live_session"
 set "HIDDEN=%HIDDEN% --hidden-import memory_saver"
 set "HIDDEN=%HIDDEN% --hidden-import cover_watch"
+set "HIDDEN=%HIDDEN% --hidden-import window_doctor"
+set "HIDDEN=%HIDDEN% --hidden-import app_window"
 set "HIDDEN=%HIDDEN% --hidden-import platform_compat"
 set "HIDDEN=%HIDDEN% --hidden-import error_report"
 set "HIDDEN=%HIDDEN% --hidden-import updater"
 set "HIDDEN=%HIDDEN% --hidden-import webview"
-set "HIDDEN=%HIDDEN% --hidden-import requests"
+set "HIDDEN=%HIDDEN% --hidden-import certifi"
 set "HIDDEN=%HIDDEN% --hidden-import websocket"
 set "HIDDEN=%HIDDEN% --hidden-import pythonnet"
 set "HIDDEN=%HIDDEN% --hidden-import clr_loader"
@@ -345,9 +353,6 @@ set "HIDDEN=%HIDDEN% --hidden-import bottle"
 set "HIDDEN=%HIDDEN% --hidden-import proxy_tools"
 set "HIDDEN=%HIDDEN% --hidden-import PIL"
 set "HIDDEN=%HIDDEN% --hidden-import PIL.Image"
-set "HIDDEN=%HIDDEN% --hidden-import PIL.ImageDraw"
-set "HIDDEN=%HIDDEN% --hidden-import PIL.ImageFont"
-set "HIDDEN=%HIDDEN% --hidden-import PIL.ImageFilter"
 rem Pipeline modules
 set "HIDDEN=%HIDDEN% --hidden-import parser"
 set "HIDDEN=%HIDDEN% --hidden-import validator"
@@ -397,6 +402,16 @@ set "EXCLUDE=%EXCLUDE% --exclude-module matplotlib"
 set "EXCLUDE=%EXCLUDE% --exclude-module IPython"
 set "EXCLUDE=%EXCLUDE% --exclude-module pytest"
 set "EXCLUDE=%EXCLUDE% --exclude-module tkinter"
+rem Pieces of the libraries that come along and nothing calls: installers, tests,
+rem debuggers, and what Pillow and numpy only need for things that are not done here.
+for %%M in (
+    setuptools _distutils_hack pkg_resources PyInstaller altgraph pefile
+    ordlookup win32ctypes jinja2 markupsafe pydoc pydoc_data
+    doctest pdb unittest _pyrepl curses asyncio
+    multiprocessing psutil threadpoolctl charset_normalizer PIL.AvifImagePlugin PIL._avif
+    PIL.ImageCms PIL._imagingcms PIL.ImageFont PIL._imagingft PIL.ImageTk PIL._imagingtk
+    PIL.ImageDraw numpy.f2py numpy.testing numpy.random
+) do call set "EXCLUDE=%%EXCLUDE%% --exclude-module %%M"
 
 rem -- Compile --
 echo [INFO] Compiling...

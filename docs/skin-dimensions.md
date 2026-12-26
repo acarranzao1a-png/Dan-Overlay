@@ -1,7 +1,7 @@
 # DanOverlay — Skin Dimensions Reference
 
 This document is the specification for the window size of every DanOverlay skin
-(skins 1 to 12). Each layout of each skin has two numbers:
+(skins 1 to 15). Each layout of each skin has two numbers:
 
 * **Viewport** — the inner size the UI is laid out at. This is what the HTML and
   CSS are designed for, and the size the window is set to; the host adds the OS
@@ -145,3 +145,22 @@ The machine-readable version of this table lives in
   * collapsed — viewport **630 × 132**, window outer 646 × 171
   * expanded — viewport **630 × 163**, window outer 646 × 202
 
+### Skin 13: Pulse
+
+* **Zoom**: 100% (1.00)
+* **Layouts**:
+  * collapsed (Desk) — viewport **540 × 176**, window outer 556 × 215
+  * expanded (Stage) — viewport **540 × 340**, window outer 556 × 379
+
+### Skin 14: Course
+
+* **Zoom**: 100% (1.00)
+* **Layouts**, the same for normal maps and marathons:
+  * compact — viewport **572 × 188**, window outer 588 × 227
+  * wide — viewport **572 × 320**, window outer 588 × 359
+
+### Skin 15: Josh type shit v2
+
+* **Zoom**: 100% (1.00)
+* **Layouts**:
+  * default — viewport **640 × 360**, window outer 656 × 399. It fits any size

@@ -14,16 +14,18 @@
  * SR / BPM / length, and the note density with a playhead that moves every
  * frame between tosu's reports (Settings > Visual > Density Graph).
  *
- * Marathon view (while a Reform marathon is played or replayed): the accuracy of the stage
- * being played, computed from the judgement counts as osu!stable does
- * (300g = 300 = 100 %), each stage cut exactly at its last judgement; the
- * level it is played at (DanLevels.playedAt: what the accuracy is worth over or
- * under the course's dan, pulled toward 96 % for the
- * first ~150 notes, shown once it has held for 0.7 s); the clear ruler;
- * the stage's density; between stages that stage's result; pauses
- * marked where the song stopped and counted (only informative: they do not
- * change the result); at the end a results splash with every stage.  Both
- * views share one box: 560 x 176 compact, or 560 x 308 wide with L.
+ * Live view (while a Reform marathon is played or replayed, or any map from its first
+ * judged note): the accuracy, computed from the judgement counts as the game does
+ * (ScoreV1 in osu!stable, ScoreV2 with its mod and in osu!lazer); the level it is
+ * played at (DanLevels.playedAt: what the accuracy is worth over or under the map's dan,
+ * pulled toward 96 % for the first ~150 notes, shown once it has held for 0.7 s); how it
+ * would end (CLEAR ...) and what is missing for the next one.  The density is the ground
+ * of the card and the only progress there is.  In a marathon it is cut in its stages,
+ * each with its result, the accuracy is the one of the stage being played (cut exactly
+ * at its last judgement) and the header has the one of the whole course; between stages,
+ * that stage's result; at the end a results splash with every stage.  Pauses are marked
+ * where the song stopped and counted (only informative: they do not change the result).
+ * Both views share one box: 560 x 176 compact, or 560 x 308 wide with L.
  *
  * Pulses: on the beats of the chart's own timing, at the subdivision the
  * music has there (every beat, half time or the bar), with their strength
@@ -137,7 +139,11 @@
   }
   function swap(el, fn) { el.classList.add("cx-out"); setTimeout(() => { fn(); el.classList.remove("cx-out"); }, 180); }
   function rise(els, delay0) {
-    els.forEach((el, i) => { el.classList.remove("cx-rise"); void el.offsetWidth; el.style.animationDelay = `${delay0 + i * 70}ms`; el.classList.add("cx-rise"); });
+    els.forEach((el, i) => {
+      el.classList.remove("cx-rise"); void el.offsetWidth; el.style.animationDelay = `${delay0 + i * 70}ms`; el.classList.add("cx-rise");
+      // then it lets go: its last frame would hold the piece still in a drop
+      el.onanimationend = (e) => { if (e.target === el && e.animationName === "cxRise") { el.classList.remove("cx-rise"); el.style.animationDelay = ""; el.onanimationend = null; } };
+    });
   }
 
   // ── note density graph ───────────────────────────────────────────────────
@@ -220,8 +226,75 @@
     }
   }
   const nmGraph = new Graph($("nm-graph"), 3);
-  const csGraph = new Graph($("cs-graph"), 4);
-  csGraph.marks = nmGraph.marks = () => (P ? P.pauses.map((p) => p.ms) : null);
+  // The live view's: from border to border and down to the foot of the card, a piece for
+  // each stage.  What is played has the dan's colours, a stage under 96 % red
+  class CourseGraph {
+    constructor(cv) { this.cv = cv; this.ctx = cv.getContext("2d"); this.ok = false; }
+    build() {
+      const st = stages(), d = DPR(), W = Math.round(this.cv.clientWidth * d), H = Math.round(this.cv.clientHeight * d);
+      this.ok = false;
+      if (!curve || !W || !H || !st.length) return;
+      this.cv.width = W; this.cv.height = H; this.d = d; this.key = "";
+      const one = st.length < 2, big = wide(), foot = (one ? (big ? 16 : 8) : big ? 33 : 23) * d, top = 5 * d, gap = one ? 0 : 5 * d, w = (W - gap * (st.length - 1)) / st.length;
+      this.floor = one ? H : H - foot + 5 * d;            // the marks of the pauses end over the results
+      let max = 8;
+      for (const s of st) for (let t = s.start; t <= s.end; t += STEP) max = Math.max(max, nps(t));
+      this.segs = st.map((s, k) => {
+        const x0 = Math.round(k * (w + gap)), x1 = Math.round(k * (w + gap) + w), ys = new Float32Array(x1 - x0 + 1);
+        for (let x = 0; x < ys.length; x++) ys[x] = H - foot - (nps(lerp(s.start, s.end, x / (x1 - x0))) / max) * (H - foot - top);
+        return { x0, x1, ys, t0: s.start, t1: s.end };
+      });
+      const layer = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
+      const each = (g, fn) => { g.lineJoin = "round"; for (const s of this.segs) { const line = () => { g.beginPath(); s.ys.forEach((y, x) => (x ? g.lineTo(s.x0 + x, y) : g.moveTo(s.x0, y))); }; fn(s, line, () => { line(); g.lineTo(s.x1, H); g.lineTo(s.x0, H); g.closePath(); }); } };
+      const down = (g, a, z, rgb) => { const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, `rgba(${rgb},${a})`); q.addColorStop(1, `rgba(${rgb},${z})`); return q; };
+      this.dim = layer(); let g = this.dim.getContext("2d");
+      each(g, (s, line, area) => {
+        area(); g.fillStyle = down(g, 0.11, 0.015, "255,255,255"); g.fill();
+        line(); g.strokeStyle = "rgba(5,10,24,.34)"; g.lineWidth = 3.4 * d; g.stroke();     // it reads on a bright picture too
+        line(); g.strokeStyle = "rgba(238,242,250,.40)"; g.lineWidth = 1.3 * d; g.stroke();
+      });
+      const lit = (color, a) => {
+        const c = layer(), h = c.getContext("2d");
+        each(h, (s, line, area) => { area(); h.fillStyle = color; h.fill(); });
+        h.globalCompositeOperation = "destination-in"; h.fillStyle = down(h, a, 0, "0,0,0"); h.fillRect(0, 0, W, H);
+        h.globalCompositeOperation = "source-over";
+        each(h, (s, line) => { line(); h.strokeStyle = color; h.lineWidth = 1.7 * d; h.stroke(); });
+        return c;
+      };
+      const own = g.createLinearGradient(0, 0, W, 0);
+      for (const s of stopsOf(D.look.stops)) { try { own.addColorStop(clamp(s.o, 0, 1), s.c); } catch (_) { } }
+      this.lit = lit(own, 0.44); this.bad = one ? null : lit("#ff5a6a", 0.22);
+      this.ok = true;
+    }
+    draw(ms, force) {
+      if (!this.ok) return;
+      const g = this.ctx, d = this.d, H = this.cv.height, along = (s) => clamp((ms - s.t0) / (s.t1 - s.t0), 0, 1);
+      const how = this.segs.map((s, k) => { const x = P && P.st[k]; return !x || !x.done || this.segs.length < 2 ? 1 : x.unknown ? 2 : x.acc >= 96 ? 3 : 4; });
+      const now = this.segs.find((s) => ms > s.t0 && ms < s.t1), x = now ? now.x0 + along(now) * (now.x1 - now.x0) : -1;
+      const key = `${how}|${this.segs.map((s) => (ms >= s.t1 ? 1 : 0))}|${Math.round(x * 3)}|${P ? P.pauses.length : 0}`;
+      if (!force && key === this.key) return;
+      this.key = key;
+      g.clearRect(0, 0, this.cv.width, H); g.drawImage(this.dim, 0, 0);
+      this.segs.forEach((s, k) => {
+        const w = along(s) * (s.x1 - s.x0);
+        if (w < 1) return;
+        g.globalAlpha = [0, 1, 0.3, 0.72, 0.85][how[k]];
+        g.drawImage(how[k] === 4 ? this.bad : this.lit, s.x0, 0, w, H, s.x0, 0, w, H);
+      });
+      g.globalAlpha = 1;
+      for (const p of P ? P.pauses : []) {              // a red line where the song stopped
+        const s = this.segs[p.stage] || this.segs[0], mx = Math.round(s.x0 + clamp((p.ms - s.t0) / (s.t1 - s.t0), 0, 1) * (s.x1 - s.x0));
+        g.fillStyle = "rgba(255,90,106,.95)"; g.fillRect(mx - d * 0.75, 0, d * 1.5, this.floor); g.beginPath(); g.arc(mx, 3.5 * d, 3 * d, 0, Math.PI * 2); g.fill();
+      }
+      if (!now) return;
+      const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, "rgba(255,255,255,.75)"); q.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = q; g.fillRect(Math.round(x), 0, d, H);
+      g.beginPath(); g.arc(x, now.ys[clamp(Math.round(x - now.x0), 0, now.ys.length - 1)], 2.7 * d, 0, Math.PI * 2);
+      g.fillStyle = "#fff"; g.shadowColor = D.look.a; g.shadowBlur = 10 * d; g.fill(); g.shadowBlur = 0;
+    }
+  }
+  const csGraph = new CourseGraph($("cs-graph"));
+  nmGraph.marks = () => (P ? P.pauses.map((p) => p.ms) : null);
 
   // ── state ────────────────────────────────────────────────────────────────
   const D = { ready: false, reform: false, dp: 0, look: BRAND, spec: null, title: "", key: "" };   // the analysis
@@ -237,21 +310,15 @@
     },
   });
   const CLK = beatGrid.clock, songNow = beatGrid.songNow;
-  // the drops of the song: a puff of dots from below, and the emblem swells
-  const drops = window.Drops.create({
-    before: $("cx-nm"), offsetMs: () => offsetMs(), wake: () => wake(),
-    look: () => stopsOf((D.look || BRAND).stops).map((s) => s.c),
-    onDrop: (s) => {
-      const wrap = courseOn ? pfWrap : nmWrap;
-      lightGain = 1;
-      swell.hit(performance.now(), s, 900);
-      ringOut(wrap, s);
-      // on top of the pulse, which goes on under it
-      wrap.querySelector(".cx-emb").animate(
-        [{ transform: "scale(1)" }, { transform: `scale(${(1 + 0.07 * s).toFixed(3)})`, offset: 0.28 }, { transform: "scale(1)" }],
-        { duration: 640, easing: EASE, composite: "add" });
-    },
+  // the drops of the song: the last lap (../beat/drop-act.js);  the puff of dots is for
+  // a result that lands
+  const act = window.DropAct.create({
+    kind: "lap", hud, under: $("cx-nm"), clock: CLK, now: songNow, offsetMs: () => offsetMs(), kick: () => kick, picture: () => picture,
+    look: () => { const im = (courseOn ? pfWrap : nmWrap).querySelector(".cx-emb img"); return { cols: stopsOf((D.look || BRAND).stops).map((s) => [s.o, s.c]), dark: getComputedStyle(root).getPropertyValue("--navy").trim(), img: im }; },
+    parts: () => [...hud.querySelectorAll(courseOn ? ".cs-a, #pf-wrap, .cs-mid, .cs-right, .cs-graph, .cs-stages" : "#nm-wrap, #nm-kick, #nm-dan, .nm-sub, .nm-title, .nm-meta, .nm-stats, #nm-graph")]
+      .map((el) => ({ el, emb: el === nmWrap || el === pfWrap, name: el.id === "nm-dan", ground: el.classList.contains("cs-graph") })),
   });
+  const drops = window.Drops.create({ before: $("cx-nm"), wake: () => wake(), look: () => stopsOf((D.look || BRAND).stops).map((s) => s.c) });
   let P = null;   // the play in progress (marathon bookkeeping)
 
   const nps = (t) => {
@@ -294,6 +361,13 @@
   // the emblem, with the hand and its ring
   const face = $("nm-flow"), fctx = face.getContext("2d"), dial = $("nm-dial"), dctx = dial.getContext("2d");
   const fits = (c, w, h) => { const d = DPR(), W = Math.round(w * d), H = Math.round(h * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } return d; };
+  // Sizes, asked for once and not in every frame: each question in the middle of the
+  // drawing made the browser lay out the card again
+  const M = { fw: 0, fh: 0, dw: 0, gw: 0, gh: 0, mid: 0 };
+  function sizes() {
+    M.fw = face.clientWidth; M.fh = face.clientHeight; M.dw = dial.clientWidth;
+    M.gw = nmGraph.cv.clientWidth; M.gh = nmGraph.cv.clientHeight; M.mid = nmDan.offsetLeft + nmDan.parentElement.offsetLeft;
+  }
   function snapshot() {                             // the emblem of the page;  null: it is text, or not loaded
     const im = nmEmb.querySelector("img"), n = 256;
     if (!im || !im.complete || !im.naturalWidth) return null;
@@ -310,8 +384,8 @@
   function drawFace(b) {
     const seen = b === null || b < 0;
     face.style.visibility = seen ? "visible" : "hidden";
-    if (!seen || !face.clientWidth) return;
-    const d = fits(face, face.clientWidth, face.clientHeight), n = face.width, g = fctx, i = Math.floor(run.p), T = Math.PI * 2, a0 = -Math.PI / 2, a1 = a0 + along(run.p) * T;
+    if (!seen || !M.fw) return;
+    const d = fits(face, M.fw, M.fh), n = face.width, g = fctx, i = Math.floor(run.p), T = Math.PI * 2, a0 = -Math.PI / 2, a1 = a0 + along(run.p) * T;
     const put = (im, from, to) => {
       if (!im) return;
       const grey = im !== first && im !== final, k = grey && (!lastData || /^reform/i.test(lastData.category || "")) ? 1.087 : 1;       // (the cells of the sheet have a margin)
@@ -327,8 +401,8 @@
   function drawDial(a, b) {
     const seen = a > 0 && (b === null || b < 640);
     dial.style.visibility = seen ? "visible" : "hidden";
-    if (!seen || !dial.clientWidth) return;
-    const d = fits(dial, dial.clientWidth, dial.clientWidth), n = dial.width, g = dctx, c = n / 2, T = Math.PI * 2;
+    if (!seen || !M.dw) return;
+    const d = fits(dial, M.dw, M.dw), n = dial.width, g = dctx, c = n / 2, T = Math.PI * 2;
     const come = part(a, 0, 220), out = b === null || b < 0 ? 0 : part(b, 0, 600), R = (c - 3.2 * d) * (0.86 + 0.14 * outExpo(out)) * lerp(0.9, 1, outExpo(come));
     const last = run.aim ? part(run.p, run.aim.b - 1, 1) : 0, x = passed(), hot = toHex(D.look.a);
     g.clearRect(0, 0, n, n); g.lineCap = "butt"; g.globalAlpha = come * (1 - out) ** 1.4;
@@ -358,7 +432,7 @@
   const road = document.createElement("canvas"), rctx = road.getContext("2d"), way = { x0: 0, x1: 0, y: 0, fs: 30, low: null, high: null, on: false };
   road.className = "calc-over nm-road"; road.style.visibility = "hidden"; nmLayer.append(road);
   function build(stops) {
-    const at = window.Calc.letters(nmDan, nmLayer), css = getComputedStyle(nmDan), box = document.createElement("div"), W = nmDan.offsetWidth * 2.2;
+    const at = window.Calc.letters(nmDan, nmLayer, true), css = getComputedStyle(nmDan), box = document.createElement("div"), W = nmDan.offsetWidth * 2.2;
     if (!at.length) return null;
     box.className = "calc-over nm-letters";
     for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStretch"]) box.style[k] = css[k];
@@ -381,7 +455,7 @@
   }
   function drawName(a, b, ms) {
     if (!way.on) return false;
-    const { low, high, fs } = way, x = passed(), first0 = run.p < 1, last = run.aim && run.p >= run.aim.b - 1, mid = nmDan.offsetLeft + nmDan.parentElement.offsetLeft;
+    const { low, high, fs } = way, x = passed(), first0 = run.p < 1, last = run.aim && run.p >= run.aim.b - 1, mid = M.mid;
     // from the width of one name to that of the next
     const half = fs * 3.3, rest = wide() ? [way.mid - half, way.mid + half] : [mid, mid + half * 2], to = last && high ? [high.x0, high.x1] : first0 && low ? [low.x0, low.x1] : rest, e = 1 - Math.exp(-ms / 110);
     way.x0 += (to[0] - way.x0) * e; way.x1 += (to[1] - way.x1) * e;
@@ -430,7 +504,7 @@
       if (going && face.width > 1) { const c = document.createElement("canvas"); c.width = c.height = face.width; c.getContext("2d").drawImage(face, 0, 0); first = c; }      // from what is seen
       else first = snapshot();
       final = null; run.p = 0; run.now = now; run.aim = null;
-      passing = window.Calc.passing(lastData ? lastData.category : "", Math.floor(Math.random() * 20));
+      passing = window.Calc.passing(lastData ? lastData.category : "", Math.floor(Math.random() * 20)); ghost.now(lastData && lastData.category);
       drop(way.low); way.low = way.high; way.high = null;
       if (!way.on) {
         way.low = build(D.spec ? D.look.stops : BRAND.stops);
@@ -438,14 +512,14 @@
       }
       nmDan.style.visibility = way.on ? "hidden" : "";
       numbers.begin(); readAgain();
-      paint(hud, IDLE); hud.classList.add("calc");
-      drops.fade();                                 // the last result's dots are not this map's
+      paint(hud, IDLE); hud.classList.add("calc"); sizes();
+      act.stop(); drops.fade();                     // the last result's dots are not this map's
     },
     show(d) { apply(d, false); },
     aim(d) {
       const a = run.p, b = Math.floor(a) + 2, ms = 300 + 170 * (b - a - 1);
       apply(d, true);
-      run.aim = { a, b, ms }; run.now = performance.now();
+      run.aim = { a, b, ms }; run.now = performance.now(); sizes();
       if (way.on) { drop(way.high); way.high = build(D.look.stops); if (way.high) for (const q of way.high.on) pose(q, 0, 1); }
       return ms;
     },
@@ -475,6 +549,12 @@
     },
     none() { paint(hud, D.look); },
   });
+  // the card got another size while analysing (the preview of the panel opens with one and
+  // takes its own at once), or its font arrived: the route goes where the name is now
+  let laid = "";
+  const placed = () => { sizes(); const at = `${nmLayer.clientWidth}x${nmLayer.clientHeight}`; if (at === laid) return; laid = at; calc.relayout(); };
+  new ResizeObserver(placed).observe(nmLayer);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => calc.relayout());
   // the finish line: the emblem is already there, and this is its light
   function strike() {
     const E = { duration: 950, easing: EASE };
@@ -516,7 +596,7 @@
       c.fillStyle = l; c.fillRect(X - soft, 0, soft * 1.15, h);
     },
   });
-  window.__danSkinBackground = (url) => picture.show(url);
+  window.__danSkinBackground = (url) => { act.stop(); picture.show(url); };
   window.Calc.lines([
     { el: hud.querySelector(".nm-title"), key: () => hud.querySelector(".nm-title").textContent },
     { el: hud.querySelector(".nm-meta"), key: () => `${$("nm-diff-src").textContent}|${hud.querySelector(".nm-artist").textContent}` },
@@ -560,27 +640,24 @@
     D.mod = String(d.mod || "");
     if (D.mod) nmKick.insertAdjacentHTML("beforeend", modTag());
   }
+  // The map's dan as it is drawn, here and on the results screen: from the dan itself,
+  // which the card may still be on its way to show
+  function specOf(d) {
+    if (!d) return null;
+    const count = Number(d.tierCount) || 0, q = count >= 1 && count <= 5 ? count - 1 : -1;
+    const own = { dp: Number(d.dp) || 0, reform: !!d.reformLabel, sub: String(d.tierName || "").toUpperCase() || "—" };
+    if (own.reform) {
+      const i = level(own.dp).i;
+      return { ...reformSpec({ i, q }), ...own, title: i < 10 ? courseName(i) : DAN[i].toUpperCase() };
+    }
+    return { img: d.emblem || "", text: d.symbol, look: lookFromPalette(d.palette), q, fx: "shine", ...own, title: String(d.danTitle || "").toUpperCase() };
+  }
   // landing: the last lap has started (calc.aim), and strike() comes at its end
   function apply(d, landing) {
     lastData = d; ghost.of(d.category);
-    const cat = String(d.category || "");
-    const label = String(d.reformLabel || "");
-    const count = Number(d.tierCount) || 0;
-    const q = count >= 1 && count <= 5 ? count - 1 : -1;
-    D.dp = Number(d.dp) || 0;
-    D.reform = !!label;
+    const cat = String(d.category || ""), spec = specOf(d), q = spec.q;
+    D.dp = spec.dp; D.reform = spec.reform; D.look = spec.look; D.title = spec.title;
     D.cat = cat.replace(/\s*4K$/, " 4K");
-    let spec;
-    if (D.reform) {
-      const lv = level(D.dp);
-      spec = reformSpec({ i: lv.i, q });
-      D.look = LOOK[lv.i];
-      D.title = lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase();
-    } else {
-      D.look = lookFromPalette(d.palette);
-      spec = { img: d.emblem || "", text: d.symbol, look: D.look, q, fx: "shine" };
-      D.title = String(d.danTitle || "").toUpperCase();
-    }
     D.spec = spec;
     paint(hud, D.look);
     setEmblem(nmEmb, spec);
@@ -589,14 +666,14 @@
     const n = Array.from(nmDan.textContent).length;
     if (n > 13) nmDan.dataset.len = "l"; else if (n > 9) nmDan.dataset.len = "m"; else delete nmDan.dataset.len;
     fitDan();
-    nmSub.textContent = String(d.tierName || "").toUpperCase() || "—";
+    nmSub.textContent = spec.sub;
     kicker(d);
     const key = `${D.title}|${cat}|${q}`;
     if (!landing && key !== D.key) land(nmWrap);
     D.key = key;
     D.ready = true;
     if (nmGraph.ok || curve) buildNormalGraph(false);
-    if (courseOn) refreshCourseLook();
+    if (courseOn) { refreshCourseLook(); groundGraph(); }
     maybeEnterCourse();
   }
 
@@ -608,7 +685,7 @@
     mapMd5 = md5;
     G++;
     ripple();
-    course = null; curve = null; hasSong = false; beatGrid.reset(); drops.setChart(null);
+    course = null; curve = null; hasSong = false; beatGrid.reset(); act.setChart(null);
     askSpectrum();
     nmGraph.ok = false; csGraph.ok = false;
     if (!sea.on) nmGraph.ctx.clearRect(0, 0, nmGraph.cv.width, nmGraph.cv.height);
@@ -654,8 +731,10 @@
   window.__danSkinCourse = (p) => {
     if (!p) return;
     if (p.md5 && mapMd5 && p.md5 !== mapMd5) return;
+    // the same map, but another timeline: its file came after its name
+    if (courseOn && course && (!!course.marathon !== !!p.marathon || stages().length !== (p.stages || []).length)) exitCourse();
     course = p;
-    drops.setChart(p);
+    act.setChart(p);
     if (!p.available || !Array.isArray(p.nps)) {
       curve = null;
       hud.classList.add("no-chart");
@@ -693,14 +772,14 @@
     const was = sea.on;
     sea.from = line; sea.to = to; sea.on = true; sea.t0 = performance.now(); sea.dn.fill(0); sea.up.fill(to && to === line ? 1 : 0);
     if (!was && !calc.on) { run.p = 0; run.now = sea.t0; }
-    sea.x = along(run.p); wake();
+    sea.x = along(run.p); sizes(); wake();
   }
   const ripple = () => waterFrom(sea.on ? Float32Array.from(heights) : nmGraph.ok ? sample() : null, null);
   function readAgain() { if (!sea.on && nmGraph.ok && curve) { const l = sample(); waterFrom(l, l); } }
   function drawSea(now) {
     if (!sea.on) { run.op = 0; return false; }
     const cv = nmGraph.cv, g = nmGraph.ctx, d = DPR(), t = (now - sea.t0) / 1000;
-    const cw = Math.round(cv.clientWidth * d), ch = Math.round(cv.clientHeight * d), risen = sea.to && sea.up[SEA] > 0 && now - sea.up[SEA] > 460;
+    const cw = Math.round(M.gw * d), ch = Math.round(M.gh * d), risen = sea.to && sea.up[SEA] > 0 && now - sea.up[SEA] > 460;
     if (!cw || courseOn || still() || (risen && !calc.on && run.op < 0.02) || (!sea.to && !calc.on && t > 14)) {
       sea.on = false; g.clearRect(0, 0, cv.width, cv.height);
       if (nmGraph.ok) { nmGraph.lit0 = now; nmGraph.draw(drawMs(), true); }
@@ -743,40 +822,44 @@
     if ((calc.on || sea.on) && !run.aim) run.p += Math.min(400, now - run.now) / LAP;
     run.now = now;
   }
-  new ResizeObserver(() => { if (curve && !courseOn) buildNormalGraph(false); }).observe($("nm-graph"));
+  new ResizeObserver(() => { sizes(); if (curve && !courseOn) buildNormalGraph(false); }).observe($("nm-graph"));
 
   // ── marathon view ────────────────────────────────────────────────────────
   // It takes over when a play (or a replay) of a marathon starts; while it is
-  // only selected, the calculator stays
+  // only selected, the calculator stays.  Any other map has it too, as one stage
+  // and from its first judged note (Settings > Visual > Live Performance)
+  const liveAll = () => root.dataset.livePerf !== "off";
+  const single = () => !!course && !course.marathon;
   function maybeEnterCourse() {
-    if (courseOn || CLK.state !== 2 || !D.ready || !course || !course.marathon || calc.busy) return;
+    if (courseOn || CLK.state !== 2 || !D.ready || !course || !course.available || calc.busy) return;
+    if (!course.marathon && !(liveAll() && P && P.N > 0 && stages().length)) return;
     enterCourse();
   }
   function courseLevel() { return D.reform ? level(D.dp) : null; }
   function refreshCourseLook() {
-    $("cs-name").textContent = D.reform ? courseName(level(D.dp).i) : (D.title || "COURSE");
+    const lv = courseLevel();
+    $("cs-name").textContent = !lv ? (D.title || "COURSE") : single() ? lvName(lv) : courseName(lv.i);
   }
   function enterCourse() {
+    act.stop();
     courseOn = true;
+    const one = single();
+    hud.classList.toggle("one", one);
     root.dataset.course = "on";
     hud.dataset.view = "course";
     $("cx-cs").removeAttribute("aria-hidden");
     refreshCourseLook();
     const st = stages();
     hud.style.setProperty("--n", st.length);
-    $("cs-stages").innerHTML = st.map((s, k) => `<div class="sg" id="sg${k}"><span class="bar"><b></b></span><div class="t"><span class="n">STAGE ${k + 1}</span><span class="v">—</span></div></div>`).join("");
-    const R = $("cs-ruler");
-    R.querySelectorAll(".tk,.tl").forEach((e) => e.remove());
-    for (const [v, t] of [[96, "CLEAR"], [97, "OC"], [98, "HC"], [100, "PERFECT"]]) {
-      const x = ((v - 94) / 6) * 100;
-      R.insertAdjacentHTML("beforeend", `<div class="tk" style="left:${x}%"></div><div class="tl" data-v="${v}" style="left:${Math.min(x, 95)}%">${t}</div>`);
-    }
+    $("cs-stages").innerHTML = one ? "" : st.map((s, k) => `<div class="sg" id="sg${k}"><i>${k + 1}</i><span class="v"></span></div>`).join("");
+    if (one) { const sub = $("cs-sub"); sub.textContent = hud.querySelector("[data-bind=map-title]").textContent; sub.shownHtml = null; }
     resetCourseView();
     rise(Array.from($("cx-cs").children), 180);
     setTimeout(() => land(pfWrap), 420);
     wake();
   }
   function exitCourse() {
+    act.stop();
     courseOn = false;
     root.dataset.course = "off";
     hud.dataset.view = "normal";
@@ -787,31 +870,19 @@
   function resetPerf() {
     const lv = courseLevel();
     if (lv) { setEmblem(pfEmb, reformSpec(lv)); $("cs-perf").textContent = lvName(lv); }
-    else { setEmblem(pfEmb, D.spec || { text: "?", look: D.look, q: -1 }); $("cs-perf").textContent = "—"; }
+    else { setEmblem(pfEmb, D.spec || { text: "?", look: D.look, q: -1 }); $("cs-perf").textContent = single() ? nmSub.textContent : "—"; }
     V.perfKey = lv ? lv.key : null; V.candSince = 0;
   }
   // what the marathon view shows (P keeps the play's numbers)
-  const V = { phase: "ready", view: -1, card: -1, cardUntil: 0, resultAcc: 0, accShown: 0, accTarget: 0, accStage: -1, perfKey: null, candSince: 0 };
+  const V = { phase: "ready", card: -1, cardUntil: 0, resultAcc: 0, accShown: 0, accTarget: 0, accStage: -1, perfKey: null, candSince: 0 };
   function resetCourseView() {
     Object.assign(V, { phase: "ready", card: -1, cardUntil: 0, resultAcc: 0, accShown: 0, accTarget: 0, accStage: -1 });
-    V.view = -1;
     resetPerf();
-    setView(0, true);
+    groundGraph();
     renderCourse(performance.now(), drawMs());
   }
-  function setView(k, now) {
-    if (V.view === k) return;
-    V.view = k;
-    const cv = $("cs-graph"), st = stages();
-    const build = () => {
-      if (k === "all") csGraph.build(st[0].start - 1000, st[st.length - 1].end + 1000);
-      else if (st[k]) csGraph.build(st[k].start - 1200, st[k].end + 1200);
-      csGraph.draw(drawMs(), true);
-      cv.style.opacity = 1;
-    };
-    if (now || !canAnimateNow()) build(); else { cv.style.opacity = 0; setTimeout(build, 200); }
-  }
-  new ResizeObserver(() => { if (courseOn && V.view !== -1) { const v = V.view; V.view = -1; setView(v, true); } }).observe($("cs-graph"));
+  function groundGraph() { csGraph.build(); csGraph.draw(drawMs(), true); }
+  new ResizeObserver(() => { if (courseOn) groundGraph(); }).observe($("cs-graph"));
 
   const perfLevel = (acc, n) => playedAt(D.dp, acc, n);
   // These run in every frame of a play: what is already there is not written again
@@ -819,9 +890,14 @@
   const put = (el, html) => { if (el.shownHtml !== html) { el.shownHtml = html; el.innerHTML = html; } };
   const dress = (el, cls) => { if (el.className !== cls) el.className = cls; };
   const style = (el, key, v) => { if (el.style[key] !== v) el.style[key] = v; };
+  // what is missing for the next one, from the number as it is shown
+  function missing(acc) {
+    const v = Number(two(acc)), next = [[96, "CLEAR"], [97, "OC"], [98, "HC"], [100, "PERFECT"]].find(([at]) => v < at || acc < at);
+    return next ? `${Math.max(0.01, next[0] - v).toFixed(2)} TO ${next[1]}` : "";
+  }
   function setVerdict(acc, sub) {
-    const v = $("cs-verdict"), [ct, ok] = clearType(acc);
-    put(v, ct); dress(v, `cs-verdict ${ok ? "cx-grad" : "bad"}`);
+    const v = $("cs-verdict"), [ct, ok] = clearType(acc), pass = !ok && single();        // only a course asks for 96 %
+    put(v, pass ? "PASS" : ct); dress(v, `cs-verdict ${ok ? "cx-grad" : pass ? "" : "bad"}`);
     put($("cs-vsub"), sub);
   }
   function curStage() {
@@ -831,17 +907,23 @@
   }
 
   // ── the play: judgement counts → accuracy per stage ──────────────────────
-  // stable: 300g and 300 are 300, 200, 100, 50, miss; acc = Σ / (300·N)
+  // ScoreV1 (osu!stable): a rainbow 300 and a 300 are 300, then 200, 100, 50, miss;
+  // acc = Σ / (300·N).  ScoreV2 (its mod, and osu!lazer): the rainbow is 305, so is
+  // the most a note gives, and a hold note is judged twice.  tosu_source.py says which
   // A play the page joins late (OBS opened, page reloaded mid-course): tosu's
   // counts run from the start of the play, so the stages already over cannot
   // be told apart — they stay unknown ("—") instead of showing made-up
   // numbers; the stage in progress is measured from now; the overall result
   // (all counts from the start) stays exact.
-  function newPlay(lazer, N = 0, W = 0) {
+  const acc = (w, n) => (n > 0 ? (w / ((P && P.v2 ? 305 : 300) * n)) * 100 : 0);
+  // osu!lazer cuts its two decimals and osu!stable rounds them: the same number as the game
+  let inLazer = false;
+  const two = (v) => (inLazer ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2);
+  function newPlay(v2, N = 0, W = 0) {
     const st = stages();
-    P = { lazer: !!lazer, N, W, st: st.map(() => ({ n0: 0, w0: 0, done: false, acc: 0, n: 0, unknown: false })),
+    P = { v2: !!v2, N, W, st: st.map(() => ({ n0: 0, w0: 0, done: false, acc: 0, n: 0, unknown: false })),
       finShown: false, results: false, pauses: [], paused: false };
-    if (N > 0 && st.length) {
+    if (N > 0 && st.length && !single()) {              // (one stage: all the counts are its own)
       const B = bounds();
       let k = 0;
       while (k < B.length - 1 && N >= B[k]) { P.st[k].done = true; P.st[k].unknown = true; k++; }
@@ -853,17 +935,18 @@
   }
   function bounds() {
     let c = 0;
-    return stages().map((s) => (c += (P && P.lazer ? s.n_lazer : s.n)));
+    return stages().map((s) => (c += (P && P.v2 ? s.n_lazer : s.n)));
   }
-  function onHits(h, lazer) {
+  function onHits(h, v2) {
     const n = (k) => Number(h[k]) || 0;
     const N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
-    const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
-    if (!P) { P = null; newPlay(lazer, N, W); }
-    else if (N < P.N) newPlay(lazer);           // a retry starts the counts again
-    P.lazer = !!lazer;
+    const W = (v2 ? 305 : 300) * n("geki") + 300 * n("300") + 200 * n("katu") + 100 * n("100") + 50 * n("50");
+    if (!P) newPlay(v2, N, W);
+    else if (N < P.N) newPlay(v2);              // a retry starts the counts again
+    P.v2 = !!v2;
     P.N = N; P.W = W;
     if (!courseOn) return;
+    if (single()) { if (N) tick(); else exitCourse(); return; }      // it ends on the game's results screen; a retry waits for its first note
     const B = bounds();
     let k = curStage();
     // a stage ends on its last judgement (the break that follows holds the counts there)
@@ -875,7 +958,7 @@
         s.unknown = true;
       } else {
         s.n = N - s.n0;
-        s.acc = s.n > 0 ? ((W - s.w0) / (300 * s.n)) * 100 : 0;
+        s.acc = acc(W - s.w0, s.n);
       }
       if (P.st[k + 1]) { P.st[k + 1].n0 = N; P.st[k + 1].w0 = W; P.st[k + 1].partial = N - B[k] > 40; }
       stageDone(k);
@@ -887,7 +970,7 @@
     const k = curStage(), s = P && P.st[k];
     if (!s || s.done) return { n: 0, acc: 0 };
     const n = P.N - s.n0;
-    return { n, acc: n > 0 ? ((P.W - s.w0) / (300 * n)) * 100 : 0 };
+    return { n, acc: acc(P.W - s.w0, n) };
   }
   function stageDone(k) {
     const s = P.st[k];
@@ -897,7 +980,7 @@
       V.phase = "break"; V.card = k; V.resultAcc = s.acc; V.cardUntil = performance.now() + 2600;
       const lv = D.reform ? perfLevel(s.acc, s.n) : null;
       swap(csMain, () => {
-        put($("cs-acc"), `${s.acc.toFixed(2)}<small>%</small>`);
+        put($("cs-acc"), `${two(s.acc)}<small>%</small>`);
         if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
         setVerdict(s.acc, `STAGE ${k + 1} RESULT`);
         land(pfWrap);
@@ -909,7 +992,7 @@
   // the whole course: every count since the play started (exact even when the
   // page joined late)
   function overall() {
-    return { n: P.N, acc: P.N ? (P.W / (300 * P.N)) * 100 : 0 };
+    return { n: P.N, acc: acc(P.W, P.N) };
   }
   // the accuracy alone decides; pauses are only counted
   function courseResult(acc) {
@@ -920,18 +1003,12 @@
     if (!P || !courseOn) return;
     const o = overall(), r = courseResult(o.acc), lv = D.reform ? perfLevel(o.acc, o.n) : null;
     V.phase = "summary"; V.card = -1; V.resultAcc = o.acc;
-    swap($("cs-status"), () => {
-      const s = $("cs-status");
-      s.innerHTML = `<span class="${r.cls}">${r.word}</span> · OVERALL${pauseTag(pauseCount())}`;
-      s.dataset.line = "";
-    });
     swap(csMain, () => {
-      put($("cs-acc"), `${o.acc.toFixed(2)}<small>%</small>`);
+      put($("cs-acc"), `${two(o.acc)}<small>%</small>`);
       if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
       setVerdict(o.acc, r.sub);
       land(pfWrap);
     });
-    setView("all");
     setTimeout(showFinal, 600);
   }
 
@@ -939,14 +1016,15 @@
   // Marathons in the course view have their own, with every stage (showFinal)
   const splash = window.ResultSplash.create(hud);
   window.__danSkinResult = (r) => {
-    if (courseOn) return;
-    const map = D.ready && !calc.busy ? { ...D.spec, title: D.title, sub: nmSub.textContent, reform: D.reform, dp: D.dp } : null;
-    splash.show({ ...r, map });
+    if (courseOn && !single()) return;
+    if (courseOn) exitCourse();                    // one map: the result is this one
+    splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null, lazer: inLazer });
   };
+  window.__danSkinResultDan = (r) => splash.dan({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) splash.update(window.ResultSplash.percent(p.results_accuracy));
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id); }
     else splash.leave();
   }
 
@@ -955,6 +1033,7 @@
   function showFinal() {
     if (!P || P.finShown || V.phase !== "summary") return;
     P.finShown = true;
+    if (root.dataset.resultFx === "off") return;      // the view itself already says how it went
     const o = overall(), [ct, ok] = clearType(o.acc), lv = D.reform ? perfLevel(o.acc, o.n) : null;
     const r = courseResult(o.acc), nz = pauseCount();
     $("fin-k").innerHTML = `${$("cs-name").textContent} · <span class="${r.cls}">${r.word}</span>`;
@@ -972,7 +1051,7 @@
       }
       const [t, okk] = clearType(s.acc);
       const pl = D.reform ? lvName(perfLevel(s.acc, s.n)) : "";
-      return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${s.acc.toFixed(2)}%</span>` +
+      return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${two(s.acc)}%</span>` +
         `<span class="c ${okk ? "ok" : "bad"}">${t}</span><span class="cx-emb" id="fe${k}"></span><span class="pl">${pl}</span></div>`;
     }).join("");
     P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.acc, s.n))); });
@@ -982,10 +1061,10 @@
     const t0 = performance.now(), el = $("fin-acc");
     const count = (t) => {
       const f = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - f, 3);
-      el.innerHTML = `${(o.acc * e).toFixed(2)}<small>%</small>`;
+      el.innerHTML = `${two(o.acc * e)}<small>%</small>`;
       if (f < 1 && fin.classList.contains("show")) requestAnimationFrame(count);
     };
-    if (canAnimateNow()) requestAnimationFrame(count); else el.innerHTML = `${o.acc.toFixed(2)}<small>%</small>`;
+    if (canAnimateNow()) requestAnimationFrame(count); else el.innerHTML = `${two(o.acc)}<small>%</small>`;
     clearTimeout(finTimer);
     finTimer = setTimeout(hideFinal, 12000);
   }
@@ -1017,6 +1096,7 @@
   window.__danSkinPlay = (p) => {
     if (!p) return;
     const state = Number(p.game_state) || 0;
+    inLazer = !!p.lazer;
     followResult(p);
     beatGrid.report(p);
     preview = !!p.preview;
@@ -1024,11 +1104,12 @@
 
     if (state === 2) {
       leftAt = 0;
-      if (p.hits) onHits(p.hits, p.lazer);
-      else if (!P) newPlay(p.lazer);
+      if (p.hits) onHits(p.hits, p.score_v2);
+      else if (!P) newPlay(p.score_v2);
       maybeEnterCourse();
     } else if (state === 7) {
-      if (P && p.hits) onHits(p.hits, p.lazer);
+      if (courseOn && single()) exitCourse();
+      if (P && p.hits) onHits(p.hits, p.score_v2);
       if (P) { P.results = true; if (V.phase === "summary") showFinal(); }
     } else if (P || courseOn) {
       // back in the menus: the calculator again.  A finished course whose results
@@ -1064,14 +1145,15 @@
       });
       (courseOn ? csGraph : nmGraph).draw(drawMs(), true);
       if (P.pauses.length > had && canAnimateNow()) {
-        (courseOn ? $("cs-status") : pzTag).animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
+        (courseOn ? $("cs-tag") : pzTag).animate([{ transform: "scale(1.12)" }, { transform: "none" }], { duration: 380, easing: EASE });
       }
     }
     const n = pauseCount(), text = n && Number(p.game_state) === 2 ? `‖${n}` : "";
     if (pzTag.textContent !== text) pzTag.textContent = text;
   }
+  // what is left of the song, as LEFT in the normal view
+  const left = (ms) => { const s = Math.max(0, Math.ceil((course.last_ms - Math.max(ms, course.first_ms || 0)) / (CLK.speed || 1) / 1000 - 0.5)); return `-${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const pauseCount = (stage) => (P ? P.pauses.filter((p) => stage === undefined || p.stage === stage).length : 0);
-  const pauseTag = (n) => (n ? ` · <span class="pz">‖ ${n} PAUSE${n > 1 ? "S" : ""}</span>` : "");
 
   // what tosu reports, smoothed for the eye (runs with every report)
   function tick() {
@@ -1082,13 +1164,14 @@
     if (a.n === 0) { V.accShown = 0; return; }
     if (V.accStage !== k) { V.accShown = a.acc; V.accStage = k; }
     if (!D.reform) return;
-    const lv = perfLevel(a.acc, a.n), now = performance.now();
+    // far under 90 % the level would say nothing: the map's own stays (as on the results)
+    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.acc, a.n), now = performance.now();
     if (lv.key !== V.perfKey) {
       // the shown level follows once the estimate has been elsewhere for 0.7 s
       if (!V.candSince) V.candSince = now;
       else if (now - V.candSince > 700) {
         V.perfKey = lv.key; V.candSince = 0;
-        setEmblem(pfEmb, reformSpec(lv)); $("cs-perf").textContent = lvName(lv); pop(pfWrap);
+        setEmblem(pfEmb, reformSpec(low ? courseLevel() : lv)); $("cs-perf").textContent = low ? "UNDER 90%" : lvName(lv); pop(pfWrap);
       }
     } else V.candSince = 0;
   }
@@ -1099,62 +1182,41 @@
     const k = curStage(), a = P ? stageAcc() : { n: 0, acc: 0 };
     const span = st[N - 1].end - st[0].start, sp = CLK.speed || 1;
     if (V.phase === "ready" && a.n > 0) V.phase = "live";
-    const status = $("cs-status"), pz = pauseCount();
-    let line = "";
-    if (P && P.paused && CLK.state === 2) line = `<span class="pz blink">PAUSED</span> · STAGE ${k + 1} / ${N}${pauseTag(pz)}${modTag()}`;
-    else if (V.phase === "ready") line = `MARATHON · ${N} STAGES · ${fmt(span / sp)}${modTag()}`;
-    else if (V.phase === "live") {
-      // compact has no room for both the density and the pause count
-      const showNps = ms >= st[k].start && (!pz || hud.classList.contains("expanded"));
-      line = `STAGE ${k + 1} / ${N} · ${fmt(Math.min(span, ms - st[0].start) / sp)}${showNps ? ` · ${(nps(ms) * sp).toFixed(1)} NPS` : ""}${pauseTag(pz)}${modTag()}`;
-    } else if (V.phase === "break") {
-      const nx = st[V.card + 1], left = Math.max(0, (nx.start - ms) / 1000 / sp);
-      line = `BREAK · STAGE ${V.card + 2} IN ${left.toFixed(1)}s${pauseTag(pz)}${modTag()}`;
+    // the header: the song, or how the whole course goes;  pauses and rate;  what is left
+    if (V.phase === "break") {
+      const nx = st[V.card + 1];
+      put($("cs-sub"), `Stage ${V.card + 2} in ${Math.max(0, (nx.start - ms) / 1000 / sp).toFixed(1)}s`);
       if (ms >= nx.start - 150 && now >= V.cardUntil) {
         V.phase = "live"; V.card = -1;
         swap(csMain, () => resetPerf());
-        setView(k);
       }
+    } else if (!single()) {
+      const o = P && P.N ? overall() : null, r = V.phase === "summary" ? courseResult(o.acc) : null;
+      put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? `Total ${two(o.acc)}%` : `${N} stages · ${fmt(span / sp)}`);
     }
-    if (line && line !== status.dataset.line) { status.innerHTML = line; status.dataset.line = line; }
+    const pz = pauseCount(), stopped = P && P.paused && CLK.state === 2;
+    put($("cs-tag"), `${stopped ? '<span class="pz blink">PAUSED</span>' : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);
+    put($("cs-time"), V.phase === "summary" ? "" : left(ms));
     if (V.phase === "live" || V.phase === "ready") {
       V.accShown += (V.accTarget - V.accShown) * 0.18;
       if (a.n === 0) V.accShown = 0;
-      put($("cs-acc"), `${V.accShown.toFixed(2)}<small>%</small>`);
-      if (a.n) setVerdict(V.accShown, `STAGE ${k + 1} PACE`);
-      else { const v = $("cs-verdict"); dress(v, "cs-verdict none"); put(v, "—"); put($("cs-vsub"), `STAGE ${k + 1} · READY`); }
-      if (V.view !== k) setView(k);
+      put($("cs-acc"), `${two(V.accShown)}<small>%</small>`);
+      if (a.n) setVerdict(V.accShown, missing(V.accShown));
+      else { const v = $("cs-verdict"); dress(v, "cs-verdict none"); put(v, "—"); put($("cs-vsub"), single() ? "READY" : `STAGE ${k + 1} · READY`); }
     }
-    // clear ruler (94 → 100)
-    const rAcc = V.phase === "live" || V.phase === "ready" ? V.accShown : V.resultAcc;
-    const has = V.phase !== "ready" && (V.phase !== "live" || a.n > 0);
-    const pos = clamp(((rAcc - 94) / 6) * 100, 0, 100).toFixed(1);
-    const fill = $("cs-rfill"), mk = $("cs-rmk");
-    style(fill, "width", `${has ? +pos : 0}%`); fill.classList.toggle("under", has && rAcc < 96);
-    style(mk, "left", `${has ? +pos : 0}%`); style(mk, "opacity", has ? "1" : "0");
-    $("cs-ruler").querySelectorAll(".tl").forEach((t) => t.classList.toggle("hit", has && rAcc >= Number(t.dataset.v)));
     csGraph.draw(ms);
-    // stages
+    if (single()) return;
     st.forEach((s, i) => {
       const el = $(`sg${i}`); if (!el) return;
-      const x = P && P.st[i];
-      const done = !!(x && x.done), live = V.phase === "live" && i === k && !done;
-      const unknown = done && x.unknown;
-      const [, ok, ab] = clearType(done ? x.acc : 0);
-      dress(el, `sg${live ? " live" : ""}${done && !unknown ? (ok ? " done clear" : " done fail") : ""}`);
-      const c = pauseCount(i), zz = c ? ` <i class="pz">‖${c}</i>` : "";
-      put(el.querySelector(".v"), (unknown ? "—" : done ? `${x.acc.toFixed(2)} <i>${ab}</i>` : live && a.n ? V.accShown.toFixed(2) : "—") + zz);
-      style(el.querySelector("b"), "width", `${Math.round(clamp((ms - s.start) / (s.end - s.start), 0, 1) * 500) / 5}%`);
+      const x = P && P.st[i], done = !!(x && x.done), unknown = done && x.unknown, live = !done && i === k && V.phase === "live";
+      dress(el, `sg${live ? " live" : done && !unknown ? (x.acc >= 96 ? " done" : " done fail") : ""}`);
+      const c = pauseCount(i);
+      put(el.querySelector(".v"), `${unknown ? "—" : done ? two(x.acc) : ""}${c ? `<b class="pz">‖${c}</b>` : ""}`);
     });
   }
 
   // the window size is the layout's (L), the same for normal maps and marathons
   window.__danSkinCourseActive = () => courseOn;
-  new MutationObserver(() => {
-    // L switched compact / wide: graphs follow their new size
-    if (courseOn) { const v = V.view; V.view = -1; setTimeout(() => setView(v, true), 40); }
-  }).observe(hud, { attributes: true, attributeFilter: ["class"] });
-
   // ── pulses: the kicks of the song (Pulse's analysis, Fumen's) ────────────
   // Spectrum frames from Python, 1/60 s apart, stamped with the wall-clock
   // time they play; each is heard at that time.  Settings > Music > Sync
@@ -1246,7 +1308,7 @@
     if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return;
     hasSong = true;
     beatGrid.setEnvelope(p);
-    drops.setAudio(p);
+    act.setAudio(p);
   };
 
   let hasSong = false;                                       // its envelope is here
@@ -1275,7 +1337,7 @@
   // Python works the song out only for a page that asks.  With the chart's own
   // beats this needs just how loud the song is, once; without them, its spectrum
   async function askSpectrum() {
-    if (document.hidden || (!beatOn() && !bgOn() && !drops.waiting()) || (hasSong && beatGrid.planned())) return;
+    if (document.hidden || (!beatOn() && !bgOn() && !act.waiting()) || (hasSong && beatGrid.planned())) return;
     try {
       const fn = typeof _waitForPywebviewMethod === "function"
         ? await _waitForPywebviewMethod("want_spectrum", 3000)
@@ -1289,22 +1351,23 @@
   // ── one loop for everything that moves; it stops when nothing does ───────
   const anim = window.BeatGrid.loop(frame);
   function frame(now) {
-    if (document.hidden) { swell.stop(); kick = 0; applyPulse(); settleAll(now); return false; }
+    if (document.hidden) { act.stop(); swell.stop(); kick = 0; applyPulse(); settleAll(now); return false; }
     runner(now);
     const counting = calc.step(now), melts = picture.draw(now), ms = drawMs(), runs = drawSea(now);
     if (courseOn) renderCourse(now, ms);
     else if (nmGraph.ok && !runs) nmGraph.draw(ms);
     hear(now);
     if (beatOn() || bgOn()) beatGrid.step(now); else beatGrid.forget();
-    drops.step(songNow(), CLK.state === 2 && CLK.playing);
+    drops.step();
     kick = swell.at(now);
+    const acting = !calc.on && act.step(now);       // until it has put everything back
     const pulses = beats(now);
     applyPulse();
     const easing = courseOn && Math.abs(V.accTarget - V.accShown) > 0.005;
     // the song moves something here: a playhead or the chart's beats.  Without a
     // timeline it moves nothing; each report wakes the loop once more
-    const moves = CLK.playing && (courseOn || nmGraph.ok || beatGrid.planned());
-    return counting || melts || runs || pulses || now - nmGraph.lit0 < 300 || moves || drops.active() || queue.length > 0 || kick > 0 || easing || (courseOn && V.phase === "break");
+    const moves = CLK.playing && (courseOn || nmGraph.ok || beatGrid.planned() || (act.planned() && window.Drops.heard(CLK)));
+    return counting || melts || acting || runs || pulses || now - nmGraph.lit0 < 300 || moves || drops.active() || queue.length > 0 || kick > 0 || easing || (courseOn && V.phase === "break");
   }
   function wake() { if (!document.hidden) anim.wake(); }
   function settleAll(now) { calc.step(now); picture.stop(); drawSea(now); }        // not seen: everything where it ends
@@ -1313,6 +1376,7 @@
   // Settings changed (overlay.js _applySettings)
   window.__danSkinVizRefresh = () => {
     if (!beatOn() && !bgOn()) queue.length = 0;
+    if (courseOn && single() && !liveAll()) exitCourse(); else maybeEnterCourse();
     if (curve && !courseOn) buildNormalGraph(false);
     applyPulse();
     askSpectrum();

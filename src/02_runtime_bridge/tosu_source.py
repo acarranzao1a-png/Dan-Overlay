@@ -11,17 +11,27 @@ import logging
 import os
 import threading
 import time
+import urllib.request
 
 from events import (
     TOSU_STATUS, MAP_CHANGED, MUSIC_TIME, OVERLAY_STATE,
 )
 from contracts import MapInfo, STATE_WAITING_TOSU, STATE_IDLE
+from osu_clients import FirstOpened
 
 logger = logging.getLogger(__name__)
 
 TOSU_WS_URL = "ws://127.0.0.1:24050/ws"
 TOSU_JSON_URL = "http://127.0.0.1:24050/json"
 _TOSU_PORT = 24050
+
+
+def _text(msg) -> str:
+    """A message as text.  The websocket library checks its UTF-8 in Python, letter
+    by letter: with tosu's 45 KB ten times a second that took a quarter of a core.
+    So it is told not to (skip_utf8_validation), and gives bytes."""
+    return msg if isinstance(msg, str) else bytes(msg).decode("utf-8", "replace")
+
 TOSU_FILE_URL = "http://127.0.0.1:24050/files/beatmap/file"
 POLL_INTERVAL = 0.5   # seconds — only used for HTTP fallback
 _FETCHED_KEEP = 200   # .osu files kept in the download cache
@@ -104,7 +114,7 @@ except ImportError:
     _HAS_WEBSOCKET = False
 
 
-def run(event_bus, stop_event, poll_interval=POLL_INTERVAL):
+def run(event_bus, stop_event, poll_interval=POLL_INTERVAL, in_game=lambda: False):
     """Main tosu data loop.  Runs in a daemon thread.
 
     Uses WebSocket when available (instant), falls back to HTTP polling.
@@ -115,13 +125,14 @@ def run(event_bus, stop_event, poll_interval=POLL_INTERVAL):
     MAP_CHANGED : MapInfo  (when md5, mod speed, or mod label changes)
     MUSIC_TIME  : {"ms": int, "wall": float, "playing": bool, "speed": float}
     """
+    games = FirstOpened(in_game)        # stable and lazer open at the same time
     if _HAS_WEBSOCKET:
         logger.info("tosu_source: using WebSocket transport")
-        threading.Thread(target=_run_v2_ws, args=(stop_event,), daemon=True).start()
-        _run_ws(event_bus, stop_event)
+        threading.Thread(target=_run_v2_ws, args=(stop_event, games), daemon=True).start()
+        _run_ws(event_bus, stop_event, games)
     else:
         logger.info("tosu_source: websocket-client not installed, using HTTP polling")
-        _run_http(event_bus, stop_event, poll_interval)
+        _run_http(event_bus, stop_event, poll_interval, games)
 
 
 def _parse_lazer_mods(mods_array: list) -> tuple[float, str]:
@@ -211,6 +222,23 @@ def _bitmask_mods(num) -> tuple[float, str, list]:
     return speed, label, mods
 
 
+_SCORE_V2 = 1 << 29        # osu!stable's ScoreV2 mod
+
+
+def _counts_as_v2(is_lazer: bool, mods_num) -> bool:
+    """Whether the accuracy the game shows is ScoreV2's.
+
+    osu!mania has two.  ScoreV1, osu!stable's: a rainbow 300 is worth a 300.
+    ScoreV2: it is worth 305 and everything is measured against 305, so the same play
+    reads some tenths lower; and the end of a hold note is judged too.  osu!stable
+    uses it with its ScoreV2 mod; osu!lazer always, also with its Classic mod, which
+    changes the timing windows and not the accuracy (ManiaScoreProcessor)."""
+    try:
+        return bool(is_lazer or int(mods_num or 0) & _SCORE_V2)
+    except (TypeError, ValueError):
+        return bool(is_lazer)
+
+
 def _result_key(results) -> tuple | None:
     """Which score the results screen shows, or None while tosu has not read it
     (it answers with an empty score, and no mods, for a moment)."""
@@ -265,6 +293,19 @@ def _hit_counts(src) -> dict | None:
         except (TypeError, ValueError):
             out[k] = 0
     return out
+
+
+_WEIGHTS = {"300": 300, "katu": 200, "100": 100, "50": 50, "0": 0}
+
+
+def _accuracy_of(hits: dict | None, v2: bool) -> float | None:
+    """The accuracy of a score, from its judgements: for a tosu that could not
+    read the number itself.  A rainbow 300 is worth 305 in ScoreV2 and lazer."""
+    total = sum((hits or {}).values())
+    if total <= 0:
+        return None
+    top = 305 if v2 else 300
+    return 100.0 * (top * hits["geki"] + sum(w * hits[k] for k, w in _WEIGHTS.items())) / (top * total)
 
 
 class _PauseWatch:
@@ -553,6 +594,13 @@ def _extract_and_emit(data, event_bus, state):
             results_acc = float(raw_acc)
         hits = _hit_counts(results.get("hits") if isinstance(results.get("hits"), dict) else results)
 
+    # ScoreV1 or V2: how much each judgement is worth (on the results screen, the
+    # mods are the score's own)
+    score_v2 = _counts_as_v2(is_lazer, ((results.get("mods") or {}).get("num")
+                                        if game_state == 7 and isinstance(results.get("mods"), dict) else mods_num))
+    if game_state == 7 and not results_acc:
+        results_acc = _accuracy_of(hits, score_v2)
+
     state["last_music"] = {
         "ms": current_ms,
         "wall": time.time(),
@@ -567,6 +615,7 @@ def _extract_and_emit(data, event_bus, state):
         # Judgement counts (Course skin: accuracy per stage of a marathon)
         "hits": hits,
         "lazer": is_lazer,
+        "score_v2": score_v2,
         # results screen: False until the score and its mods are known, and
         # which score it is (another one can be opened without leaving it)
         "results_ready": results_ready,
@@ -636,11 +685,12 @@ def _repeat_music_time(event_bus, state):
 # ── WebSocket transport ────────────────────────────────────────────────────────
 
 
-def _run_v2_ws(stop_event):
+def _run_v2_ws(stop_event, games):
     _last_v2 = [None, 0.0]
 
     def on_message(ws, msg):
         try:
+            msg = _text(msg)
             # Avoid 15-25 full JSON parses/sec when nothing changed or no lazer
             # speed-change mods are present.
             if msg == _last_v2[0]:
@@ -654,6 +704,8 @@ def _run_v2_ws(stop_event):
             _last_v2[0] = msg
             _last_v2[1] = now
             data = json.loads(msg)
+            if games.shown and str(data.get("client") or games.shown).lower() != games.shown:
+                return                      # the other osu!, and it is not the one shown
             if (data.get("state") or {}).get("number") == 7:
                 # the score's mods; the menu's stay as they were
                 results = data.get("resultsScreen") or {}
@@ -689,13 +741,13 @@ def _run_v2_ws(stop_event):
                 on_message=on_message,
             )
             _ws_ref[0] = ws
-            ws.run_forever(ping_interval=30, ping_timeout=10)
+            ws.run_forever(ping_interval=30, ping_timeout=10, skip_utf8_validation=True)
         except Exception:
             pass
         if not stop_event.is_set():
             stop_event.wait(2)
 
-def _run_ws(event_bus, stop_event):
+def _run_ws(event_bus, stop_event, games):
     state = {
         "last_md5": "",
         "last_mod_speed": 1.0,
@@ -720,15 +772,18 @@ def _run_ws(event_bus, stop_event):
 
     def on_message(ws, msg):
         try:
+            msg = _text(msg)
             # lazer's rate arrives on the v2 socket: a new one must be applied
             # even if this message did not change (song stopped in song select)
             rate = (_v2_lazer_rate["speed"], _v2_lazer_rate["label"], _v2_result["key"])
             if msg == _last_v1[0] and rate == _last_rate[0] and not state.get("mods_pending"):
                 _repeat_music_time(event_bus, state)   # a frozen song (pause) keeps reporting
                 return
+            data = json.loads(msg)
+            if data.get("menu", {}).get("bm") and not games.takes(data.get("client")):
+                return
             _last_v1[0] = msg
             _last_rate[0] = rate
-            data = json.loads(msg)
             if not data.get("menu", {}).get("bm"):
                 return
             _extract_and_emit(data, event_bus, state)
@@ -768,7 +823,7 @@ def _run_ws(event_bus, stop_event):
                 on_error=on_error,
             )
             _ws_ref[0] = ws
-            ws.run_forever(ping_interval=30, ping_timeout=10)
+            ws.run_forever(ping_interval=30, ping_timeout=10, skip_utf8_validation=True)
         except Exception:
             logger.debug("tosu WS connection attempt failed")
         if not stop_event.is_set():
@@ -778,9 +833,8 @@ def _run_ws(event_bus, stop_event):
 
 # ── HTTP polling fallback ──────────────────────────────────────────────────────
 
-def _run_http(event_bus, stop_event, poll_interval):
-    import requests
-
+def _run_http(event_bus, stop_event, poll_interval, games):
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # this machine: no proxy
     state = {
         "last_md5": "",
         "last_mod_speed": 1.0,
@@ -794,8 +848,12 @@ def _run_http(event_bus, stop_event, poll_interval):
 
     while not stop_event.is_set():
         try:
-            resp = requests.get(TOSU_JSON_URL, timeout=1.5, proxies={"http": None, "https": None})
-            data = resp.json()
+            with local.open(TOSU_JSON_URL, timeout=1.5) as resp:
+                answer = resp.read()
+            try:
+                data = json.loads(answer)
+            except ValueError as exc:                     # something else answers there
+                raise ConnectionError("not tosu") from exc
 
             if not state["connected"]:
                 state["connected"] = True
@@ -803,9 +861,10 @@ def _run_http(event_bus, stop_event, poll_interval):
                 event_bus.emit(OVERLAY_STATE, {"state": STATE_IDLE, "message": "Connected to tosu"})
                 logger.info("tosu connected (HTTP)")
 
-            _extract_and_emit(data, event_bus, state)
+            if games.takes(data.get("client")):
+                _extract_and_emit(data, event_bus, state)
 
-        except requests.RequestException:
+        except (OSError, http.client.HTTPException):
             if state["connected"]:
                 state["connected"] = False
                 event_bus.emit(TOSU_STATUS, {"connected": False})

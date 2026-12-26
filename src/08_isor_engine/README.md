@@ -21,7 +21,7 @@
   <tr>
     <td align="center" width="25%"><h2>0.1662 / 0.0779</h2><sub><b>MAE (&cap; Koishi, 1,106 maps)</b><br>Unseen (OOF) &middot; Full Fit* (in-sample)</sub></td>
     <td align="center" width="25%"><h2>70.9% / 91.7%</h2><sub><b>&le; &plusmn;0.20 (&cap; Koishi, 1,106)</b><br>ALL 1,295: 65.3% &middot; 88.9%</sub></td>
-    <td align="center" width="25%"><h2>1,295 / 1,295</h2><sub><b>100% Rice/Hybrid Coverage</b><br>1st Dan through Kappa+</sub></td>
+    <td align="center" width="25%"><h2>1,295 / 1,295</h2><sub><b>100% Rice/Hybrid Coverage</b><br>1st Dan to Theta</sub></td>
     <td align="center" width="25%"><h2>0.00 / 0 inv.</h2><sub><b>Exact D4 &amp; Rate Guarantees</b><br>Zero mirror drift &middot; 0/200 rate inversions</sub></td>
   </tr>
 </table>
@@ -32,9 +32,9 @@
 
 > [!IMPORTANT]
 > **Operational Scope &amp; Coexistence**
-> - **4K Rice &amp; Hybrid (`ln_ratio <= 0.18`):** Scored directly by **ISOR Rewrite** across **Dan Reform** (1st Dan &rarr; Kappa) and **Celestial** ladders.
+> - **4K Rice &amp; Hybrid (`ln_ratio <= 0.18`):** Scored directly by **ISOR Rewrite** across the **Dan Reform** (1st Dan &rarr; Kappa), **Celestial** and **Signicial** ladders.
 > - **4K Long Note (`ln_ratio > 0.18`) &amp; 7K Mode:** Delegated automatically to the **Legacy** pipeline (`src/07_model/`), stamped with `engine="legacy"` and `isor_delegated_reason` for honest attribution.
-> - **Legacy Engine Preserved:** Users can switch freely between `ISOR` and `Legacy` in DanOverlay settings. Signicial, Shoegazer, LN Course, and 7K modes remain untouched.
+> - **Legacy Engine Preserved:** Users can switch freely between `ISOR` and `Legacy` in DanOverlay settings. Shoegazer, LN Course, and 7K remain on Legacy.
 
 <br>
 
@@ -138,7 +138,7 @@ flowchart TD
     S3 --> BLEND
     S4 --> BLEND
 
-    BLEND --> DP["Dan Reform + Celestial (+0.5 DP)"]
+    BLEND --> DP["Dan Reform + Celestial + Signicial (+0.5 DP)"]
     PHYS_A --> GRAPH["Live Strain Graph"]
     PHYS_A --> AXES["4-Axis Breakdown"]
 ```
@@ -393,7 +393,9 @@ src/08_isor_engine/
     └── rust_core/                # Rust source (Cargo.toml, Cargo.lock, src/lib.rs) for Linux builds
 
 config/
-└── isor_rewrite_model.json       # Frozen production weights (version: "isor-rewrite-4.0")
+├── isor_rewrite_model.json       # Frozen production weights (version: "isor-rewrite-4.0")
+├── celestial_ruler.json          # From the dan to the 35 Celestial slots
+└── signicial_ruler.json          # From the dan to the 18 Signicial stages
 
 archive/isor_3_3_1_e4/            # Preserved previous ISOR 3.3.1 (E4) code & models
 ```
@@ -401,7 +403,7 @@ archive/isor_3_3_1_e4/            # Preserved previous ISOR 3.3.1 (E4) code & mo
 ### 8.2 Scale Alignment Contract (`DP_SCALE_OFFSET = +0.5`)
 - Internally, ISOR Rewrite outputs `dan` on the **Benchmark Reform Dan numeric scale**, where `14.0` is **Mid Delta** (`[13.5, 14.5)` = Delta).
 - DanOverlay's UI skins and `config/celestial_ruler.json` use the **+0.5 DP ladder scale**, where `14.50` is **Mid Delta** (`[14.00, 15.00)` = Delta, clamped to `[1.00, 20.99]`).
-- `isor_engine.analyze_beatmap_isor(...)` applies `dp = round(min(20.99, max(1.00, dan + 0.5)), 2)` for UI labels, sublevel quintiles (`Low` / `Mid-Low` / `Mid` / `Mid-High` / `High`), and `celestial_estimator.estimate_from_isor_dp(dp)`, while preserving the exact `dan` value under `debug["isor"]["dan_raw"]`.
+- `isor_engine.analyze_beatmap_isor(...)` applies `dp = round(min(20.99, max(1.00, dan + 0.5)), 2)` for UI labels, sublevel quintiles (`Low` / `Mid-Low` / `Mid` / `Mid-High` / `High`), `celestial_estimator.estimate_from_isor_dp(dp)` and `signicial_estimator.estimate_from_isor_dp(dp, raw_dan=dan)`, while preserving the exact `dan` value under `debug["isor"]["dan_raw"]`.
 
 ### 8.3 Integration &amp; Packaging
 - **Pipeline dispatch:** `src/pipeline.py` routes 4K Rice/Hybrid (`ln_ratio <= 0.18`) directly to `isor_engine.analyze_beatmap_isor`, runs `display_scores` concurrently solely for optional MSD/QSR UI display badges, and delegates 7K and LN (`ln_ratio > 0.18`) charts cleanly to the Legacy pipeline.

@@ -126,9 +126,7 @@ html.compat-transparent-text .cx-grad,
 html.compat-transparent-text .px-name { text-shadow: none; filter: var(--edge-f); }
 html.compat-transparent-text .cx-etxt,
 html.compat-transparent-text .px-emb-txt { text-shadow: none; }
-html.compat-transparent-text .px-ticks,
-html.compat-transparent-text .cs-ruler,
-html.compat-transparent-text .cs-stages .bar { filter: var(--edge-f); }
+html.compat-transparent-text .px-ticks { filter: var(--edge-f); }
 /* thin lines and soft areas: a hard edge, a blurred one would smear them */
 html.compat-transparent-text .px-vis,
 html.compat-transparent-text .nm-graph,

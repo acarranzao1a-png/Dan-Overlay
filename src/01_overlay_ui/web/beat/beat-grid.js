@@ -4,6 +4,7 @@
  *   const beat = BeatGrid.create({ offsetMs, onPulse, dataset })
  *   beat.reset()          another map was selected
  *   beat.setChart(p)      its timeline (__danSkinCourse)
+ *   (after a drop every beat pulses for a while: the plan is told where they are)
  *   beat.setEnvelope(p)   the song's low end (__danSkinEnvelope)
  *   beat.report(p)        tosu's song time (__danSkinPlay)
  *   beat.heard(now)       the skin heard a kick in the audio
@@ -22,15 +23,15 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const PAINT_MS = 12;           // rendering lands on screen about a frame later
   const LATE_MS = 90, MIN_GAP_MS = 170;
-  const FEEL = { 1: 1, 2: 0.86, 4: 0.7 };                   // strength of a pulse on every beat, every other, every fourth
-  // a pulse, in ms: it hits on its beat, up in two frames (RISE, from LEAD before),
-  // and lets go slowly: until the next one comes, and never in less than SHORTEST
-  const RISE = 34, LEAD = 10, SHORTEST = 420, LONGEST = 760;
+  const FEEL = { 1: 1, 2: 0.95, 4: 0.82 };                   // strength of a pulse on every beat, every other, every fourth
+  // a pulse, in ms: there at once and in full on its beat, half gone after 94 and
+  // over before the next one, so each is a hit of its own.  FALL_CALM: pulses far apart
+  const FALL = 135, FALL_CALM = 175, OVER = 0.006;
 
   function create({ offsetMs, onPulse, dataset }) {
     const Plan = root.PulsePlan;
     const clock = { ms: 0, wall: 0, speed: 1, playing: false, lastRaw: -1, stallSince: 0, state: 0 };
-    let chart = null, curve = null, grid = [], env = null, plan = [];
+    let chart = null, curve = null, grid = [], env = null, energy = null, plan = [];
     let lastBeat = null, lastPulse = -1e9, lastHeard = -1e9;
 
     // ── the song's clock ─────────────────────────────────────────────────────
@@ -84,12 +85,15 @@
     }
 
     // ── the chart and the song ───────────────────────────────────────────────
+    // the good part of the song: what follows each of its drops
+    const GOOD_MS = 8000;
+    function good() { return root.Drops ? root.Drops.plan(chart, energy).map((d) => [d.ms - 1, d.ms + GOOD_MS]) : []; }
     function build() {
       plan = chart && Plan ? Plan.build({
         curve, step: Number(chart.step_ms) || 100, first: chart.first_ms, last: chart.last_ms,
-        stages: chart.marathon ? chart.stages : null, grid, kiai: chart.kiai, env, speed: clock.speed }) : [];
+        stages: chart.marathon ? chart.stages : null, grid, kiai: [...(chart.kiai || []), ...good()], env, speed: clock.speed }) : [];
     }
-    function reset() { chart = null; curve = null; grid = []; env = null; plan = []; lastBeat = null; }
+    function reset() { chart = null; curve = null; grid = []; env = null; energy = null; plan = []; lastBeat = null; }
     function setChart(p) {
       lastBeat = null;
       if (!p || !p.available || !Array.isArray(p.nps)) { chart = null; grid = []; plan = []; return; }
@@ -102,6 +106,7 @@
     function setEnvelope(p) {
       if (!p || !Array.isArray(p.low)) return;
       env = { step: Number(p.step_ms) || 100, low: p.low, hits: typeof p.hits === "string" ? Array.from(p.hits, (c) => parseInt(c, 36) / 35) : null, hitsStep: Number(p.hits_ms) || 20 };
+      energy = Array.isArray(p.energy) ? { energy: p.energy, step: Number(p.step_ms) || 100 } : null;
       build();
     }
 
@@ -126,7 +131,7 @@
       const down = gb.inBar === 0, gap = (gb.r.len * n) / clock.speed;
       // as strong as the drums hit this beat; until the song has been read, by the bar
       const hit = bar.hits ? Math.min(1, (bar.hits[Math.round((at - bar.t) / gb.r.len)] || 0) / 0.5) : down ? 1 : 0.7;
-      let s = FEEL[bar.div] * (0.74 + 0.26 * hit) * (0.8 + 0.2 * bar.loud);
+      let s = FEEL[bar.div] * (0.82 + 0.18 * hit) * (0.88 + 0.12 * bar.loud);
       if (bar.hits || now - lastHeard < 110) s = Math.min(1, s * 1.05);
       // at: when it began, a part of a frame ago;  gap: ms to the next one;  light:
       // softer when they come fast;  ring: on the first beat of a loud bar
@@ -135,7 +140,7 @@
     const active = () => plan.length > 0 && clock.playing;
     function step(now) {
       if (!active()) { lastBeat = null; return; }
-      const ms = songNow() + (PAINT_MS + LEAD - offsetMs()) * clock.speed;
+      const ms = songNow() + (PAINT_MS - offsetMs()) * clock.speed;
       const gb = gridAt(ms);
       if (lastBeat) {
         const next = gb.r === lastBeat.r ? gb.b === lastBeat.b + 1 : ms - gb.r.t < gb.r.len;
@@ -154,27 +159,23 @@
     };
   }
 
-  /* How a pulse goes: a hit, there at once and in full, that lets go slowly.  A soft
-   * way up would take the beat away, and a short way down would make it a blink.  In
-   * a fast song the next one hits before this one is quite gone.  It goes by the
-   * clock and not by the frames: it takes the same time however many there are.
+  /* How a pulse goes: a hit, there at once and in full, that falls quickly at first
+   * and then less and less (exp(-t / FALL)).  A soft way up or a long tail runs one
+   * into the next, and the picture only breathes.  It goes by the clock and not by
+   * the frames: it takes the same time however many there are.
    *   hit(when, s, gap)  s: 0..1;  gap: ms to the next one, if it is known
    *   at(now)            the pulse now, 0..1, and exactly 0 when it is over */
   function swell() {
-    let t0 = -1e9, from = 0, top = 0, fall = 1;
+    let t0 = -1e9, top = 0, fall = FALL;
     const at = (now) => {
-      const t = now - t0;
-      if (t < RISE) { const u = 1 - Math.max(0, t) / RISE; return top + (from - top) * u * u; }
-      const u = (t - RISE) / fall;
-      return u < 1 ? top * (1 - u) ** 1.4 : 0;
+      const k = top * Math.exp(-Math.max(0, now - t0) / fall);
+      return k > OVER ? k : 0;
     };
     return {
       at,
       hit(now, s, gap) {
-        const v = at(now), wait = gap || clamp(now - t0, 280, 640);
-        fall = clamp(wait, SHORTEST, LONGEST) - RISE;
         if (!gap) s = 0.5 + 0.5 * s;                              // as firm as a planned one, the loud ones more
-        from = v; top = Math.max(s, v); t0 = now;
+        top = Math.max(s, at(now)); fall = gap > 700 ? FALL_CALM : FALL; t0 = now;
       },
       stop() { t0 = -1e9; },
     };
@@ -206,12 +207,13 @@
   /* Background Pulse: the picture swells, shows through a little more, and the
    * borders light up (what is left to see on a dark or blurred picture).
    * k: the pulse now, 0..1;  power: Background Pulse Intensity, 0..1 */
+  const swells = (power) => (0.02 + 0.07 * power) * power * 1.4;        // how much the picture grows
   function background({ art, scrim, light }) {
     const html = document.documentElement;
     let shown = "";
     return (k, power, gain) => {
       const b = power > 0 && k > 0.004 ? Math.min(1, k) : 0;
-      const t = b ? `scale(${(1 + (0.02 + 0.07 * power) * power * 1.4 * b).toFixed(4)})` : "";
+      const t = b ? `scale(${(1 + swells(power) * b).toFixed(4)})` : "";
       if (t === shown) return;
       shown = t;
       art.style.transform = t;
@@ -228,5 +230,5 @@
     return Number.isFinite(v) ? clamp(v / 100, 0, 1) : 0.5;
   };
 
-  root.BeatGrid = { create, swell, loop, background, bgPower };
+  root.BeatGrid = { create, swell, loop, background, bgPower, swells };
 })(window);

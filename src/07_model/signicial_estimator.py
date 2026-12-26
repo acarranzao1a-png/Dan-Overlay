@@ -423,3 +423,129 @@ def estimate(skillsets: dict, sr: float | None = None,
         dp_signicial=round(dp, 3),
         beyond=beyond,
     )
+
+
+# ── ISOR Rewrite continuous DP ruler ──────────────────────────────────────────
+
+_RULER_PATH = (
+    os.path.join(sys._MEIPASS, "config", "signicial_ruler.json")
+    if getattr(sys, "frozen", False)
+    else os.path.join(_ROOT, "config", "signicial_ruler.json")
+)
+
+_isor_signicial_ruler: tuple[list[float], list[float], float, float] | None = None
+
+
+def _load_isor_signicial_ruler() -> tuple[list[float], list[float], float, float] | None:
+    """Load the smooth monotone ISOR -> Signicial ruler from config/signicial_ruler.json.
+
+    Returns ``(xs_isor, ys_sig, bot_slope, top_slope)`` with strictly increasing
+    ``xs_isor`` and ``ys_sig``, or ``None`` if unavailable/invalid.
+    """
+    global _isor_signicial_ruler
+    if _isor_signicial_ruler is not None:
+        return _isor_signicial_ruler
+
+    if not os.path.isfile(_RULER_PATH):
+        return None
+
+    try:
+        with open(_RULER_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+    xs: list[float] = []
+    ys: list[float] = []
+
+    raw_knots = data.get("knots")
+    if isinstance(raw_knots, list) and len(raw_knots) >= 2:
+        pairs: list[tuple[float, float]] = []
+        for entry in raw_knots:
+            if not isinstance(entry, dict):
+                continue
+            x_val = entry.get("isor_dp")
+            y_val = entry.get("sig_dp")
+            if x_val is None or y_val is None:
+                continue
+            pairs.append((float(x_val), float(y_val)))
+        pairs.sort(key=lambda t: t[1])
+        xs = [p[0] for p in pairs]
+        ys = [p[1] for p in pairs]
+    else:
+        means = data.get("stage_means")
+        if isinstance(means, list) and len(means) == len(STAGE_KEYS):
+            xs = [float(m) for m in means]
+            ys = [float(i) + 1.5 for i in range(len(STAGE_KEYS))]
+
+    if len(xs) < 2:
+        return None
+
+    # Guard strict monotonicity even if the config file is hand-edited
+    for i in range(1, len(xs)):
+        if xs[i] <= xs[i - 1]:
+            xs[i] = xs[i - 1] + 1e-4
+        if ys[i] <= ys[i - 1]:
+            ys[i] = ys[i - 1] + 1e-4
+
+    method = data.get("method") if isinstance(data.get("method"), dict) else {}
+    bot_slope = max(0.25, float(method.get("extrapolation_slope_bottom", 1.0) or 1.0))
+    top_slope = max(0.25, float(method.get("extrapolation_slope_top", 1.0) or 1.0))
+
+    _isor_signicial_ruler = (xs, ys, bot_slope, top_slope)
+    return _isor_signicial_ruler
+
+
+def estimate_from_isor_dp(
+    dp: float,
+    *,
+    raw_dan: float | None = None,
+) -> SignicialResult | None:
+    """Estimate Dan Signicial stage directly from ISOR Rewrite continuous DP.
+
+    Uses the 22-knot smooth strictly monotonic ruler in ``config/signicial_ruler.json``
+    (18 main stages I-Theta plus the 4 Special Stage half-dan anchors 11.5-14.5).
+    Preserves exact D4 symmetry and strict rate monotonicity from ISOR Rewrite.
+
+    Parameters
+    ----------
+    dp : float
+        ISOR Rewrite UI DP (clamped to [1.00, 20.99], where Mid Dan k = k + 0.50).
+    raw_dan : float | None
+        Optional unclamped ISOR continuous Reform Dan (`res.dan`, where Mid Dan k = k.0).
+        When provided, ``raw_dan + 0.5`` is used to avoid clamp/rounding artifacts near
+        Stage I and above Theta.
+    """
+    ruler = _load_isor_signicial_ruler()
+    if ruler is None:
+        return None
+
+    xs, ys, bot_slope, top_slope = ruler
+    x = (float(raw_dan) + 0.5) if raw_dan is not None else float(dp)
+
+    if x <= xs[0]:
+        dp_raw = ys[0] + (x - xs[0]) * bot_slope
+    elif x >= xs[-1]:
+        dp_raw = ys[-1] + (x - xs[-1]) * top_slope
+    else:
+        dp_raw = ys[0]
+        for i in range(len(xs) - 1):
+            if xs[i] <= x < xs[i + 1]:
+                t = (x - xs[i]) / max(xs[i + 1] - xs[i], 1e-9)
+                dp_raw = ys[i] + t * (ys[i + 1] - ys[i])
+                break
+
+    beyond = dp_raw > 18.99
+    dp_clamped = max(1.0, min(21.99, dp_raw))
+    stage_key = _dp_to_stage_key(dp_clamped)
+    confidence = 1.0 if beyond else _confidence_from_dp_frac(dp_clamped)
+
+    return SignicialResult(
+        stage_key=stage_key,
+        label=_STAGE_DISPLAY[stage_key],
+        short=_STAGE_SHORT[stage_key],
+        subtitle=STAGE_SUBTITLE.get(stage_key, ""),
+        confidence=confidence,
+        dp_signicial=round(dp_clamped, 3),
+        beyond=beyond,
+    )

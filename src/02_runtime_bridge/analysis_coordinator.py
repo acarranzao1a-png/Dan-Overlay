@@ -30,6 +30,7 @@ from events import (
 )
 from contracts import AnalysisResult, STATE_ANALYZING, STATE_ERROR
 from extra_scores import ExtraScores
+from map_pace import PACE
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class AnalysisCoordinator:
 
     _DEBOUNCE_S = 0.04
     _STARS_DELAY_S = 0.3
+    _PASSING_MAX_S = 0.55       # the dan waits less than the rest (map_pace.py)
 
     def __init__(self, event_bus, cache_size=64):
         self._bus = event_bus
@@ -72,6 +74,7 @@ class AnalysisCoordinator:
         self._debounce_timer: threading.Timer | None = None
         self._pending_map = None
         self._pending_token = ""
+        self._pending_key = None
         self._pending_event = threading.Event()
         # cache_key currently being computed, so duplicate notifications for the
         # same map do not start a second pipeline run.
@@ -171,11 +174,12 @@ class AnalysisCoordinator:
             self._seq += 1
             self._current_token = token
 
+        # Passing over maps in the song list: only the one the player stops at
+        hold = 0.0 if force else min(self._PASSING_MAX_S, PACE.hold(map_info))
+
         # Cache hit — return instantly without debounce.
-        if not force and cache_key in self._cache:
-            self._bus.emit(ANALYSIS_COMPLETE, self._cache[cache_key])
-            self._extras.rest(map_info, token, self._cache[cache_key])
-            self._want_stars(map_info, token, self._cache[cache_key])
+        if not force and hold <= 0 and cache_key in self._cache:
+            self._deliver_cached(map_info, token, cache_key)
             return
 
         # Already being computed.  A duplicate MAP_CHANGED for the same map and
@@ -200,19 +204,35 @@ class AnalysisCoordinator:
         # Debounce: store the latest map and schedule processing.
         self._pending_map = map_info
         self._pending_token = token
+        self._pending_key = None if force else cache_key
 
         if self._debounce_timer is not None:
             self._debounce_timer.cancel()
         self._debounce_timer = threading.Timer(
-            self._DEBOUNCE_S, self._dispatch_to_worker
+            max(self._DEBOUNCE_S, hold), self._dispatch_to_worker
         )
         self._debounce_timer.daemon = True
         self._debounce_timer.start()
+
+    def _deliver_cached(self, map_info, token, cache_key):
+        result = self._cache.get(cache_key)
+        if result is None:
+            return
+        self._bus.emit(ANALYSIS_COMPLETE, result)
+        self._extras.rest(map_info, token, result)
+        self._want_stars(map_info, token, result)
 
     def _dispatch_to_worker(self):
         """Called by the debounce timer — fires the start events and wakes
         the worker thread so it picks up the latest pending map."""
         if self._pending_map is None:
+            return
+        # Left before its turn came, for a map whose result was ready (a score
+        # opened and closed, say): nothing to compute, nor to say.
+        if self._pending_token != self._current_token:
+            return
+        if self._pending_key is not None and self._pending_key in self._cache:
+            self._deliver_cached(self._pending_map, self._pending_token, self._pending_key)
             return
         self._bus.emit(ANALYSIS_STARTED, {"md5": getattr(self._pending_map, "md5", "")})
         self._bus.emit(OVERLAY_STATE, {
@@ -286,6 +306,8 @@ class AnalysisCoordinator:
                 result = AnalysisResult.from_pipeline(
                     raw, mod_label=map_info.mod_label
                 )
+                result.md5 = getattr(map_info, "md5", "") or ""
+                result.mod, result.mod_speed = map_info.mod_label, map_info.mod_speed
 
                 # Store in cache (LRU eviction)
                 with self._lock:

@@ -410,12 +410,13 @@ def _load_parsed_chart(file_path: str, difficulty: str = "") -> dict:
 
 def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, difficulty: str = "") -> tuple[str, bool]:
     """Ensures a valid .osu path for C++/C#/Rust engines (ISOR, Sunny SR, MinaCalc, QSR).
-    If file_path is already .osu, returns (file_path, False).
-    If .sm or .ssc, writes a clean temporary .osu (supporting 4K & 7K and shifting any
-    negative #OFFSET timestamps to >= 0) and returns (temp_path, True).
+    Only synthesizes a temporary .osu for StepMania/Etterna simfiles (.sm / .ssc).
+    Native osu! beatmaps — including osu!lazer's extensionless hashed files in `files/` —
+    are already valid .osu text and must be returned untouched (never re-synthesized from
+    `parsed["notes"]`, which includes LN tails from `parsear_osu_v2`).
     """
     ext = os.path.splitext(file_path)[1].lower()
-    if ext == ".osu":
+    if ext not in (".sm", ".ssc"):
         return file_path, False
 
     if parsed is None:
@@ -442,12 +443,23 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
     shift_ms = -min_t if min_t < 0 else 0
 
     ln_map = {}
+    real_heads = set()
+    tail_positions = set()
     for ev in parsed.get("note_events", []):
-        if ev.get("event_type") == "ln_start" and ev.get("ln_end_ms") is not None:
-            s_ms = int(round(ev["time_ms"]))
+        etype = ev.get("event_type")
+        col_ev = int(ev.get("col", 0))
+        t_ev = int(round(ev.get("time_ms", 0)))
+        if etype == "ln_start" and ev.get("ln_end_ms") is not None:
             e_ms = int(round(ev["ln_end_ms"]))
-            if e_ms > s_ms:
-                ln_map[(s_ms, int(ev["col"]))] = e_ms
+            real_heads.add((t_ev, col_ev))
+            if e_ms > t_ev:
+                ln_map[(t_ev, col_ev)] = e_ms
+        elif etype == "tap":
+            real_heads.add((t_ev, col_ev))
+        elif etype == "ln_end":
+            tail_positions.add((t_ev, col_ev))
+    # Defense-in-depth: never emit phantom tap notes for LN tail entries.
+    tail_only = tail_positions - real_heads
 
     lines = [
         "osu file format v14\n\n"
@@ -460,6 +472,8 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
     for raw_t, raw_col in notes:
         t_i = int(round(raw_t))
         col_i = max(0, min(keycount - 1, int(raw_col)))
+        if (t_i, col_i) in tail_only:
+            continue
         x = int((col_i + 0.5) * 512.0 / keycount)
         t_out = t_i + shift_ms
         end_i = ln_map.get((t_i, col_i))
@@ -594,12 +608,17 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     _raw_max = float(parsed.get("bpm_max", _raw_bpm) or _raw_bpm)
     _raw_common = float(parsed.get("bpm_common", _raw_bpm) or _raw_bpm)
 
-    # Derive auxiliary ladders: ISOR exclusively supports Reform and Celestial
+    # Derive auxiliary ladders supported by ISOR Rewrite: Reform, Celestial, and Signicial
     from celestial_estimator import estimate_from_isor_dp as _celestial_from_isor_dp
+    from signicial_estimator import estimate_from_isor_dp as _signicial_from_isor_dp
 
     cel_obj = _celestial_from_isor_dp(raw_isor.get("dp", 0.0))
     celestial_res = cel_obj.to_dict() if cel_obj is not None else None
-    signicial_res = None
+    sig_obj = _signicial_from_isor_dp(
+        raw_isor.get("dp", 0.0),
+        raw_dan=raw_isor.get("dan"),
+    )
+    signicial_res = sig_obj.to_dict() if sig_obj is not None else None
     shoegazer_res = None
 
     debug = {

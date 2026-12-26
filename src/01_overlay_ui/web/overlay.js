@@ -114,7 +114,7 @@ function _saturateColor(colorStr, deltaPct) {
 }
 
 // Stage I-X: exact colors from the official CSS gradients
-// Stage XI-XVI (Alpha-Zeta): Reform colors + 5% saturation (computed at load)
+// Stage XI-XVI (Alpha-Zeta): taken from their logos
 const SIGNICIAL_PALETTES = {
   "I": ["rgb(232,232,232)", "rgb(154,154,154)"],   // Prelude
   "II": ["rgb(165,242,211)", "rgb(0,128,128)"],     // Abnormality
@@ -126,17 +126,17 @@ const SIGNICIAL_PALETTES = {
   "VIII": ["rgb(92,147,255)", "rgb(20,0,64)"],        // Misfortune
   "IX": ["rgb(255,255,255)", "rgb(92,92,92)"],      // Catastrophe
   "X": ["rgb(255,102,178)", "rgb(139,0,42)"],      // Finale
-  // Greek stages: Reform palette + 5% saturation
-  "XI": DAN_PALETTES["Alpha"].map(c => _saturateColor(c, 5)),
-  "XII": DAN_PALETTES["Beta"].map(c => _saturateColor(c, 5)),
-  "XIII": DAN_PALETTES["Gamma"].map(c => _saturateColor(c, 5)),
-  "XIV": DAN_PALETTES["Delta"].map(c => _saturateColor(c, 5)),
-  "LastStage": DAN_PALETTES["Epsilon"].map(c => _saturateColor(c, 5)),
-  "ExtraStageI": DAN_PALETTES["Zeta"].map(c => _saturateColor(c, 5)),
-  // Signicial Eta: royal blue → pure red gradient
-  "ExtraStageII": ["rgb(0,41,134)", "rgb(255,0,0)"],
-  // Signicial Theta: crimson → cobalt blue gradient
-  "ExtraStageIII": ["rgb(168,0,15)", "rgb(0,3,117)"],
+  // Greek stages: the hues of their logos (signicial_images), more vivid than Reform's
+  "XI": ["rgb(125,59,240)", "rgb(255,61,134)", "rgb(255,90,42)", "rgb(255,165,38)"],
+  "XII": ["rgb(255,233,46)", "rgb(255,178,28)"],
+  "XIII": ["rgb(255,61,110)", "rgb(138,92,255)", "rgb(65,214,176)", "rgb(116,240,124)"],
+  "XIV": ["rgb(255,147,38)", "rgb(224,80,124)", "rgb(154,75,240)"],
+  "LastStage": ["rgb(255,95,174)", "rgb(255,240,248)", "rgb(108,198,245)", "rgb(58,162,236)"],
+  "ExtraStageI": ["rgb(255,134,134)", "rgb(244,143,220)", "rgb(170,144,255)", "rgb(56,222,255)"],
+  // Signicial Eta: royal blue → red;  Theta: crimson → cobalt blue.  Their own hues,
+  // lighter than on the logos: the name and the marks (+, -) are read on a dark card
+  "ExtraStageII": ["rgb(58,118,255)", "rgb(255,52,52)"],
+  "ExtraStageIII": ["rgb(240,40,66)", "rgb(88,98,255)"],
 };
 
 // ── Shoegazer palettes (12 stages: 1st-10th Dan, Luminal, Tachyon) ──────────
@@ -290,19 +290,28 @@ let prog_resultId = "";     // the score on the results screen: another one show
 
 // The splash compares the play with the map's dan at the rate it was played.  A
 // score opened from song select can have another rate than the menu, and its dan
-// takes a moment to compute: the splash waits for it (_danRate: map and rate of
-// the dan on screen, _danWanted: those of the map selected now).
-let _danRate = "", _danWanted = "", _resultWaiting = null, _resultTimer = 0;
+// takes a moment to compute, longer on a slow computer.  The splash gives it that
+// moment, to open with everything; past it, the result opens alone and its dans come
+// in when they are known (_resultOpen).  _danRate: map and rate of the last dan that
+// arrived, _danWanted: those of the map selected now.  Never another map's dan.
+const _RESULT_WAIT_MS = 1200;
+let _danRate = "", _danWanted = "", _danFailed = false;
+let _resultWaiting = null, _resultTimer = 0, _resultOpen = null;
+const _danState = () => (_danFailed ? "none" : _danRate === _danWanted ? "ready" : "waiting");
 function _showSkinResult(r) {
   clearTimeout(_resultTimer);
-  if (r && _danRate !== _danWanted) {
-    _resultWaiting = r;
-    _resultTimer = setTimeout(() => { _danRate = _danWanted; _showSkinResult(_resultWaiting); }, 3000);
-    return;
-  }
   _resultWaiting = null;
   if (!r) return;
-  try { window.__danSkinResult({ ...r, mod: _modText(_lastMapPayload) }); } catch (err) { console.error(err); }
+  if (_danState() === "waiting" && _settings.resultPerf !== false && _settings.resultFx !== false) {
+    _resultWaiting = r;
+    _resultTimer = setTimeout(() => _openSkinResult(_resultWaiting), _RESULT_WAIT_MS);
+  } else _openSkinResult(r);
+}
+function _openSkinResult(r) {
+  _resultWaiting = null;
+  const dan = _danState();
+  _resultOpen = dan === "waiting" ? _danWanted : null;
+  try { window.__danSkinResult({ ...r, dan, mod: _modText(_lastMapPayload) }); } catch (err) { console.error(err); }
 }
 // The rate of a map as the skins write it.  A mod at its usual speed is only its
 // name ("DT"); at another one (osu!lazer) it says which ("DT 1.3×").  Etterna has
@@ -314,9 +323,16 @@ function _modText(map) {
   const usual = { HT: 0.75, DT: 1.5, NC: 1.5 }[label];
   return usual && Math.abs(speed - usual) > 0.001 ? `${label} ${value}` : label;
 }
-function _danArrived() {
-  _danRate = _danWanted;
-  if (_resultWaiting) _showSkinResult(_resultWaiting);
+// The dan of the map selected now is here, or there will be none (failed)
+function _danArrived(failed = false) {
+  _danFailed = failed;
+  if (!failed) _danRate = _danWanted;
+  if (_resultWaiting) { clearTimeout(_resultTimer); _openSkinResult(_resultWaiting); return; }
+  if (_resultOpen === null) return;
+  const same = _resultOpen === _danWanted;
+  _resultOpen = null;
+  if (!same || typeof window.__danSkinResultDan !== "function") return;
+  try { window.__danSkinResultDan({ dan: _danState(), mod: _modText(_lastMapPayload) }); } catch (err) { console.error(err); }
 }
 // "2 PAUSES" under PAUSED, in every skin: the pauses of this play so far
 function _pauseCount(n) {
@@ -612,6 +628,7 @@ const _CURRENT_SKIN = window.location.href.includes("/ui-15/") ? "15"
                       : "1";
 
 let _settings = {
+  danLadder: "reform",   // the dan scale shown: "reform", "celestial", "signicial" or "shoegazer" (look-options.js)
   engine: "isor", // "isor" (Isotonic Strain Organic Residual) | "legacy" (Sunny + MinaCalc v3)
   // Which difficulty number fills the MSD slot: "msd" (MinaCalc v527, the build
   // Etterna ships), "qsr" (Quaver Skill Rating) or "both" (MSD in the slot, QSR
@@ -634,13 +651,16 @@ let _settings = {
   pulseOffset: 0,    // skin 13: ms the visualizer is shown later (+) or earlier (-)
   pulseBg: true,     // skins 13 and 14: the map background pulses with the beat
   pulseBgPower: 50,  // skins 13 and 14: how strong that pulse is, 0-100
-  dropFx: true,      // skins 13 and 14: sparks where the song drops (beat/drops.js)
+  dropFx: true,      // skins 13 and 14: what they do where the song drops (beat/drop-act.js)
   showGraph: true,   // skin 14: note density graph in the normal view
+  resultFx: true,    // the result at the end of a play, in every skin
+  resultPerf: true,  // skins 13 and 14: with the map's dan and the level it was played at
+  livePerf: true,    // skin 14: the live view on every map, not only on marathons
   // skin 15: sizes in per cent of the design, and its own background values
   // (the others' are chosen for a small window); both pulses start off
   j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
   j2Opacity: 74, j2Blur: 0, j2Bright: 100,
-  j2Pulse: false, j2PulseBg: false,
+  j2Pulse: false, j2PulseBg: false, j2Drop: "off", j2Marathon: true,
   linkedSizes: [],   // the sizes that move together, keeping their proportion
   // Off: every animation plays.  Windows' "best performance" setting asks
   // pages for less motion; that is no reason to drop the overlay's own.
@@ -751,6 +771,7 @@ async function _loadSettings() {
     if (typeof saved.engine === "string" && ["isor", "legacy"].includes(saved.engine.toLowerCase())) {
       _settings.engine = saved.engine.toLowerCase();
     }
+    if (["reform", "celestial", "signicial", "shoegazer"].includes(saved.danLadder)) _settings.danLadder = saved.danLadder;
     if (typeof saved.displayMetric === "string" && ["msd", "qsr", "both", "off"].includes(saved.displayMetric)) {
       _settings.displayMetric = saved.displayMetric;
     }
@@ -771,9 +792,13 @@ async function _loadSettings() {
     if (typeof saved.dropFx === "boolean") _settings.dropFx = saved.dropFx;
     if (typeof saved.pulseBgPower === "number") _settings.pulseBgPower = Math.max(0, Math.min(100, Math.round(saved.pulseBgPower)));
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
-    for (const [key, , lo, hi] of window.LookOptions ? LookOptions.rows : []) {
+    if (typeof saved.resultFx === "boolean") _settings.resultFx = saved.resultFx;
+    if (typeof saved.resultPerf === "boolean") _settings.resultPerf = saved.resultPerf;
+    if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf;
+    for (const [key, , lo, hi, , , , more] of window.LookOptions ? LookOptions.rows : []) {
       if (!key.startsWith("j2")) continue;
-      if (lo === null) { if (typeof saved[key] === "boolean") _settings[key] = saved[key]; }
+      if (more?.choices) { if (more.choices.some(([v]) => v === saved[key])) _settings[key] = saved[key]; }
+      else if (lo === null) { if (typeof saved[key] === "boolean") _settings[key] = saved[key]; }
       else if (Number.isFinite(saved[key])) _settings[key] = Math.max(lo, Math.min(hi, saved[key]));
     }
     if (Array.isArray(saved.linkedSizes)) _settings.linkedSizes = saved.linkedSizes.filter((k) => window.LookOptions && LookOptions.find(k)?.[7]?.size);
@@ -841,8 +866,14 @@ function _applySettings() {
   document.documentElement.dataset.pulseBgPower = String(_settings.pulseBgPower ?? 50);
   document.documentElement.dataset.dropFx = _settings.dropFx === false ? "off" : "on";
   document.documentElement.dataset.graph = _settings.showGraph === false ? "off" : "on";
+  document.documentElement.dataset.resultFx = _settings.resultFx === false ? "off" : "on";
+  document.documentElement.dataset.resultPerf = _settings.resultPerf === false ? "off" : "on";
+  // turned off while one is on screen: it goes now
+  if (_settings.resultFx === false && ui.progressWrap?.classList.contains("finished")) ui.progressWrap.classList.remove("showing", "finished");
+  document.documentElement.dataset.livePerf = _settings.livePerf === false ? "off" : "on";
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   _applyShowWhen();
+  _applyLadder();
   if (typeof window.__danSkinVizRefresh === "function") window.__danSkinVizRefresh();
 
   const ui6SettingsWrap = document.getElementById("cfgUi6Settings");
@@ -1049,6 +1080,31 @@ let _lnModePinned = false;
 // the user toggles mode without waiting for a new analysis result.
 let _lastAnalysisPayload = null;
 
+// The scale of the settings, or Reform if the engine does not have it
+function _ladderNow() {
+  return _settings.danLadder === "shoegazer" && _settings.engine === "isor" ? "reform" : _settings.danLadder || "reform";
+}
+// Shows the dan in the scale of the settings (all the pages follow the same one)
+function _applyLadder() {
+  const mode = _ladderNow();
+  if (mode === _scoringMode) return;
+  _scoringMode = mode;
+  _lnModePinned = false;
+  _lnOverrideActive = false;
+  _updateScoringModeBadge();
+  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
+}
+// Chosen here, by key or in the settings: shown at once and remembered
+function _chooseLadder(mode) {
+  _settings.danLadder = mode;
+  _lnModePinned = false;
+  _lnOverrideActive = false;
+  _applyLadder();
+  _updateScoringModeBadge();
+  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
+  void _saveSettings();
+}
+
 function _updateScoringModeBadge() {
   const badge = document.getElementById("scoringModeBadge");
   if (!badge) return;
@@ -1169,7 +1225,12 @@ function normalizeText(text) {
   return compact || "Waiting for data...";
 }
 
+// Skins 13 to 15 animate everything themselves: the common elements are out of sight in
+// them, and to restart the animation of one the browser lays out the whole page again
+const _OWN_MOTION = ["13", "14", "15"].includes(_CURRENT_SKIN);
+
 function withEnterAnimation(el) {
+  if (_OWN_MOTION) return;
   el.classList.remove("entering");
   // Force reflow for restart.
   void el.offsetWidth;
@@ -1233,6 +1294,7 @@ function setTickerText(tickerEl, text) {
   const duration = Math.max(9, approxPixels / 78);
   track.style.setProperty("--duration", `${duration.toFixed(2)}s`);
 
+  if (_OWN_MOTION) return;
   tickerEl.classList.remove("enter");
   void tickerEl.offsetWidth;
   tickerEl.classList.add("enter");
@@ -1357,6 +1419,7 @@ function renderMapDuration(currentMs = 0, fullMs = 0, hasPlayback = false) {
 }
 
 function syncMapTitleMarquee() {
+  if (_OWN_MOTION) return;
   if (mapTitleSyncRaf) {
     cancelAnimationFrame(mapTitleSyncRaf);
   }
@@ -1906,9 +1969,9 @@ function _renderAnalysisPayload(payload) {
   const _signicialRaw = payload.signicial;
   const _shoegazerRaw = payload.shoegazer;
 
-  // ISOR Engine strictly supports Reform and Celestial scoring modes
+  // ISOR Engine supports Reform, Celestial, and Signicial scoring modes
   const isIsorEngine = (payload.engine === "isor" || _settings.engine === "isor");
-  if (isIsorEngine && _scoringMode !== "celestial" && _scoringMode !== "reform") {
+  if (isIsorEngine && _scoringMode !== "celestial" && _scoringMode !== "reform" && _scoringMode !== "signicial") {
     _scoringMode = "reform";
     _lnModePinned = false;
     _lnOverrideActive = false;
@@ -2369,10 +2432,17 @@ function _updateHeroDanLazerSkin(payload) {
     danNameEl.style.letterSpacing = "";
   }
 
+  const isBeyond = (
+    (_scoringMode === "signicial" && Boolean(payload.signicial?.beyond)) ||
+    (_scoringMode === "celestial" && Boolean(payload.celestial?.beyond)) ||
+    (_scoringMode === "shoegazer" && Boolean(payload.shoegazer?.beyond)) ||
+    (_scoringMode === "ln_course" && Boolean(payload.ln_course?.beyond))
+  );
   const decPart = Math.abs(dpVal % 1);
   let tierName = "LOW";
   let pillCount = 1;
-  if (decPart > 0.80) { tierName = "HIGH"; pillCount = 5; }
+  if (isBeyond) { tierName = "BEYOND"; pillCount = 5; }
+  else if (decPart > 0.80) { tierName = "HIGH"; pillCount = 5; }
   else if (decPart > 0.60) { tierName = "MID-HIGH"; pillCount = 4; }
   else if (decPart > 0.40) { tierName = "MID"; pillCount = 3; }
   else if (decPart > 0.20) { tierName = "MID-LOW"; pillCount = 2; }
@@ -2690,12 +2760,12 @@ function _updateChromaStreamSkin(payload) {
     danColor = pal[0];
   } else if (_scoringMode === "signicial" && signicial && signicial.label) {
     const stage = String(signicial.stage_key || signicial.label);
-    const subInfo = _getSkin9SublevelInfo(signicial.sublevel);
+    const subInfo = _getSkin9SublevelInfo(["Low", "Mid-Low", "Mid", "Mid-High", "High"][Math.min(4, Math.floor((Number(signicial.dp_signicial || 0) % 1) * 5))]);
     tierTag = subInfo.tag;
     mod = subInfo.mod;
     const baseSym = SIGNICIAL_SYMBOLS[stage] || stage;
     symbol = `${baseSym}${mod}`;
-    title = "SIGNICIAL";
+    title = _sigNumeral(stage) ? "DAN" : _sigName(signicial).toUpperCase();      // as Reform: "β- BETA"
     const pal = SIGNICIAL_PALETTES[stage] || SIGNICIAL_PALETTES["I"];
     danColor = pal[0];
   } else if (_scoringMode === "shoegazer" && shoegazer && shoegazer.label) {
@@ -2996,9 +3066,16 @@ function _updateProposalsSkin(payload) {
   }
 
   // Calculate decimal fraction and subtier
-  const decimalVal = Math.max(0, dpVal - Math.floor(dpVal));
+  const isBeyondMode = (
+    (_scoringMode === "signicial" && Boolean(signicial?.beyond)) ||
+    (_scoringMode === "celestial" && Boolean(celestial?.beyond)) ||
+    (_scoringMode === "shoegazer" && Boolean(shoegazer?.beyond)) ||
+    (_scoringMode === "ln_course" && Boolean(lnCourse?.beyond))
+  );
+  const decimalVal = isBeyondMode ? 1.0 : Math.max(0, dpVal - Math.floor(dpVal));
   let tierInfo = { name: "HIGH", mod: "++", count: 5 };
-  if (decimalVal < 0.20) tierInfo = { name: "LOW", mod: "--", count: 1 };
+  if (isBeyondMode) tierInfo = { name: "BEYOND", mod: "++", count: 5 };
+  else if (decimalVal < 0.20) tierInfo = { name: "LOW", mod: "--", count: 1 };
   else if (decimalVal < 0.40) tierInfo = { name: "MID-LOW", mod: "-", count: 2 };
   else if (decimalVal < 0.60) tierInfo = { name: "MID", mod: "", count: 3 };
   else if (decimalVal < 0.80) tierInfo = { name: "MID-HIGH", mod: "+", count: 4 };
@@ -3279,7 +3356,7 @@ function applyDanResult(result) {
   const dp = Number(result.dp || 0);
   const dpFrac = dp - Math.floor(dp);
   let subCount = 1;                       // Low:      dpFrac <= 0.20 → 1 bar
-  if (dpFrac > 0.80) subCount = 5;        // High:     dpFrac > 0.80  → 5 bars
+  if (result.danSuffix === "Beyond" || dpFrac > 0.80) subCount = 5;  // Beyond / High → 5 bars
   else if (dpFrac > 0.60) subCount = 4;   // Mid-High: dpFrac > 0.60  → 4 bars
   else if (dpFrac > 0.40) subCount = 3;   // Mid:      dpFrac > 0.40  → 3 bars
   else if (dpFrac > 0.20) subCount = 2;   // Mid-Low:  dpFrac > 0.20  → 2 bars
@@ -3390,7 +3467,7 @@ function applyDanResult(result) {
       ui.danGreekBg.style.opacity = "0";
     } else {
       const greekFile = GREEK_PNG[result.danShort || ""];
-      ui.danGreekBg.src = greekFile ? `${_imgBase}images/${greekFile}.png` : "";
+      ui.danGreekBg.src = greekFile ? `${_imgBase}images/${greekFile}.webp` : "";
       ui.danGreekBg.style.opacity = greekFile ? "" : "0";
     }
   }
@@ -3471,7 +3548,7 @@ function applyLoading(message = "Computing") {
     // looking only for ui-content meant the animation never fired.
     const uiContent = document.getElementById("ui-content") ||
                       document.getElementById("overlay");
-    if (uiContent) {
+    if (uiContent && !_OWN_MOTION) {
       uiContent.classList.remove("glitch-active");
       void uiContent.offsetWidth;
       uiContent.classList.add("glitch-active");
@@ -3594,6 +3671,25 @@ function crossfadeBackground(url) {
   });
 }
 
+// The picture of the selected map (not in ?transparent= modes, where #danBg is display:none)
+function _showMapPicture(payload, mapKey) {
+  if (document.documentElement.classList.contains("compat-transparent")) {
+    ui.bg.dataset.mapKey = "";
+  } else if (payload.bg_data && mapKey && ui.bg.dataset.mapKey !== mapKey) {
+    ui.bg.dataset.mapKey = mapKey;
+    crossfadeBackground(payload.bg_data);
+  } else if (!payload.bg_data && payload.has_bg && mapKey && ui.bg.dataset.mapKey !== mapKey) {
+    ui.bg.dataset.mapKey = mapKey;
+    const bgUrl = `http://127.0.0.1:24050/files/beatmap/background?_t=${Date.now()}`;
+    crossfadeBackground(bgUrl);
+  } else if (!payload.bg_data && !payload.has_bg && ui.bg.dataset.mapKey) {
+    ui.bg.dataset.mapKey = "";
+    crossfadeBackground("");
+  } else if (!payload.bg_data && !payload.has_bg) {
+    ui.bg.dataset.mapKey = "";
+  }
+}
+
 function resolveBackgroundUrl(payload) {
   // Use tosu's built-in HTTP endpoint to serve the beatmap background.
   // This avoids all issues with file:/// URLs, special characters in paths,
@@ -3702,13 +3798,18 @@ function applyProgressData(payload) {
     ui.progressResult.classList.remove("failed");
   } else {
     // Not playing and not stalled -> Game exited, finished, or failed
-    if (state !== 7 && !prog_wasPlaying) prog_resultShown = false;   // left the results
+    if (state !== 7 && !prog_wasPlaying) {                           // left the results
+      prog_resultShown = false;
+      prog_lastAcc = 0;                                              // the next score opened is another one's
+    }
     if (state !== 7) { prog_resultId = ""; _showSkinResult(null); }
     else {
       if (payload.results_ready === false) return;                   // tosu is still reading the score
       const id = String(payload.result_id || "");
       if (id && prog_resultId && id !== prog_resultId) prog_resultShown = false;
       if (id) prog_resultId = id;
+      // a score opened before its accuracy could be read: with it, not with a guess
+      if (!prog_wasPlaying && !(prog_lastAcc > 0)) return;
     }
     if (prog_wasPlaying || (state === 7 && !prog_resultShown)) {
       prog_wasPlaying = false;
@@ -3808,10 +3909,15 @@ function applyProgressData(payload) {
         prog_resultShown = true;
         // Skins 13 and 14 draw their own result splash (web/result/)
         if (typeof window.__danSkinResult === "function") {
-          _showSkinResult({ acc: finalAcc, failed: isFailed, grade: finalGrade, pauses: prog_pauses ?? undefined });
+          _showSkinResult({ id: prog_resultId, acc: finalAcc, failed: isFailed, grade: finalGrade, pauses: prog_pauses ?? undefined });
           return;
         }
 
+        // ... or the skin shows the end itself (skin 15, a marathon)
+        if (_settings.resultFx === false || window.__danSkinCourseActive?.()) {                  // Settings > Results Screen
+          ui.progressWrap.classList.remove("showing", "paused", "finished");
+          return;
+        }
         ui.progressResult.innerText = resultText;
         ui.progressResult.style.color = resultColor;
 
@@ -4141,6 +4247,7 @@ function applyFromPythonBridge(payload) {
       } else if (state === "error") {
         finishMapTransition();
         applyLoading(msg || "Error");
+        _danArrived(true);
       }
       // "idle" and "ready" don't change the display (ready comes via "analysis")
       return;
@@ -4162,6 +4269,7 @@ function applyFromPythonBridge(payload) {
       }
       _lastMapPayload = payload;
       _danWanted = `${payload.md5 || payload.title}|${payload.version}|${payload.mod_label}|${payload.mod_speed}`;
+      _danFailed = false;
       lastDanRaw = "";
       // Use md5 as primary key so this always agrees with applyBeatmapData
       const mapKey = payload.md5 || buildMapKey(payload.artist, payload.title, payload.version);
@@ -4213,23 +4321,14 @@ function applyFromPythonBridge(payload) {
         ui.modBadge.dataset.mod = modLbl;
         ui.modBadge.classList.remove("recalculating");
       }
-      // Load beatmap background (skip in ?transparent= modes where #danBg is display:none).
-      const bgHidden = document.documentElement.classList.contains("compat-transparent");
-      if (bgHidden) {
-        ui.bg.dataset.mapKey = "";
-      } else if (payload.bg_data && mapKey && ui.bg.dataset.mapKey !== mapKey) {
-        ui.bg.dataset.mapKey = mapKey;
-        crossfadeBackground(payload.bg_data);
-      } else if (!payload.bg_data && payload.has_bg && mapKey && ui.bg.dataset.mapKey !== mapKey) {
-        ui.bg.dataset.mapKey = mapKey;
-        const bgUrl = `http://127.0.0.1:24050/files/beatmap/background?_t=${Date.now()}`;
-        crossfadeBackground(bgUrl);
-      } else if (!payload.bg_data && !payload.has_bg && ui.bg.dataset.mapKey) {
-        ui.bg.dataset.mapKey = "";
-        crossfadeBackground("");
-      } else if (!payload.bg_data && !payload.has_bg) {
-        ui.bg.dataset.mapKey = "";
-      }
+      // (going through the song list, it comes when the player stops at a map: map_picture)
+      if (!payload.picture_due) _showMapPicture(payload, mapKey);
+      return;
+    }
+
+    if (payload.type === "map_picture") {
+      const mapKey = payload.md5 || buildMapKey(payload.artist, payload.title, payload.version);
+      if (mapKey === lastMapKey) _showMapPicture(payload, mapKey);
       return;
     }
 
@@ -4277,7 +4376,7 @@ function applyFromPythonBridge(payload) {
       }
       _lastAnalysisPayload = payload;
       _renderAnalysisPayload(payload);
-      _danArrived();
+      _danArrived(payload.state === "error");
       setChartButtonReady(true);
       // ── Density graph (ui-3 skin) ───────────────────────────────────
       const durationMs = (payload.duration_s || 0) * 1000;
@@ -4577,7 +4676,7 @@ function _showErrorReport(p) {
   setTimeout(() => box.remove(), 45000);
 }
 
-// ── Auto-updater UI (shared across all 14 skins) ─────────────────────────
+// ── Auto-updater UI (shared across all the skins) ─────────────────────────
 let _updateStateCache = null;
 let _updWaiting = null;          // found while playing: shown when the play ends
 
@@ -5922,12 +6021,8 @@ document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (!isKeybind("mode_reform", e)) return;
   e.preventDefault();
-  _scoringMode = "reform";
-  _lnModePinned = false;
-  _lnOverrideActive = false;
-  _updateScoringModeBadge();
+  _chooseLadder("reform");
   showModeAnnounce("Reform", "reform");
-  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
 });
 
 // Ctrl+2 — Celestial
@@ -5935,12 +6030,8 @@ document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (!isKeybind("mode_celestial", e)) return;
   e.preventDefault();
-  _scoringMode = "celestial";
-  _lnModePinned = false;
-  _lnOverrideActive = false;
-  _updateScoringModeBadge();
+  _chooseLadder("celestial");
   showModeAnnounce("Celestial", "celestial");
-  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
 });
 
 // Ctrl+3 — Signicial
@@ -5948,16 +6039,8 @@ document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (!isKeybind("mode_signicial", e)) return;
   e.preventDefault();
-  if (_settings.engine === "isor") {
-    showToast("Signicial mode is not supported by ISOR (Reform & Celestial only)", 2200);
-    return;
-  }
-  _scoringMode = "signicial";
-  _lnModePinned = false;
-  _lnOverrideActive = false;
-  _updateScoringModeBadge();
+  _chooseLadder("signicial");
   showModeAnnounce("Signicial", "signicial");
-  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
 });
 
 // Ctrl+4 — Shoegazer
@@ -5966,15 +6049,11 @@ document.addEventListener("keydown", (e) => {
   if (!isKeybind("mode_shoegazer", e)) return;
   e.preventDefault();
   if (_settings.engine === "isor") {
-    showToast("Shoegazer mode is not supported by ISOR (Reform & Celestial only)", 2200);
+    showToast("Shoegazer mode is not supported by ISOR (Reform, Celestial & Signicial only)", 2200);
     return;
   }
-  _scoringMode = "shoegazer";
-  _lnModePinned = false;
-  _lnOverrideActive = false;
-  _updateScoringModeBadge();
+  _chooseLadder("shoegazer");
   showModeAnnounce("Shoegazer", "shoegazer");
-  if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
 });
 
 // Ctrl+5 — LN Course (manual pin / unpin)
@@ -5983,7 +6062,7 @@ document.addEventListener("keydown", (e) => {
   if (!isKeybind("mode_ln_course", e)) return;
   e.preventDefault();
   if (_settings.engine === "isor") {
-    showToast("LN Course mode is not supported by ISOR (Reform & Celestial only)", 2200);
+    showToast("LN Course mode is not supported by ISOR (Reform, Celestial & Signicial only)", 2200);
     return;
   }
   if (_lnModePinned) {
@@ -6416,7 +6495,7 @@ function _closeSettings() {
 const _LOOK_ROWS = {
   cfgBlurSlider: "blur", cfgBrightSlider: "brightness", cfgLogoSizeSlider: "logoSize",
   cfgLogoOpacitySlider: "logoOpacity", cfgDanScaleSlider: "danScale",
-  cfgReduceMotionChk: "reduceMotion",
+  cfgReduceMotionChk: "reduceMotion", cfgResultFxChk: "resultFx", cfgResultPerfChk: "resultPerf",
 };
 function _keepUsefulRows(wrap) {
   if (!window.LookOptions) return;
@@ -6477,10 +6556,13 @@ function _addLookRows(wrap) {
   const visual = document.createDocumentFragment();
   LookOptions.rows.forEach((row) => {
     const [key, label, min, max, step, , , more] = row;
-    if (LookOptions.where(key, _CURRENT_SKIN) !== "all" || more?.window || key === "reduceMotion") return;
+    if (LookOptions.where(key, _CURRENT_SKIN) !== "all" || more?.window || key === "reduceMotion" || key === "resultFx") return;     // those two have their row
     const line = document.createElement("div");
     line.className = "cfg-row";
-    line.innerHTML = min === null
+    line.innerHTML = more?.choices
+      ? `<label class="cfg-label" for="cfgLook_${key}">${label}<span class="cfg-label-hint">${more.hint || ""}</span></label><select class="cfg-select" id="cfgLook_${key}" data-look="${key}">` +
+        more.choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + "</select>"
+      : min === null
       ? `<label class="cfg-label" for="cfgLook_${key}">${label}</label><label class="cfg-toggle"><input type="checkbox" id="cfgLook_${key}" data-look="${key}">` +
         '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label>'
       : `<label class="cfg-label" for="cfgLook_${key}">${label}</label><div class="cfg-slider-group">` +
@@ -6488,7 +6570,8 @@ function _addLookRows(wrap) {
         `<input type="number" class="cfg-num" data-look="${key}" min="${min}" max="${max}" step="${step}"></div>`;
     const inputs = [...line.querySelectorAll("[data-look]")];
     const set = (v, save) => {
-      if (min === null) _settings[key] = !!v;
+      if (more?.choices) _settings[key] = String(v);
+      else if (min === null) _settings[key] = !!v;
       else {
         const n = Math.max(min, Math.min(max, Number.isFinite(Number(v)) ? Number(v) : _settings[key]));
         if (more?.size) _setSize(key, n, save); else _settings[key] = n;
@@ -6568,7 +6651,7 @@ function _ensureVisualCfgControls() {
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
-        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Sparks</label>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Effect</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgDropFxChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
@@ -6579,6 +6662,9 @@ function _ensureVisualCfgControls() {
       ? '<div class="cfg-row"><label class="cfg-label" for="cfgGraphChk">Density Graph</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgGraphChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgLivePerfChk">Live Performance</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgLivePerfChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
@@ -6588,13 +6674,19 @@ function _ensureVisualCfgControls() {
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBgPowerSlider">Background Pulse Intensity</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseBgPowerSlider" min="0" max="100" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseBgPowerNum" min="0" max="100" step="5"></div></div>' +
-        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Sparks</label>' +
+        '<div class="cfg-row"><label class="cfg-label" for="cfgDropFxChk">Drop Effect</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgDropFxChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseOffsetSlider">Sync Offset (ms)</label>' +
           '<div class="cfg-slider-group"><input type="range" class="cfg-slider" id="cfgPulseOffsetSlider" min="-250" max="250" step="5">' +
           '<input type="number" class="cfg-num" id="cfgPulseOffsetNum" min="-250" max="250" step="5"></div></div>'
       : '') +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgResultFxChk">Results Screen</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgResultFxChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+    '<div class="cfg-row"><label class="cfg-label" for="cfgResultPerfChk">Estimated Performance</label>' +
+          '<label class="cfg-toggle"><input type="checkbox" id="cfgResultPerfChk">' +
+          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
     '<div class="cfg-row"><label class="cfg-label" for="cfgShowWhenSelect">Show the Overlay' +
       '<span class="cfg-label-hint">OBS and tosu have their own, in the setup page</span></label>' +
       '<select class="cfg-select" id="cfgShowWhenSelect">' +
@@ -6677,16 +6769,49 @@ function _ensureVisualCfgControls() {
     });
   }
   // Skin 13 switches apply and save at once
-  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"]].forEach(([id, key]) => {
+  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"], ["cfgLivePerfChk", "livePerf"], ["cfgResultFxChk", "resultFx"], ["cfgResultPerfChk", "resultPerf"]].forEach(([id, key]) => {
     const chk = document.getElementById(id);
     if (!chk) return;
     chk.checked = _settings[key] !== false;
     chk.addEventListener("change", () => {
       _settings[key] = chk.checked;
       _applySettings();
+      if (key === "resultFx") _perfNeedsResults();
       void _saveSettings();
     });
   });
+}
+
+// "Estimated performance" is a part of the results screen: without it, it waits
+function _perfNeedsResults() {
+  const chk = document.getElementById("cfgResultPerfChk");
+  if (!chk) return;
+  chk.checked = _settings.resultPerf !== false;
+  chk.disabled = _settings.resultFx === false;
+  chk.closest(".cfg-row").style.opacity = chk.disabled ? "0.4" : "";
+}
+
+// The dan scale, under the engine that gives it: applies and saves at once
+function _ladderRow(engineSel) {
+  if (!engineSel || !window.LookOptions) return;
+  let sel = document.getElementById("cfgLadderSelect");
+  if (!sel) {
+    const row = document.createElement("div");
+    row.className = "cfg-row";
+    row.innerHTML = '<label class="cfg-label" for="cfgLadderSelect">Dan Scale<span class="cfg-label-hint"></span></label>' +
+      '<div class="cfg-ladder"><img alt=""><select class="cfg-select" id="cfgLadderSelect"></select></div>';
+    engineSel.closest(".cfg-row").after(row);
+    sel = row.querySelector("select");
+    sel.addEventListener("change", () => { _chooseLadder(sel.value); _ladderRow(engineSel); });
+    engineSel.addEventListener("change", () => _ladderRow(engineSel));
+  }
+  const list = LookOptions.ladders(engineSel.value), row = sel.closest(".cfg-row"), img = row.querySelector("img");
+  sel.innerHTML = list.map((l) => `<option value="${l[0]}">${l[1]}</option>`).join("");
+  sel.value = list.some((l) => l[0] === _settings.danLadder) ? _settings.danLadder : "reform";
+  const now = list.find((l) => l[0] === sel.value);
+  row.querySelector(".cfg-label-hint").textContent = now[3];
+  img.hidden = !now[2];
+  if (now[2]) img.src = (_CURRENT_SKIN === "1" ? "." : "..") + now[2];
 }
 
 function _renderCfgPanel() {
@@ -6739,6 +6864,11 @@ function _renderCfgPanel() {
   if (powNum) powNum.value = _settings.pulseBgPower ?? 50;
   const graphChk = document.getElementById("cfgGraphChk");
   if (graphChk) graphChk.checked = _settings.showGraph !== false;
+  const resultFxChk = document.getElementById("cfgResultFxChk");
+  if (resultFxChk) resultFxChk.checked = _settings.resultFx !== false;
+  _perfNeedsResults();
+  const livePerfChk = document.getElementById("cfgLivePerfChk");
+  if (livePerfChk) livePerfChk.checked = _settings.livePerf !== false;
   _fillLookRows(document);
   _addLinkRow(document);
   const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");
@@ -6747,6 +6877,7 @@ function _renderCfgPanel() {
   if (pulseOffNum) pulseOffNum.value = Number(_settings.pulseOffset) || 0;
   const engineSel = document.getElementById("cfgEngineSelect");
   if (engineSel) engineSel.value = _settings.engine || "isor";
+  _ladderRow(engineSel);
   const metricSel = document.getElementById("cfgMetricSelect");
   if (metricSel) metricSel.value = _settings.displayMetric || "both";
   if (metricSel && !metricSel.value) metricSel.value = "msd";        // skin 15 has no "both"
@@ -7050,12 +7181,7 @@ function _initCfgListeners() {
         }
       }, 200);
     } else if (engineChanged) {
-      if (_settings.engine === "isor" && _scoringMode !== "celestial" && _scoringMode !== "reform") {
-        _scoringMode = "reform";
-        _lnModePinned = false;
-        _lnOverrideActive = false;
-        _updateScoringModeBadge();
-      }
+      _applyLadder();
       showToast(_settings.engine === "isor" ? "Engine: ISOR" : "Engine: Legacy", 1800);
     } else {
       showToast("Settings saved", 2000);

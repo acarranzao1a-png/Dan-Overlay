@@ -21,7 +21,7 @@
 #
 # Portability: the executable runs on distributions whose glibc is the same
 # age or newer than the one it was built on.  Build on an older base (for
-# example Ubuntu 22.04, or the GitHub workflow in .github/workflows) to cover
+# example Ubuntu 22.04) to cover
 # Ubuntu/Pop!_OS 22.04+, Debian 12+, Fedora/Nobara, Arch/CachyOS, Mint 21+.
 #
 # Needs: python3 (3.10+) with venv, a Rust toolchain (cargo) and a C++
@@ -160,6 +160,15 @@ fi
 
 echo "== PyInstaller"
 SEP=":"
+# Pieces of the libraries that come along and nothing calls (the same in build.bat).
+UNUSED=(
+  setuptools _distutils_hack pkg_resources PyInstaller altgraph pefile
+  ordlookup win32ctypes jinja2 markupsafe pydoc pydoc_data
+  doctest pdb unittest _pyrepl curses asyncio
+  multiprocessing psutil threadpoolctl charset_normalizer PIL.AvifImagePlugin PIL._avif
+  PIL.ImageCms PIL._imagingcms PIL.ImageFont PIL._imagingft PIL.ImageTk PIL._imagingtk
+  PIL.ImageDraw numpy.f2py numpy.testing numpy.random
+)
 SPEC_DIR="$ROOT/build/spec-linux"
 mkdir -p "$SPEC_DIR"
 # --runtime-tmpdir: it unpacks about 450 MB while it runs, and /tmp is memory on
@@ -184,8 +193,8 @@ mkdir -p "$SPEC_DIR"
   --paths "$ROOT/src/02_runtime_bridge/etterna" --paths "$ROOT/src/03_engine_reference" \
   --paths "$ROOT/src/07_model" --paths "$ROOT/src/08_isor_engine" \
   --hidden-import sr_core --hidden-import sr_core.algorithm --hidden-import sr_core.osu_file_parser \
-  --hidden-import events --hidden-import contracts --hidden-import tosu_source \
-  --hidden-import analysis_coordinator --hidden-import extra_scores --hidden-import bridge --hidden-import audio_service \
+  --hidden-import events --hidden-import contracts --hidden-import tosu_source --hidden-import osu_clients \
+  --hidden-import analysis_coordinator --hidden-import extra_scores --hidden-import map_pace --hidden-import bridge --hidden-import audio_service \
   --hidden-import chart_export --hidden-import web_server --hidden-import headless_host --hidden-import live_session --hidden-import memory_saver --hidden-import cover_watch --hidden-import app_window --hidden-import qt_window \
   --hidden-import audio_visualizer --hidden-import course_data \
   --hidden-import platform_compat --hidden-import error_report --hidden-import updater --hidden-import parser --hidden-import validator \
@@ -206,6 +215,7 @@ mkdir -p "$SPEC_DIR"
   --exclude-module pandas --exclude-module scipy --exclude-module sklearn \
   --exclude-module matplotlib --exclude-module IPython --exclude-module pytest \
   --exclude-module tkinter \
+  "${UNUSED[@]/#/--exclude-module=}" \
   "$ROOT/src/01_overlay_ui/main.py"
 # Never ours, always those of each computer: the graphics libraries (they belong
 # to its driver) and the base of any desktop (glib, sound, dbus).  Ours would

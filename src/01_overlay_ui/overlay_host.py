@@ -369,7 +369,7 @@ def launch(server_host="127.0.0.1", server_port=24051, open_panel=False, server=
                                               open_panel=open_panel)
 
 
-def _prepare_webview():
+def _prepare_webview(way: str):
     """WebView2 settings, read from the environment when a window is created."""
     # Auto-detect WebView2 runtime when the user hasn't set the path manually.
     # Fixes black-screen issues on machines where Edge/WebView2 lives in a
@@ -380,34 +380,10 @@ def _prepare_webview():
             os.environ["WEBVIEW2_RUNTIME_PATH"] = detected
             logger.info("WebView2 runtime auto-detected: %s", detected)
 
-    # Keep WebView2's profile in a stable per-user directory so it never leaves
-    # locked files next to the executable (which would block self-updates).
-    if not os.environ.get("WEBVIEW2_USER_DATA_FOLDER"):
-        if os.environ.get("DANOVERLAY_ALLOW_MULTI", "").strip() == "1":
-            import tempfile
-            os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(Path(tempfile.gettempdir()) / f"DanOverlay_WV2_{os.getpid()}")
-        else:
-            local_app = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-            if local_app:
-                wv_dir = Path(local_app) / "DanOverlay" / "WebView2"
-                try:
-                    wv_dir.mkdir(parents=True, exist_ok=True)
-                    os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(wv_dir)
-                except OSError:
-                    pass
-
-    # Disable GPU for OBS capture compatibility and fix blank-screen on
-    # systems with problematic GPU drivers or restrictive security policies.
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
-        "--disable-gpu "
-        "--disable-gpu-compositing "
-        "--disable-software-rasterizer "
-        "--disable-gpu-sandbox "
-        "--no-sandbox "
-        # drawing is on the CPU anyway: a thread instead of one more process
-        "--in-process-gpu "
-        "--allow-file-access-from-files"
-    )
+    # Its profile (per user, never next to the executable, which would block updates)
+    # and how it is drawn: on the processor, for OBS and for problematic drivers
+    import window_doctor
+    window_doctor.prepare(way)
 
 
 def _build_overlay_url() -> str:
@@ -489,7 +465,10 @@ def open_window(session):
     from events import NOTIFICATION
     import platform_compat
 
-    _prepare_webview()
+    import window_doctor
+    way = session.runtime.pop("window_way", None) or window_doctor.current_way()
+    _prepare_webview(way)
+    window_doctor.listen()
     cfg = _DEFAULT_MODE
     overlay_url = _build_overlay_url()
     late = session.is_late_window
@@ -538,6 +517,8 @@ def open_window(session):
     def on_start(_window):
         # Single bridge channel to execute JS calls sequentially on the webview thread.
         session.window_opened(_window)
+        session.runtime["window_way_now"] = way
+        window_doctor.visit(session, _window, way)      # it is never left black
 
         def on_generate_chart():
             from chart_export import generate_chart_from_state

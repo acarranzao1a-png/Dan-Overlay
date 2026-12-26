@@ -40,7 +40,7 @@
   <tr>
     <td align="center" width="25%"><h2>88.9% · 65.3%</h2><sub><b>Exact rate (&le; &plusmn;0.20)</b><br>all 1,295 maps: Full Fit* (in-sample) · Unseen (OOF)</sub></td>
     <td align="center" width="25%"><h2>0.0910 · 0.2025</h2><sub><b>Mean absolute error</b><br>in dans, all 1,295 maps: Full Fit* · Unseen (OOF)</sub></td>
-    <td align="center" width="25%"><h2>1,295 / 1,295</h2><sub><b>Coverage</b><br>100% of Rice &amp; Hybrid maps (1st Dan to Kappa+)</sub></td>
+    <td align="center" width="25%"><h2>1,295 / 1,295</h2><sub><b>Coverage</b><br>100% of Rice &amp; Hybrid maps (1st Dan to Theta)</sub></td>
     <td align="center" width="25%"><h2>~158 ms</h2><sub><b>Per analysis</b><br>mean with Rust native core (p95 ~296 ms; longer on marathons)</sub></td>
   </tr>
 </table>
@@ -71,7 +71,7 @@
   <tr>
     <td width="33%" valign="top">
       <h4>15 skins</h4>
-      <b>Course</b> (the 4.0 default, made for marathons too), <b>Pulse</b> and <b>Josh type shit v2</b> (the dan over the map's picture, to fill a stream), plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth HUD, Cyber HUD, Minimalist Stream, Orbital Island, Chrono-Tachometer and Swiss Brutalist Ticker.
+      <b>Course</b> (the 4.0 default), <b>Pulse</b> and <b>Josh type shit v2</b> (the dan over the map's picture, to fill a stream), plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth, Hero-Dan Lazer, Josh type shit, Dynamic Orbital Island, Chrono-Tachometer Blade and Swiss Brutalist Ticker. Course and Josh type shit v2 follow <b>marathons</b> live, song by song.
     </td>
     <td width="33%" valign="top">
       <h4>OBS, tosu and Linux</h4>
@@ -79,7 +79,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Every ladder</h4>
-      <b>Reform</b> (1st dan to Kappa) and <b>Celestial</b> on both engines; <b>Signicial</b>, <b>Shoegazer</b> and <b>LN Course</b> on Legacy.
+      <b>Reform</b> (1st dan to Kappa), <b>Celestial</b> and <b>Signicial</b> on both engines; <b>Shoegazer</b> and <b>LN Course</b> on Legacy.
     </td>
   </tr>
   <tr>
@@ -93,7 +93,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Small and light</h4>
-      One file: about <b>90 MB</b> on Windows, <b>200 MB</b> on Linux (it carries its own window). A few seconds after the last map it hands its idle memory back to the system.
+      One file: about <b>45 MB</b> on Windows, <b>190 MB</b> on Linux (it carries its own window). A few seconds after the last map it hands its idle memory back to the system.
     </td>
   </tr>
 </table>
@@ -115,10 +115,10 @@ DanOverlay runs as it is, with no installer. The first time, it opens its **cont
     <td valign="top">
       <b>1 · Open osu!</b><br><sub>Stable or lazer, at song select.</sub><br><br>
       <b>2 · Run <a href="https://tosu.app">tosu</a></b><br><sub>A small background program that reads osu!'s memory. The overlay needs it.</sub><br><br>
-      <b>3 · Run DanOverlay</b><br><sub>It finds tosu on its own. In the panel, pick where to see it: <a href="#tosu-while-you-play">tosu</a>, <a href="#obs-while-you-stream">OBS</a> or the <a href="#window-on-your-desktop">window</a>.</sub>
+      <b>3 · Run DanOverlay</b><br><sub>It finds tosu on its own. In the panel, pick where to see it: <a href="src/01_overlay_ui/web_compat/README.md#tosu-while-you-play">tosu</a>, <a href="src/01_overlay_ui/web_compat/README.md#obs-while-you-stream">OBS</a> or the <a href="src/01_overlay_ui/web_compat/README.md#window-on-your-desktop">window</a>.</sub>
     </td>
     <td valign="top">
-      <b>1 · Run DanOverlay</b><br><sub>It detects your Etterna install and the themes you have. In the panel, turn the <a href="#window-on-your-desktop">window</a> on.</sub><br><br>
+      <b>1 · Run DanOverlay</b><br><sub>It detects your Etterna install and the themes you have. In the panel, turn the <a href="src/01_overlay_ui/web_compat/README.md#window-on-your-desktop">window</a> on.</sub><br><br>
       <b>2 · Let it bridge your theme</b><br><sub>Til Death, Rebirth, Simply Love and <code>_fallback</code>. A <code>.dan_backup</code> is kept.</sub><br><br>
       <b>3 · Play</b><br><sub>Dan, MSD, Wife% and grade update live, rates included.</sub>
     </td>
@@ -165,70 +165,36 @@ The **control panel** is at `http://127.0.0.1:24051/__compat/panel.html` while D
 
 ### Everything is set from the panel
 
-You connect tosu or OBS once. After that, **every DanOverlay option is changed from its own panel** and shows up in them right away: there is no need to open tosu's settings or the source's properties in OBS.
-
-- **tosu and OBS each have their tab**, so they can look different: skin, background, format, size and when it shows, with a live preview.
-- **Extra options** (blur, brightness, logo, dan size and each skin's extras) is shared with the window: change it once and it changes everywhere.
-- **Only the place on screen is set outside the panel:** you move the overlay in tosu's in-game editor, or in your OBS scene.
-
-### tosu, while you play
-
-1. **Open [tosu](https://tosu.app)** next to osu!. The panel finds it by itself.
-2. In the panel's **tosu** tab, press **Install in tosu**. DanOverlay keeps that copy up to date from then on.
-3. In tosu's dashboard (`http://127.0.0.1:24050`), turn on **Settings → Overlay → In-Game Overlay**. Back in osu!, <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> opens tosu's editor: add **DanOverlay** and place it where you like.
+You connect tosu or OBS once. After that, **every option is changed in DanOverlay's own panel** and shows up right away: nothing to reinstall, nothing to restart, and no need to open the settings of tosu or OBS.
 
 <p align="center">
-  <img src="docs/assets/screens/panel-tosu.webp" alt="Control panel, tosu tab: three steps to connect it, live preview and options" width="820">
+  <img src="docs/assets/screens/panel-options.webp" alt="Control panel: live preview, background, format, size and dan scale" width="820">
 </p>
 
-**That is all you need tosu's dashboard for.** From here on, change everything in DanOverlay's panel: tosu follows it by itself. The options DanOverlay has inside tosu's dashboard can stay as they come.
+**[Step-by-step guide, with pictures](src/01_overlay_ui/web_compat/README.md)**: how to connect [tosu](src/01_overlay_ui/web_compat/README.md#tosu-while-you-play), [OBS](src/01_overlay_ui/web_compat/README.md#obs-while-you-stream) and the [window](src/01_overlay_ui/web_compat/README.md#window-on-your-desktop), every option, the skins and what to do if something does not work.
 
-<sub>Does a change not reach tosu? In its dashboard, DanOverlay's <b>Settings from</b> must be on <b>DanOverlay's setup page</b>, as it comes by default.</sub>
-
-**On Linux** tosu works too: it gives DanOverlay the map you are playing, for the window and OBS. Only step 3 is different, because tosu's own in-game overlay is [Windows only for now](https://github.com/tosuapp/tosu#in-game-overlay); use the window over the game instead.
-
-### OBS, while you stream
-
-1. In the panel's **OBS** tab, press **Copy**. The link never changes.
-2. In OBS, under **Sources**, press **+**, choose **Browser** and paste the link in **URL**.
-3. Set **Width 800** and **Height 450**: that fits every skin. Then move it and resize it as you like.
-
-From then on, change the skin and its options in the panel and OBS updates by itself, even while you are live. There is no need to paste the link again.
-
-<p align="center">
-  <img src="docs/assets/screens/panel-obs.webp" alt="Control panel, OBS tab: the link to copy, live preview, options and the skins" width="820">
-</p>
-
-The background is transparent, so the overlay sits right over the game. These are the three looks of the Course skin, as OBS receives them:
+These are the three looks of the Course skin over a game:
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/assets/screens/obs-text-only.webp" alt="Text only" width="100%"><br><sub><b>Text only</b>: letters and numbers over the game</sub></td>
-    <td align="center" width="50%"><img src="docs/assets/screens/obs-map.webp" alt="With the map behind" width="100%"><br><sub><b>Map</b>: with the map's own background</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/screens/obs-text-only.webp" alt="Text only, over a game" width="100%"><br><sub><b>Text only</b>: letters and numbers, with the game behind</sub></td>
+    <td align="center" width="50%"><img src="docs/assets/screens/obs-map.webp" alt="With the map's picture, over a game" width="100%"><br><sub><b>Map</b>: a card with the map's own picture</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/assets/screens/obs-wide.webp" alt="Wide format" width="60%"><br><sub><b>Wide</b> format</sub></td>
+    <td align="center" colspan="2"><img src="docs/assets/screens/obs-wide.webp" alt="Wide format, over a game" width="70%"><br><sub><b>Wide</b> format</sub></td>
   </tr>
 </table>
 
-You can also change the skin from inside OBS: the panel gives you a second link for **Docks → Custom Browser Docks**.
-
-### Window, on your desktop
-
-A normal window you can move anywhere. <kbd>Tab</kbd> keeps it on top of the game; with Etterna, play in windowed or borderless mode. OBS can capture the window too, or use the link above.
-
-<p align="center">
-  <img src="docs/assets/screens/panel-window.webp" alt="Control panel, Window tab: what is on, the window's keys and its skins" width="820">
-</p>
+### The window, much lighter
 
 **There is no in-game overlay for Etterna yet**, only tosu has one, for osu!. That is why the window was made much lighter in 4.0, with the same design and still at 60 FPS:
 
 | Window on Windows | Memory 3.3.1 | 4.0 | CPU 3.3.1 | 4.0 |
 | :--- | :---: | :---: | :---: | :---: |
-| Playing osu! | 238 MB | **65 MB** | 138 % | **110 %** |
-| Etterna, choosing a song | 205 MB | **53 MB** | 102 % | **39 %** |
+| Playing osu! | 268 MB | **75 MB** | 136 % | **64 %** |
+| Etterna, choosing a song | 201 MB | **48 MB** | 98 % | **18 %** |
 
-<sub>Both versions measured at the same time on one PC, with the same skin (Modern), once a map had been analysed. Memory as in Task Manager, CPU as a share of one core. The final build draws some skins with less CPU than this table shows.</sub>
+<sub>Typical values (Dec 26, 2026), with both versions running at the same time for about a minute on one laptop (Core i7-9750H, GTX 1650, 16 GB, Windows 11), with the same skin (Modern), once a map had been analysed and with simulated game data. Memory as in Task Manager, CPU as a share of one core. The memory of 4.0 goes up and down while you play, and other skins use more or less.</sub>
 
 - **Behind a full-screen game, or minimised, the window stops drawing** and uses almost nothing. It comes back by itself. If it is pinned with <kbd>Tab</kbd>, or OBS is open, it keeps drawing.
 - **When DanOverlay starts, memory goes up to about 240 MB for a moment.** Loading the ISOR model takes around a second, longer on a slow PC. It happens once per start, and then the memory goes back down.
@@ -243,7 +209,7 @@ Scaling modes, URL options and command line are in [docs/compatibility.md](docs/
 
 ## Windows and Linux
 
-**Windows:** 10 or 11, 64-bit. The window needs WebView2, which Windows usually has already.
+**Windows:** 10 or 11, 64-bit. The window uses WebView2 (usually already installed); if it fails or stays black on your PC, DanOverlay switches rendering mode automatically or falls back to Chrome / Edge in app mode.
 
 **Linux:** 64-bit (x86-64) desktop with **glibc 2.38 or newer**. `ldd --version` tells you yours.
 
@@ -301,7 +267,7 @@ Wider Linux support (older distributions included), an even lighter window, and 
 | :--- | :--- | :--- |
 | **Method** | Stochastic motor-control physics + $D_4$-equivariant Graph-TCN + 405-D monotone GBDT/kernel calibration (`isor-rewrite-4.0`, zero MinaCalc/Sunny) | Sunny Star Rating Rebirth + MinaCalc MSD skillset frontier interpolation |
 | **Charts** | **4K rice &amp; hybrid** (`ln_ratio ≤ 0.18`): streams, chordjacks, speed, tech, marathons (`0.00e+00` mirror drift, strictly rate-monotone) | **4K rice, 4K LN courses and 7K** |
-| **Ladders** | **Reform** (1st dan → Kappa) and **Celestial** (35 slots) | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
+| **Ladders** | **Reform** (1st dan → Kappa), **Celestial** (35 slots) and **Signicial** | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
 | **Benchmark (all 1,295 maps)** | **88.9 % exact · MAE 0.0910** *(Full Fit\*, in-sample)* · **65.3 % exact · MAE 0.2025** *(Unseen OOF)* · **1,295 / 1,295** (`91.7 %` / `0.0779` & `70.9 %` / `0.1662` on 1,106 `∩ Koishi`) | MAE 0.5693 (Sunny) / heuristic |
 | **Sub-tier** | Quintiles (`Low`, `Mid-Low`, `Mid`, `Mid-High`, `High`) straight from $DP$ (`dan_raw + 0.5`) | Zone boundary confidence heuristic |
 | **Physiology** | 3-compartment neuromuscular fatigue ($W'_{\text{bal}}$) + 4-axis motor-unit strain graph | 4 Sunny strain components (Jbar, Pbar, Xbar, Abar) |
@@ -328,7 +294,7 @@ Every public dan estimator, evaluated locally on [Leo_Black's VSRG DanEstimation
 
 ### Full benchmark · all 1,295 Rice/Hybrid maps
 
-Every Rice and Hybrid chart from **1st Dan through Kappa+**, including low bands (`< 10`), `17+`, and newly added edge cases where several external engines abstain.
+Every Rice and Hybrid chart of the benchmark, from **1st Dan to Theta** (ISOR's own scale goes up to Kappa), including low bands (`< 10`), `17+`, and newly added edge cases where several external engines abstain.
 
 | Engine | Evaluation Type | Valid maps | Coverage | MAE ↓ | RMSE | Exact ($\le 0.20$) | Close ($\le 0.50$) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -414,7 +380,7 @@ flowchart TD
     subgraph BRIDGE["Runtime Bridge — src/02_runtime_bridge/"]
         TS["tosu_source.py"]
         ES["etterna_source.py"]
-        AC["analysis_coordinator.py\nsingle worker + debounce\nstale-token invalidation\n200-entry LRU cache\nEngine Hot-Switching"]
+        AC["analysis_coordinator.py\nsingle worker, one map at a time\nstale-token invalidation\n64-entry LRU cache\nEngine Hot-Switching"]
         WS & HTTP --> TS
         TXT --> ES
         TS & ES -->|MAP_CHANGED\nMUSIC_TIME| EBUS["events.py\npub/sub event bus"]
@@ -435,7 +401,8 @@ flowchart TD
                 ISOR_RUST["isor_v4_core (.dll / .so)\nZero-Dep Native Rust Core"]
                 ISOR_MODEL["isor_rewrite_model.json\nProduction Weights (4.0)"]
                 ISOR_CEL["celestial_ruler.json\n35-Slot Frontier Mapping"]
-                ISOR_CORE --> ISOR_RUST --> ISOR_MODEL --> ISOR_CEL
+                ISOR_SIG["signicial_ruler.json\n18 Stages"]
+                ISOR_CORE --> ISOR_RUST --> ISOR_MODEL --> ISOR_CEL & ISOR_SIG
             end
 
             subgraph LEGACY_ENGINE["Legacy Engine (src/07_model/)"]
@@ -453,7 +420,7 @@ flowchart TD
 
         subgraph ESTIMATORS["Mode Estimators"]
             CEL["celestial_estimator.py\n35 slots: 7 tiers × 5 cats"]
-            SIG["signicial_estimator.py\n18 stages: I–XIV + Extra"]
+            SIG["signicial_estimator.py\n18 stages: I–X, Alpha–Theta"]
             SHO["shoegazer_estimator.py\n12 stages: 1st–Tachyon"]
             LNC["ln_course_estimator.py\n16 stages + OLS regression"]
             ENGINES --> CEL & SIG & SHO & LNC
@@ -467,7 +434,7 @@ flowchart TD
         WV["WebView2\nChromium renderer"]
         JS["overlay.js\nstate machine\nScoring modes\nEngine selector"]
 
-        subgraph SKINS["14 Built-In Skins"]
+        subgraph SKINS["15 Built-In Skins"]
             S1["ui-1 Modern"]
             S2["ui-2 Classic"]
             S3["ui-3 Density Graph"]
@@ -475,8 +442,8 @@ flowchart TD
             S5["ui-5 Broadcast"]
             S6["ui-6 Dark Vignette"]
             S7["ui-7 Sunny Rebirth"]
-            S8["ui-8 Cyber HUD"]
-            S9["ui-9 Stream HUD"]
+            S8["ui-8 Hero-Dan Lazer"]
+            S9["ui-9 Josh type shit"]
             S10["ui-10 Orbital Island"]
             S11["ui-11 Tachometer"]
             S12["ui-12 Brutalist Ticker"]
@@ -524,7 +491,10 @@ graph LR
   - `README.md` — Full technical documentation, 7 Verification Gates, and complete benchmark breakdown
 - **`src/02_runtime_bridge/`** — runtime data flow
   - `tosu_source.py` — Client that reads tosu JSON, emits events
+  - `osu_clients.py` — Which osu! to follow when two are open
   - `analysis_coordinator.py` — Single-worker scheduling, LRU cache, hot-swappable engine selection
+  - `map_pace.py` — Leaves the heavy work for later while the player passes over maps
+  - `extra_scores.py` — MSD and QSR, which the dan does not wait for
   - `primary_sr_bridge.py` — Wraps Sunny SR algorithm.calculate() with native-rate interpolation
   - `parser.py` — .osu file parser
   - `validator.py` — Domain validation (note count, drain, LN)
@@ -541,16 +511,23 @@ graph LR
   - `sr_core/osu_file_parser.py` — .osu parser (vendored, patched for robustness)
 - **`src/01_overlay_ui/`** — desktop overlay
   - `main.py` — Entry point, crash log, CLR fix
-  - `overlay_host.py` — Window creation, Win32 API, 9 skins loader, live engine bridge
+  - `overlay_host.py` — Window creation, Win32 API, skin loader, live engine bridge
   - `bridge.py` — Python→JS event serialisation
   - `audio_service.py` — Bridges AudioVisualizer to event bus
   - `audio_visualizer.py` — FFT bands from decoded audio file
   - `chart_export.py` — NPS/density chart generator
-  - `web/` — HTML/JS/CSS: 9 skins + chart renderer
-  - `ffmpeg/` — ffmpeg/ffprobe binaries (Git LFS, for audio decoding)
+  - `course_data.py` — Timeline of the map: note density, marathon songs, drops
+  - `live_session.py` — Window, OBS and tosu, on and off while running
+  - `web_server.py` — The local server that OBS, tosu and browsers read
+  - `window_doctor.py` — Finds a way to draw when the window stays black (Windows)
+  - `updater.py` — Looks for new versions and installs them
+  - `web/` — HTML/JS/CSS: 15 skins + chart renderer
+  - `web_compat/` — Control panel and the pages for OBS and tosu, with their [guide](src/01_overlay_ui/web_compat/README.md)
+  - `ffmpeg/` — ffmpeg.exe (Git LFS, for audio decoding), an audio-only build of 3 MB made with `tools/ffmpeg/build_ffmpeg.sh`
 - **`config/`**
   - `isor_rewrite_model.json` — Frozen ISOR Rewrite `4.0` weights (motor physics, D4 Graph-TCN, monotone GBDT/kernel specialists)
   - `celestial_ruler.json` — 35-slot monotonic frontier rulers for Celestial mode
+  - `signicial_ruler.json` — From ISOR's dan to the 18 Signicial stages
   - `sr_means.json` — SR means per Dan (20 general + 4 skillsets)
   - `sr_means_7k.json` — SR means per Tier for 7K
   - `celestial_profiles.json` — 35 slots (7 tiers × 5 categories)
@@ -565,8 +542,8 @@ graph LR
 
 1. **tosu** sends live game data via WebSocket (or HTTP fallback)
 2. **tosu_source** reads the JSON, detects mods, and emits `MAP_CHANGED`
-3. **analysis_coordinator** receives the event, debounces rapid switches (200 ms),
-   checks its cache, and queues the map on a **single worker thread** that runs
+3. **analysis_coordinator** receives the event, leaves out the maps that are only
+   passed over (`map_pace.py`), checks its cache, and queues the map on a **single worker thread** that runs
    the **pipeline**
 4. **pipeline** runs two parallel tasks:
    - Primary SR path: parse .osu → extract features → run Sunny SR algorithm
@@ -654,7 +631,7 @@ flowchart TB
     SUB -->|"0.61-0.80"| MH["Mid-High"]
     SUB -->|"0.81-1.00"| HIGH["High"]
     LOW --> CACHE["Cache result
-    LRU 200 entries
+    LRU 64 entries
     keyed by path+mod+rate"]
     ML --> CACHE
     MID --> CACHE
@@ -725,10 +702,10 @@ hardcoded 1.5× (DT) / 0.75× (HT) defaults.
 #### `analysis_coordinator.py`
 Listens for `MAP_CHANGED` and runs the analysis pipeline on a single worker thread.
 Implements:
-- **Single worker + debounce** — one analysis thread processes requests; rapid
-  map switches are debounced 200 ms so only the last map is analysed
+- **Single worker + pace** — one analysis thread processes requests; going fast
+  through the song list, only the map the player stops at is analysed (`map_pace.py`)
 - **Result caching** by `(path, mod_label, mod_speed)` — revisiting a map or
-  toggling mods is instant (200-entry LRU eviction)
+  toggling mods is instant (64-entry LRU eviction)
 - **Stale-result invalidation** — a monotonically increasing token prevents
   late-running analyses from overwriting newer map results on rapid switches
 - **Warmup** — pre-imports numpy and sr_core in a background thread so the
@@ -795,7 +772,7 @@ flowchart TD
     
     MERGE --> TOKEN_CHECK{"Thread stale_token\n== latest coordinator token?"}
     
-    TOKEN_CHECK -->|"Yes"| UPDATE_CACHE["Save result to 200-entry LRU Cache\nEmit ANALYSIS_COMPLETE"]
+    TOKEN_CHECK -->|"Yes"| UPDATE_CACHE["Save result to 64-entry LRU Cache\nEmit ANALYSIS_COMPLETE"]
     TOKEN_CHECK -->|"No"| DISCARD["Discard stale result\n(newer map selected)"]
     
     UPDATE_CACHE & CACHED_OUT --> WEB_BRIDGE["bridge.py\nJSON serialize\nevaluate_js()"]
@@ -971,7 +948,7 @@ Entry point. Sets up:
 
 #### `overlay_host.py`
 Window launcher. Creates the pywebview window with:
-- **14 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
+- **15 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
 - **Dynamic engine switching** — live coordination with `AnalysisCoordinator.set_engine()`
 - **Frameless toggle** — Win32 `SetWindowLong` to remove/add title bar
 - **Aspect-ratio lock** — subclasses the Win32 WndProc to intercept `WM_SIZING`
@@ -1042,16 +1019,16 @@ it walks up from the module file to the project root; in frozen mode it returns
 ### Web frontend (`src/01_overlay_ui/web/`)
 
 #### `overlay.js`
-The overlay frontend (~4400 lines). Handles:
+The overlay frontend (~8000 lines). Handles:
 - **State machine** — transitions between `waiting_tosu`, `idle`, `analyzing`,
   `ready`, `warning`, `error`
 - **Dan display** — animated Dan badge with label, sublevel, confidence meter
 - **Skillset details** — expandable panel showing class probabilities, component
   breakdown, corrections
-- **6 estimation modes** — Reform, Celestial, Signicial, Shoegazer, LN Course
+- **5 dan scales** — Reform, Celestial, Signicial, Shoegazer, LN Course
 - **Settings panel** — customizable display options (always on top, frameless,
   aspect ratio lock, UI scale, resize mode, color palette)
-- **Skins** — toggle between all 6 skins (Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette)
+- **Skins** — changes between the 15 of them
 - **Audio visualizer** — real-time FFT spectrum bars
 - **Chart export** — renders NPS/density chart via a canvas-based renderer
 - **Animations** — fade transitions, pulse effects, smooth badge updates
@@ -1070,6 +1047,17 @@ The overlay frontend (~4400 lines). Handles:
   left panel, compact streamer-friendly layout
 - **Dark Vignette** (`ui-6/index.html` + `skin.css`) — floating big-type skin with
   dark anchor gradient, expanded stats drawer
+- **Sunny Rebirth** (`ui-7/`) and **Hero-Dan Lazer** (`ui-8/`) — star rating and strain,
+  and a compact bar in osu!lazer's style
+- **Josh type shit** (`ui-9/`) — the dan alone, for a stream
+- **Dynamic Orbital Island** (`ui-10/`), **Chrono-Tachometer Blade** (`ui-11/`) and **Swiss Brutalist
+  Ticker** (`ui-12/`) — small bars with an expanded format
+- **Pulse** (`ui-13/`) — dan ruler, visualizer and pulses on the beat
+- **Course** (`ui-14/`) — density graph, live performance and marathons by stage
+- **Josh type shit v2** (`ui-15/`) — the dan over the map's picture, with its own
+  marathon mode (`marathon.js`)
+- Shared by the last three: `beat/` (beats and drops), `calc/` (the wait for a dan) and
+  `result/` (results screen)
 
 #### `graph/chart_renderer.js`
 Standalone canvas-based chart renderer. Injected into the WebView when the user
@@ -1081,14 +1069,18 @@ for saving.
 
 | File | Contents |
 |---|---|
+| `isor_rewrite_model.json` | ISOR Rewrite `4.0`: the frozen weights of the engine |
+| `celestial_ruler.json` | Monotonic rulers from ISOR's dan to the 35 Celestial slots |
 | `sr_means.json` | SR→DP calibration data: 20 general means (official-only recalibrated) + 4×20 per-skillset means, calibrated from 146 official maps |
 | `sr_means_7k.json` | SR means for the 15 7K tiers (0th–Stellium), general + per-skillset |
 | `celestial_profiles.json` | SR means for all 35 Celestial slots (7 tiers × 5 categories) with per-type overrides |
+| `signicial_ruler.json` | Knots of the smooth curve from ISOR's dan to the Signicial scale |
 | `signicial_profiles.json` | SR means for all 18 Signicial stages (I–Theta) with per-type overrides |
 | `shoegazer_profiles.json` | SR means for all 12 Shoegazer stages (1st–Tachyon) |
 | `ln_course_profiles.json` | SR means for 16 LN Course stages + OLS regression model for feature correction |
 | `family_profiles.json` | Per-family classifier parameters (signal weights, correction bounds) |
 | `role_scales.json` | Role aggregation weights for the MinaCalc path |
+| `skin_dimensions.json` | Size and zoom of every skin and format |
 
 </details>
 
@@ -1285,7 +1277,7 @@ flowchart TD
 ```
 
 ### Signicial
-18-stage system (I–XIV + 4 Extra Stages). Calibrated from Signicial Dan packs.
+18-stage system: Stages I to X, then Alpha to Theta. The table and the diagram are the Legacy engine's, calibrated from the Signicial Dan packs. On ISOR the stage comes straight from its own dan, through a smooth ruler that never goes down (`config/signicial_ruler.json`).
 
 | Stage Key     | Display Name | Subtitle (Stages I-X) | SR Mean | SR Range (Min – Max) | Overall MSD | Maps (n) |
 | ---------------| --------------| -----------------------| ---------| ----------------------| -------------| ----------|
@@ -1401,7 +1393,7 @@ flowchart TD
       Python ≥ 3.12, and the pip packages in <code>src/04_packaging_and_launch/requirements.txt</code><br><br>
       <b>WebView2 Runtime</b> (Windows), detected on start; get it from Microsoft if it is missing<br><br>
       <code>tools/bin/msd.exe</code>, the MinaCalc CLI, included in the repository<br><br>
-      <b>ffmpeg / ffprobe</b> for the audio visualizer, stored with Git LFS in <code>src/01_overlay_ui/ffmpeg/</code>; looked for next to the executable, then on PATH
+      <b>ffmpeg</b> for the audio visualizer, stored with Git LFS in <code>src/01_overlay_ui/ffmpeg/</code>; looked for next to the executable, then on PATH
     </td>
     <td width="50%" valign="top">
       <h4>Run it</h4>

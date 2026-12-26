@@ -176,6 +176,10 @@ class AnalysisResult:
     display_msd: Optional[dict] = None
     display_qsr: Optional[float] = None
     display_pending: bool = False      # MSD or QSR still on their way (extra_scores.py)
+    # which map this is, and at which rate: whoever shows it checks that it is still
+    # the selected one (the mod's name is in ``mod``)
+    md5: str = ""
+    mod_speed: float = 1.0
 
     def to_dict(self):
         return {
@@ -195,6 +199,8 @@ class AnalysisResult:
             "sr": round(self.sr, 3),
             "family": self.family,
             "mod": self.mod,
+            "md5": self.md5,
+            "mod_speed": self.mod_speed,
             "corrections": self.corrections,
             "nps": round(self.nps, 1),
             "peak_nps": round(self.peak_nps, 1),

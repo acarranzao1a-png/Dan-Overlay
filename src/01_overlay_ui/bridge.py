@@ -15,6 +15,7 @@ from events import (
     STAR_RATING, ANALYSIS_EXTRAS,
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
+from map_pace import PACE
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +316,7 @@ class OverlayBridge:
                     from PIL import Image
                     with Image.open(bg_path) as im:
                         if im.width > 960 or im.height > 540 or file_size > 180_000:
+                            im.draft("RGB", (960, 540))   # a 4K JPEG is read already reduced: 25 MB less for a moment
                             im = im.convert("RGB")
                             im.thumbnail((960, 540), Image.Resampling.BILINEAR)
                             buf = io.BytesIO()
@@ -373,7 +375,10 @@ class OverlayBridge:
 
     def _on_map_changed(self, map_info):
         self._bg_path = map_info.bg_path or ""
-        bg_data = self._encode_bg_data(map_info.bg_path) if map_info.bg_path else ""
+        # Going through the song list, the name goes now and the picture when the
+        # player stops: the page keeps the last one until then
+        hold = PACE.hold(map_info) if map_info.bg_path else 0.0
+        bg_data = self._encode_bg_data(map_info.bg_path) if map_info.bg_path and hold <= 0 else ""
 
         payload = {
             "type": "map_info",
@@ -392,6 +397,7 @@ class OverlayBridge:
             # True when a bg file exists even if it was too large to inline.
             # JS uses this to decide whether to fall back to the tosu endpoint.
             "has_bg": bool(map_info.bg_path),
+            "picture_due": hold > 0,        # it comes on its own (map_picture)
             "game": getattr(map_info, "game", "osu"),
         }
         with self._state_lock:
@@ -404,6 +410,22 @@ class OverlayBridge:
             if (self._last_envelope_payload or {}).get("md5") != map_info.md5:
                 self._last_envelope_payload = None
         self._send(payload)
+        if hold > 0:
+            late = threading.Timer(hold, self._send_picture, args=(payload, map_info.bg_path))
+            late.daemon = True
+            late.start()
+
+    def _send_picture(self, payload, path):
+        if payload is not self._last_map_payload:
+            return                              # another map is selected now
+        bg_data = self._encode_bg_data(path)
+        with self._state_lock:
+            if payload is not self._last_map_payload:
+                return
+            # for late pages too
+            self._last_map_payload = payload = {**payload, "bg_data": bg_data, "picture_due": False}
+        self._send({k: payload[k] for k in ("md5", "artist", "title", "version", "bg_data", "has_bg")}
+                   | {"type": "map_picture"})
 
     def _on_music_time(self, data):
         self._send({
@@ -421,6 +443,7 @@ class OverlayBridge:
             "preview": bool(data.get("preview", False)),
             "hits": data.get("hits"),
             "lazer": bool(data.get("lazer", False)),
+            "score_v2": bool(data.get("score_v2", data.get("lazer", False))),
             "results_ready": data.get("results_ready", True),
             "result_id": data.get("result_id", ""),
             # osu!: the play is paused now, and the song times it was paused at
@@ -463,6 +486,13 @@ class OverlayBridge:
         # result is an AnalysisResult dataclass — use its to_dict()
         payload = result.to_dict()
         with self._state_lock:
+            # finished just as another map, or the same one at another rate, was
+            # selected: its own result follows, and this one is not that map's
+            now = self._last_map_payload
+            if now and payload.get("md5") and (
+                    now.get("md5") != payload["md5"] or now.get("mod_label") != payload.get("mod")
+                    or abs(float(now.get("mod_speed") or 1) - float(payload.get("mod_speed") or 1)) > 1e-4):
+                return
             self._last_analysis_payload = payload
             self._last_status_payload = None
         self._send(payload)

@@ -186,6 +186,36 @@ class LiveSession:
         except ImportError:
             return "This copy was made without the window."
 
+    def reopen_window(self) -> bool:
+        """The same window, made again (window_doctor.py: it stayed black)."""
+        with self._mode_lock:
+            window = self._window
+            if window is None or self._hiding or self._stopping.is_set() or not self._want_window:
+                return False
+            self._hiding = True
+        self.bridge.detach_window(window)
+        try:
+            if window.x is not None:
+                self.runtime["window_at"] = (window.x, window.y)
+            window.destroy()
+        except Exception:  # noqa: BLE001
+            logger.exception("the window could not be opened again")
+            self._hiding = False
+            return False
+        return True
+
+    def redraw_window(self) -> dict:
+        """By hand, from the setup page: drawn in the next way, and remembered."""
+        if not platform_compat.IS_WINDOWS or self._window is None:
+            return dict(self.state(), status="error", message="The window is not open.")
+        import window_doctor
+        way = window_doctor.next_way(self.runtime.get("window_way_now") or window_doctor.current_way())
+        self.runtime["window_way"] = way
+        self.runtime.pop("window_ways", None)
+        platform_compat.save_prefs(window_draw=way, window_draw_for="")      # not seen working yet
+        threading.Timer(_SETTLE_DELAY_S, self.reopen_window).start()
+        return dict(self.state(), status="ok", way=way)
+
     # ── switching ────────────────────────────────────────────────────────────
 
     def _settle_soon(self):
@@ -272,9 +302,18 @@ class LiveSession:
             self._window = None           # it closes by itself: nothing to destroy
             self.request_stop()
 
+    def _without_webview(self) -> bool:
+        """Windows, where its WebView2 does not work: a browser's window."""
+        if not platform_compat.IS_WINDOWS:
+            return False
+        import window_doctor
+        return (self.runtime.get("window_way") or window_doctor.current_way()) == window_doctor.BROWSER
+
     def _run_window(self):
         if not platform_compat.IS_WINDOWS:
             return self._run_browser_window()
+        if self._without_webview():
+            return self._run_browser_window_windows()
         from overlay_host import open_window
         late = self._services_started
         try:
@@ -296,6 +335,35 @@ class LiveSession:
             hidden, self._hiding = self._hiding, False
         if not hidden:
             self.request_stop()
+
+    def _run_browser_window_windows(self):
+        """Fed by the server, like OBS: its pages have to be on.  Closing it closes the
+        program, as with the window it stands for."""
+        import app_window
+        import window_doctor
+        way = self.runtime.pop("window_way", None)
+        self.runtime["window_way_now"] = window_doctor.BROWSER
+        with self._mode_lock:
+            self._want_server = True
+            self._open_server()
+        end = "failed"
+        try:
+            end = app_window.open_window(self)
+        finally:
+            self._window = None
+        with self._mode_lock:
+            self._hiding = False
+        if end == "browser":
+            self.request_stop()
+        elif end == "failed" and not self._stopping.is_set():
+            window_doctor.browser_ends(self, False)
+            with self._mode_lock:
+                self._want_window = False
+            logger.info("no window could be opened (%s): the overlay opens as a page", way)
+            try:
+                platform_compat.open_url(self._server.url)
+            except Exception:  # noqa: BLE001
+                self.open_panel()
 
     def _run_browser_window(self):
         """Linux (app_window.py).  Closing its own window closes the program,
@@ -348,7 +416,8 @@ class LiveSession:
         from analysis_coordinator import AnalysisCoordinator
         from tosu_source import run as tosu_run
         self.runtime["coordinator"] = AnalysisCoordinator(bus)
-        threading.Thread(target=tosu_run, args=(bus, stop), daemon=True, name="tosu-source").start()
+        threading.Thread(target=tosu_run, args=(bus, stop), kwargs={"in_game": self._inside_the_game},
+                         daemon=True, name="tosu-source").start()
         try:
             try:
                 from etterna import run as etterna_run
@@ -389,6 +458,11 @@ class LiveSession:
             logger.info("engine check: %s", platform_compat.engine_check())
         except Exception:  # noqa: BLE001
             logger.warning("engine check failed", exc_info=True)
+
+    def _inside_the_game(self) -> bool:
+        """tosu's own overlay shows DanOverlay now (osu_clients.py)."""
+        server = self._server
+        return bool(server is not None and server.pages_on and server.hub.places()["tosu"])
 
     def _someone_watches(self) -> bool:
         server = self._server
@@ -454,7 +528,7 @@ class LiveSession:
         self._control = control
         self._want_window, self._want_server = bool(window), bool(server) or not window
         self._open_panel_at_start = open_panel
-        if not window or not platform_compat.IS_WINDOWS:
+        if not window or not platform_compat.IS_WINDOWS or self._without_webview():
             if not self._open_server(open_panel):
                 print("DanOverlay: port %s is already in use. Is DanOverlay already running?\n"
                       "Use --port to pick another one." % self.port, file=sys.stderr)

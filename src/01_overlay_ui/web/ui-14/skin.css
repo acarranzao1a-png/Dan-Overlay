@@ -5,11 +5,11 @@
 
    Normal     the estimated dan with its emblem (sublevel marks on it), the
               map, MSD / SR / BPM / length and the note density as you play.
-   Marathon   when the selected chart is a Reform marathon (course_data.py):
-              live accuracy of the stage being played, the level it is played
-              at, the clear ruler (96 / 97 / 98 / 100), the stage's density,
-              the four stages; between stages that stage's result; at the end
-              a results splash with every stage.
+   Live       while a map is played: its accuracy, the level it is played at, what is
+              missing for the next clear, and the density as the ground of the card.
+              A Reform marathon (course_data.py) has it cut in its stages, each with
+              its result, and the accuracy of the whole course in the header; at the
+              end a results splash with every stage.
 
    Sizes (the card; the window adds 6 px of padding on every side), the same
    for normal maps and marathons, so the box never changes with the map:
@@ -319,66 +319,65 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
   grid-template-areas: "map map map" "emb id stats" ". . .";
 }
 
-/* ── Marathon view: one centred column, a three-part main row ─────────── */
-.cx-cs { padding: 10px 18px; display: flex; flex-direction: column; }
-.cs-a { height: 14px; display: flex; justify-content: center; align-items: baseline; gap: 12px; }
-.cs-title { font: 900 12.5px/1 var(--disp); font-stretch: 125%; letter-spacing: 0.05em; white-space: nowrap; }
-.cs-b { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; margin-top: 4px; transition: opacity 0.18s ease, transform 0.18s ease; }
+/* ── Live view: a line, emblem | accuracy | verdict, and the density as the
+   ground of the card, from border to border ─────────────────────────────── */
+.cs-a { position: absolute; left: 20px; right: 20px; top: 14px; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.cs-title { flex: none; font: 900 12px/1.1 var(--disp); font-stretch: 125%; letter-spacing: 0.05em; }
+.cs-sub { flex: 1; min-width: 0; font: 600 11.5px/1.1 var(--text); color: var(--dim); overflow: clip; overflow-clip-margin: 6px; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.cs-tag { flex: none; display: flex; gap: 8px; font: 800 10.5px/1.1 var(--mono); }
+.cs-tag:empty { display: none; }
+.cs-tag .cx-mod { font-weight: 800; color: #f4f6fb; }
+.cs-tag .cx-mod[data-mod="DT"] { color: #ffc24a; }
+.cs-tag .cx-mod[data-mod="NC"] { color: #d3b0ff; }
+.cs-tag .cx-mod[data-mod="HT"] { color: #7be9f8; }
+.cs-time { flex: none; font: 800 11.5px/1.1 var(--mono); color: var(--ink); }
+.cs-b { position: absolute; left: 20px; right: 20px; top: 31px; height: 72px; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 210px minmax(0, 1fr); align-items: center; transition: opacity 0.18s ease, transform 0.18s ease; }
 .cs-b.cx-out { transform: translateY(4px); }
-.cs-b .cx-embwrap { --e: 52px; justify-self: center; }
-.cs-mid { text-align: center; min-width: 220px; }
-.cs-acc { font: 900 34px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.cs-acc small { font-size: 15px; color: var(--dim); margin-left: 2px; }
-.cs-perf { font: 800 10px/1 var(--disp); font-stretch: 118%; letter-spacing: 0.12em; margin-top: 5px; color: var(--ink); white-space: nowrap; }
-.cs-right { justify-self: center; text-align: center; }
-.cs-verdict { font: 900 13px/1.1 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; min-height: 15px; white-space: nowrap; }
+.cs-b .cx-embwrap { --e: 60px; justify-self: center; }
+.cs-mid { text-align: center; white-space: nowrap; }
+.cs-acc { font: 900 42px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.cs-acc small { font-size: 17px; color: var(--dim); margin-left: 2px; }
+.cs-perf { font: 800 10.5px/1 var(--disp); font-stretch: 118%; letter-spacing: 0.12em; margin-top: 6px; color: var(--ink); }
+.cs-right { justify-self: center; text-align: center; white-space: nowrap; }
+.cs-verdict { font: 900 16px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; }
 .cs-verdict.bad { color: var(--fail); }
 .cs-verdict.none { color: var(--mute); }
-.cs-right .cx-k { margin-top: 5px; font-size: 8px; }
-
-.cs-ruler { position: relative; height: 16px; margin-top: 4px; }
-.cs-ruler .track { position: absolute; left: 0; right: 0; top: 4px; height: 3px; background: rgba(255, 255, 255, 0.08); }
-.cs-ruler .fill { position: absolute; left: 0; top: 4px; height: 3px; width: 0; background: linear-gradient(90deg, var(--stops)); }
-.cs-ruler .fill.under { background: var(--fail); }
-.cs-ruler .tk { position: absolute; top: 1px; height: 7px; width: 1px; background: rgba(255, 255, 255, 0.3); }
-.cs-ruler .tl { position: absolute; top: 10px; transform: translateX(-50%); font: 800 7px var(--mono); letter-spacing: 0.1em; color: var(--mute); transition: color 0.3s; }
-.cs-ruler .tl.hit { color: var(--ink); }
-.cs-ruler .mk { position: absolute; top: -1px; width: 2px; height: 11px; background: #fff; box-shadow: 0 0 8px #fff; transform: translateX(-1px); opacity: 0; }
-
-.cs-graph { position: relative; height: 26px; margin-top: 4px; }
-.cs-graph canvas { display: block; width: 100%; height: 100%; transition: opacity 0.2s ease; }
-
-.cs-stages { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 12px; margin-top: 5px; }
-.sg .bar { display: block; height: 2px; background: rgba(255, 255, 255, 0.09); position: relative; overflow: hidden; }
-.sg .bar b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, var(--stops)); }
-.sg .t { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; font: 800 9px var(--mono); color: var(--mute); white-space: nowrap; }
-.sg .t i { font-style: normal; font-size: 8px; letter-spacing: 0.1em; }
-.sg.live .t { color: var(--ink); }
-.sg.live .n::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--a); margin-right: 5px; vertical-align: 1px; animation: cxBlink 1.2s ease-in-out infinite; }
+.cs-verdict:not(.bad):not(.none):not(.cx-grad) { color: var(--ink); }
+.cs-right .cx-k { margin-top: 7px; font-size: 9.5px; letter-spacing: 0.06em; min-height: 1em; }
+.cs-graph { position: absolute; left: 0; right: 0; bottom: 0; height: 68px; }
+.cs-graph canvas { display: block; width: 100%; height: 100%; }
+/* each stage's number and result, on its piece of the ground */
+.cs-stages { position: absolute; left: 0; right: 0; bottom: 8px; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); font: 800 10px/1 var(--mono); color: var(--mute); }
+.cs-stages:empty { display: none; }
+.sg { display: flex; justify-content: center; align-items: baseline; gap: 6px; white-space: nowrap; }
+.sg i { font-style: normal; opacity: 0.7; }
+.sg .v:empty { display: none; }
+.sg .v .pz { margin-left: 5px; font-weight: 800; }
+.sg.done { color: var(--ink); }
+.sg.done.fail { color: var(--fail); }
+.sg.live { color: var(--ink); }
+.sg.live i { opacity: 1; }
+.sg.live::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--a); align-self: center; animation: cxBlink 1.2s ease-in-out infinite; }
 @keyframes cxBlink { 50% { opacity: 0.25; } }
-.sg.done .t { color: var(--ink); }
-.sg.done.clear i { color: var(--a); }
-.sg.done.fail .t, .sg.done.fail i { color: var(--fail); }
-.sg.done.fail .bar b { background: var(--fail); }
 
-/* wide marathon layout (L): the same rows with room to breathe */
-.cx-hud.expanded .cx-cs { padding: 16px 22px 14px; }
-.cx-hud.expanded .cs-a { height: 34px; display: block; text-align: center; }
-.cx-hud.expanded .cs-title { font-size: 18px; display: inline-block; }
-.cx-hud.expanded .cs-a .cx-k { margin-top: 7px; }
-.cx-hud.expanded .cs-b { height: 92px; margin-top: 8px; }
-.cx-hud.expanded .cs-b .cx-embwrap { --e: 70px; }
-.cx-hud.expanded .cs-acc { font-size: 46px; }
-.cx-hud.expanded .cs-acc small { font-size: 20px; }
-.cx-hud.expanded .cs-perf { font-size: 11px; margin-top: 8px; }
-.cx-hud.expanded .cs-verdict { font-size: 15px; min-height: 17px; }
-.cx-hud.expanded .cs-right .cx-k { margin-top: 7px; font-size: 9px; }
-.cx-hud.expanded .cs-ruler { height: 22px; margin-top: 10px; }
-.cx-hud.expanded .cs-ruler .tk { height: 9px; }
-.cx-hud.expanded .cs-ruler .tl { top: 14px; font-size: 7.5px; }
-.cx-hud.expanded .cs-graph { height: 62px; margin-top: 8px; }
-.cx-hud.expanded .cs-stages { margin-top: 10px; gap: 14px; }
-.cx-hud.expanded .sg .t { margin-top: 6px; font-size: 10px; }
+/* in a drop the picture is sharp and bright: the letters with a gradient have no
+   shadow of their own */
+.cx-hud.covered :is(.cs-title, .cs-verdict).cx-grad { filter: drop-shadow(0 0 1px rgba(5, 10, 24, 0.95)) drop-shadow(0 1px 3px rgba(5, 10, 24, 0.9)); }
+
+/* wide (L): the same, with room to breathe */
+.cx-hud.expanded .cs-a { left: 24px; right: 24px; top: 20px; gap: 12px; }
+.cx-hud.expanded .cs-title { font-size: 15px; }
+.cx-hud.expanded :is(.cs-sub, .cs-time) { font-size: 13px; }
+.cx-hud.expanded .cs-tag { font-size: 12px; }
+.cx-hud.expanded .cs-b { left: 24px; right: 24px; top: 52px; height: 122px; grid-template-columns: minmax(0, 1fr) 252px minmax(0, 1fr); }
+.cx-hud.expanded .cs-b .cx-embwrap { --e: 88px; }
+.cx-hud.expanded .cs-acc { font-size: 54px; }
+.cx-hud.expanded .cs-acc small { font-size: 22px; }
+.cx-hud.expanded .cs-perf { font-size: 12.5px; margin-top: 10px; }
+.cx-hud.expanded .cs-verdict { font-size: 15.5px; }
+.cx-hud.expanded .cs-right .cx-k { margin-top: 9px; font-size: 10.5px; }
+.cx-hud.expanded .cs-graph { height: 122px; }
+.cx-hud.expanded .cs-stages { bottom: 12px; font-size: 11.5px; }
 
 /* ── Results splash: overall on the left, every stage on the right ────── */
 .cx-fin {
@@ -425,12 +424,14 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
 .cx-hud.expanded .fr .cx-emb { --e: 30px; order: -1; margin-bottom: 2px; }
 .cx-hud.expanded .fr .s { order: -2; }
 
+/* Settings > Estimated Performance off: how it went, without any dan */
+html[data-result-perf="off"] :is(#fin-wrap, #fin-p, .fr .cx-emb, .fr .pl) { display: none; }
+
 /* pauses: forbidden in Dan courses, shown in red wherever they count */
 .pz { color: var(--fail); }
 .nm-pz { font: 800 10px var(--mono); margin: 0 auto 0 5px; }
 .nm-pz:empty { display: none; }
 .pz.blink { animation: cxBlink 0.9s ease-in-out infinite; }
-.sg .t i.pz { color: var(--fail); margin-left: 3px; }
 .fr .s { position: relative; }
 .fr .s b.pz { position: absolute; left: 12px; top: -5px; font-size: 7px; letter-spacing: 0; }
 .fin-v #fin-z { color: var(--dim); }

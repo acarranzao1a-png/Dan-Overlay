@@ -38,6 +38,7 @@
     ".om-s{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:4px;border-radius:7px;background:var(--up2)}" +
     ".om-s button{min-height:42px;padding:0 8px;border-radius:5px;font:inherit;font-size:.9375rem;font-weight:700;color:var(--dim);background:none;border:0;cursor:pointer;transition:background .15s,color .15s}" +
     ".om-s button:hover{color:var(--ink)}.om-s [aria-pressed=true],.om-s [aria-pressed=true]:hover{background:var(--a);color:var(--on)}" +
+    ".om-lad button{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0}.om-lad img{width:26px;height:26px;object-fit:contain}.om-lad [aria-pressed=true]{background:var(--up);color:var(--ink);box-shadow:inset 0 0 0 2px var(--a)}.om-lad [aria-pressed=true]:hover{background:var(--up);color:var(--ink)}" +
     ".om-h{min-height:1.3em;margin-top:7px;font-size:.8438rem;line-height:1.35;color:var(--dim)}.om-e{color:var(--err);font-size:.9375rem}" +
     ".om-h b{color:var(--ink);font-variant-numeric:tabular-nums}" +
     ".om-pv{display:grid;gap:9px}.om-pv-top{display:flex;align-items:center;justify-content:space-between;gap:12px}" +
@@ -60,6 +61,7 @@
     ".om-row input[type=range]:hover::-webkit-slider-thumb,.om-row input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 5px color-mix(in oklab,var(--a) 35%,transparent)}" +
     ".om-row input[type=range]:hover::-moz-range-thumb,.om-row input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 5px color-mix(in oklab,var(--a) 35%,transparent)}" +
     ".om-row input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}" +
+    ".om .om-row select{width:auto;min-width:118px;height:36px;margin:-6px 0}" +
     ".om-look{gap:18px}.om-row output{color:var(--ink)}" +
     // which sizes move together (look-options.js, linker)
     ".om-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.om-links>span{font-size:.9375rem;font-weight:650}" +
@@ -196,6 +198,25 @@
       if (note) box.appendChild(el("p", "om-h", note));
       return box;
     }
+    // The dan scale, each with its sign: those of the engine in use.  One for the
+    // window, OBS and tosu, as the look settings
+    function ladder(skin) {
+      if (!look || !LookOptions.hasLadders(skin)) return null;
+      var list = LookOptions.ladders(look.engine === "legacy" ? "legacy" : "isor"), box = el("div"), seg = el("div", "om-s om-lad"), cur = list[0];
+      list.forEach(function (l) { if (l[0] === look.danLadder) cur = l; });
+      box.appendChild(el("span", "om-l", "Dan scale"));
+      seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Dan scale");
+      list.forEach(function (l) {
+        var b = el("button"), img = el("img");
+        b.type = "button"; b.title = l[3]; b.setAttribute("aria-pressed", String(l === cur)); b.setAttribute("data-k", "ladder" + l[0]);
+        if (l[2]) { img.src = l[2]; img.alt = ""; b.appendChild(img); }
+        b.appendChild(el("span", "", l[1]));
+        b.onclick = function () { look.danLadder = l[0]; saveLook("danLadder"); draw(); };
+        seg.appendChild(b);
+      });
+      box.appendChild(seg); box.appendChild(el("p", "om-h", cur[3]));
+      return box;
+    }
     // The overlay's own settings for the skin OBS shows (the window uses the
     // same ones): saved a moment after the last move, every page follows.
     var look = null, lookTimer = null, lookChanged = {};
@@ -212,6 +233,7 @@
       if (!wide) box.appendChild(el("span", "om-l", "Look"));
       // look-options.js: only what does something in this skin (and format)
       // the sizes that move together, over the first of them (under the columns in the panel)
+      var needy = [];             // switches that are a part of another one
       var sliders = {}, sizes = LookOptions.sizes(skin), from = null, links = null;
       if (sizes.length > 1) {
         links = el("div", "om-links");
@@ -225,13 +247,19 @@
         var row = el("label", "om-row");
         row.appendChild(el("span", "", o[1]));
         if (hint) row.title = hint;
-        if (o[2] === null) {
+        if (o[7] && o[7].choices) {
+          var pick = el("select"); pick.setAttribute("aria-label", o[1]);
+          o[7].choices.forEach(function (c) { var t = el("option", "", c[1]); t.value = c[0]; t.selected = c[0] === value; pick.appendChild(t); });
+          pick.onchange = function () { look[key] = pick.value; saveLook(key); };
+          row.appendChild(pick);
+        } else if (o[2] === null) {
           var sw = el("button", "om-sw"); sw.type = "button"; sw.setAttribute("role", "switch");
           sw.setAttribute("aria-checked", String(!!value)); sw.setAttribute("aria-label", o[1]);
           sw.onclick = function () {
             look[key] = sw.getAttribute("aria-checked") !== "true";
-            sw.setAttribute("aria-checked", String(look[key])); saveLook(key);
+            sw.setAttribute("aria-checked", String(look[key])); saveLook(key); needs();
           };
+          if (o[7] && o[7].needs) needy.push([o[7].needs, sw, row]);
           row.appendChild(sw);
         } else {
           var out = el("output", "", String(Math.round(value)));
@@ -254,6 +282,10 @@
         }
         (!wide ? box : o[2] === null ? marks : bars).appendChild(row);
       });
+      function needs() {
+        needy.forEach(function (n) { var off = look[n[0]] === false; n[1].disabled = off; n[2].style.opacity = off ? ".4" : ""; });
+      }
+      needs();
       if (wide) { box.appendChild(bars); if (links) box.appendChild(links); box.appendChild(marks); }
       else box.appendChild(el("p", "om-h", "The same settings as the window's."));
       return box;
@@ -382,10 +414,14 @@
         main.appendChild(pv); main.appendChild(top);
         if (!own) host.appendChild(main);
         // before the skins: after them it was too far down to be found
-        fine.appendChild(lookBox); host.appendChild(fine); host.appendChild(skinsBox);
+        fine.appendChild(lookBox); host.appendChild(lad); host.appendChild(fine); host.appendChild(skinsBox);
       }
       var skin = state.options.skin === "app" ? appSkin : state.options.skin;
-      top.textContent = ""; lookBox.textContent = "";
+      top.textContent = ""; lookBox.textContent = ""; lad.textContent = "";
+      var scale = ladder(skin);
+      lad.hidden = !scale;
+      if (scale) lad.appendChild(scale);
+      if (held) { var same = lad.querySelector('[data-k="' + held + '"]'); if (same) same.focus(); }
       markSkins();
       if (!own) {
         ["background", "show", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) top.appendChild(s); });
@@ -398,6 +434,7 @@
       noteFine();
     }
 
+    var lad = el("div");
     var top = el("div", "om"), lookBox = el("div"), chart = el("div", "om-chart");
     (function () {
       var btn = el("button", "om-btn", "Make the chart"), note = el("p", "om-h",
@@ -427,6 +464,8 @@
       top.lastChild.appendChild(sizeHint(skin));
       var show = segment("show");
       if (show) top.appendChild(show);
+      var scale = ladder(skin);
+      if (scale) top.insertBefore(scale, top.children[1] || null);
       syncPreview();
       if (look) lookBox.appendChild(lookSection(skin));
     }

@@ -1,4 +1,5 @@
-# app_window.py — "The window" on Linux.
+# app_window.py — "The window" on Linux, and on Windows where WebView2 does not work
+# (window_doctor.py: there, the browser's app window).
 #
 # Its window is a process of its own (qt_window.py, carried by the build) that
 # shows the pages of the local server.  A copy without Qt in it, or a computer
@@ -26,16 +27,18 @@ WINDOW_FLAG = "--window-process"          # main.py hands it to qt_window.main()
 
 _BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
              "brave-browser", "brave", "microsoft-edge", "microsoft-edge-stable", "vivaldi")
+# Windows writes where each program is
+_BROWSERS_WINDOWS = ("chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "chromium.exe")
 # A browser that hands the page to a copy already running exits at once.
 _HANDED_OFF_S = 2.0
 
 
 def has_display() -> bool:
-    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return platform_compat.IS_WINDOWS or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def has_own_window() -> bool:
-    if os.environ.get("DANOVERLAY_BROWSER", "").strip():
+    if platform_compat.IS_WINDOWS or os.environ.get("DANOVERLAY_BROWSER", "").strip():
         return False                      # someone asks for that browser
     try:
         return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None
@@ -46,11 +49,29 @@ def has_own_window() -> bool:
 def find_browser() -> list[str] | None:
     custom = os.environ.get("DANOVERLAY_BROWSER", "").strip()
     if custom:
-        return custom.split()
+        return [custom] if os.path.isfile(custom) else custom.split()
+    if platform_compat.IS_WINDOWS:
+        return _find_browser_windows()
     for name in _BROWSERS:
         path = shutil.which(name)
         if path:
             return [path]
+    return None
+
+
+def _find_browser_windows() -> list[str] | None:
+    import winreg
+    for name in _BROWSERS_WINDOWS:
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+                try:
+                    with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\%s" % name, 0,
+                                        winreg.KEY_READ | view) as key:
+                        path = os.path.expandvars(str(winreg.QueryValueEx(key, "")[0])).strip('"')
+                except OSError:
+                    continue
+                if os.path.isfile(path):
+                    return [path]
     return None
 
 
@@ -194,10 +215,17 @@ def _open_browser(session, server) -> bool:
     if not browser:
         return False
     w, h = _size()
+    if platform_compat.IS_WINDOWS:           # --window-size counts its frame and title too
+        w, h = w + 16, h + 39
     profile = platform_compat.settings_dir() / "window"
+    if platform_compat.IS_WINDOWS:           # a browser's profile does not travel with the user
+        profile = Path(os.environ.get("LOCALAPPDATA") or profile.parent) / "DanOverlay" / "window-browser"
     profile.mkdir(parents=True, exist_ok=True)
     cmd = browser + ["--app=%s?app=1" % server.url, "--user-data-dir=%s" % profile,
                      "--window-size=%d,%d" % (w, h), "--no-first-run", "--no-default-browser-check",
+                     # nothing of its own over the overlay (its offer to restore the last
+                     # time; the one to translate is turned off in the pages)
+                     "--hide-crash-restore-bubble",
                      "--class=DanOverlay"]
     started = time.monotonic()
     try:
@@ -208,11 +236,18 @@ def _open_browser(session, server) -> bool:
         logger.warning("the window could not be opened: %s", exc)
         return False
     session.window_opened(AppWindow(proc), external=True)
+    if platform_compat.IS_WINDOWS:
+        threading.Timer(_HANDED_OFF_S + 1, lambda: proc.poll() is None and _tell_doctor(session)).start()
     proc.wait()
     if time.monotonic() - started < _HANDED_OFF_S and not session.hiding_window:
         logger.warning("the browser closed at once (%s): no window", browser[0])
         return False
     return True
+
+
+def _tell_doctor(session) -> None:
+    import window_doctor
+    window_doctor.browser_ends(session, True)
 
 
 def open_window(session) -> str:

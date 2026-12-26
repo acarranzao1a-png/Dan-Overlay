@@ -6,10 +6,11 @@
  *
  *   key, label, min, max, step, value it starts with, skins, more
  *
- * A switch has null as min, max and step.  A skin with a "w" ("5w") has the
+ * A switch has null as min, max and step; a choice too, and more.choices: [[value, label]].  A skin with a "w" ("5w") has the
  * option in its wide format only.  more.map: it needs the map's picture (not
  * shown for "Text only");  more.hint: a line under the label;  more.size: it is
- * a size, [a, b] for a + b * value, that can move together with the skin's others. */
+ * a size, [a, b] for a + b * value, that can move together with the skin's others;
+ * more.needs: the switch it is a part of (with that one off it does nothing). */
 (function (root) {
   "use strict";
   var GREEK = "Shown from Alpha Dan up and in the other modes";
@@ -31,12 +32,17 @@
     ["j2Bright", "Background brightness", 0, 100, 1, 100, "15", { map: 1 }],
     ["j2Pulse", "Logo pulse", null, null, null, false, "15", { music: 1 }],
     ["j2PulseBg", "Background pulse", null, null, null, false, "15", { music: 1, map: 1 }],
+    ["j2Drop", "Drop effect", null, null, null, "off", "15", { music: 1, hint: "What the picture does where the song drops", choices: [["off", "Off"], ["prism", "Prism"], ["melt", "Melt"], ["glass", "Glass"]] }],
+    ["j2Marathon", "Marathon mode", null, null, null, true, "15", { hint: "While playing a marathon: your accuracy and a ring with its songs; at the end, the total and each song" }],
     ["showGraph", "Density graph", null, null, null, true, "14"],
+    ["resultFx", "Results screen", null, null, null, true, "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", { hint: "How it went, at the end of each map" }],
+    ["resultPerf", "Estimated performance", null, null, null, true, "13 14", { needs: "resultFx", hint: "On the results screen: the map's dan and the level you played at" }],
+    ["livePerf", "Live performance", null, null, null, true, "14", { hint: "Accuracy and level while playing any map; off: only marathons" }],
     ["pulseBeat", "Beat pulse", null, null, null, true, "13 14"],
     ["pulseBars", "Audio visualizer", null, null, null, true, "13"],
     ["pulseBg", "Background pulse", null, null, null, true, "13 14", { map: 1 }],
     ["pulseBgPower", "Background pulse strength", 0, 100, 5, 50, "13 14 15", { map: 1, music: 1 }],
-    ["dropFx", "Drop sparks", null, null, null, true, "13 14"],
+    ["dropFx", "Drop effect", null, null, null, true, "13 14", { hint: "The card tenses and hits where the song drops" }],
     ["pulseOffset", "Sync offset (ms)", -250, 250, 5, 0, "13 14 15", { music: 1 }],
     ["ui6_no_vignette", "Hide vignette background", null, null, null, false, "6"],
     ["ui6_simple_mode", "Solid colors", null, null, null, false, "6"],
@@ -44,6 +50,15 @@
     ["displayMetric", "Difficulty metric", null, null, null, "both", "1 2 3 4w 5w 6w 7 8w 9 10w 11w 12w 13 14 15", { window: 1 }],
     ["reduceMotion", "Reduce motion", null, null, null, false, "13 14 15"],
   ];
+  // The dan scales each engine gives, with a level of each as its sign.  Every page and
+  // menu offers them from here (the setting danLadder)
+  var LADDERS = [
+    ["reform", "Reform", "/ui-13/emblems/epsilon.png", "Dan Reform: 1st to 10th, Alpha to Kappa"],
+    ["celestial", "Celestial", "/result/emblems/singularity.webp", "Celestial: Beginner to Singularity"],
+    ["signicial", "Signicial", "/result/emblems/sig-10.webp", "Dan Signicial: 1st to 10th, Alpha to Theta, with its own logos"],
+    ["shoegazer", "Shoegazer", "", "Shoegazer: 1st to 10th, Luminal and Tachyon"],
+  ];
+  function ladders(engine) { return LADDERS.filter(function (l) { return l[0] !== "shoegazer" || engine === "legacy"; }); }
   function where(row, skin) {
     var list = row[6].split(" ");
     return list.indexOf(String(skin)) !== -1 ? "all" : list.indexOf(skin + "w") !== -1 ? "wide" : "";
@@ -86,6 +101,8 @@
     return box;
   }
   root.LookOptions = {
+    ladders: ladders,
+    hasLadders: function (skin) { return String(skin) !== "7"; },        // it only shows the star rating
     sizes: sizes, resize: resize, linker: linker,
     rows: ROWS,
     find: find,

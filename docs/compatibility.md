@@ -4,8 +4,10 @@ DanOverlay can show its skins anywhere a web page can be shown: an OBS
 **Browser source**, the **tosu** overlay system (including tosu's in-game
 overlay on Windows), or a normal browser tab. The same program runs on
 **Windows and Linux**, and the estimation engine is exactly the same one the
-window uses: nothing in ISOR, Legacy, `config/` or the MinaCalc/QSR binaries'
-behaviour was changed for this.
+window uses.
+
+To connect tosu, OBS or the window step by step, with pictures, see the
+[guide](../src/01_overlay_ui/web_compat/README.md). This page has the details.
 
 ## How it works
 
@@ -102,9 +104,10 @@ The desktop window keeps them.
 
 | | Command |
 |---|---|
-| Windows, window + server (default) | `DanOverlay.exe` |
+| Windows, as chosen in the setup page (no window at first) | `DanOverlay.exe` |
+| Windows, with the window | `DanOverlay.exe --window` |
 | Windows, no window | `DanOverlay.exe --no-window` |
-| Linux | `./DanOverlay-<version>-linux-x64` |
+| Linux | `./DanOverlay` |
 | From source | `python src/01_overlay_ui/main.py [--no-window]` |
 
 With no option, a launch follows the setup page's choice (Windows default:
@@ -197,14 +200,14 @@ Which distributions work, and from which version, is in
   tosu" rests at about 30 MB instead of about 90; what is needed comes back by
   itself. Without swap, or with it on a hard disk, only the program's code leaves
   the memory. `DANOVERLAY_PAGE_OUT=0` turns it off, `1` forces it.
-* The audio visualizer uses the system `ffmpeg` when installed.
-* Etterna's automatic bridge installation is Windows-only, as before.
+* The audio visualizer, and the pulses that follow the audio, use the system `ffmpeg`:
+  the download does not carry one.
+* Etterna is looked for in `~/.etterna*`, portable folders and Wine, and its themes
+  are bridged by themselves when the folder can be written.
 * Build on an older distribution (for example Ubuntu 22.04) so the executable
   runs on Ubuntu/Pop!_OS 22.04+, Debian 12+, Fedora/Nobara, Arch/CachyOS and
-  Mint 21+: an executable runs on the glibc it was built with or newer. The
-  workflow `.github/workflows/build-linux.yml` (started by hand) builds inside
-  an Ubuntu 22.04 container with Python 3.13 and current Rust. A build made on
-  WSL with Ubuntu 26.04 needs glibc 2.38 (Ubuntu 24.04, Mint 22, Fedora 39,
+  Mint 21+: an executable runs on the glibc it was built with or newer. A build
+  made on WSL with Ubuntu 26.04 needs glibc 2.38 (Ubuntu 24.04, Mint 22, Fedora 39,
   Debian 13 or newer). `build_linux.sh` prints the oldest glibc the result runs
   on, and stops when a library would ask for more than 2.38.
 * The window needs Qt's system libraries on the building computer: the script

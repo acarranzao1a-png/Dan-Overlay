@@ -1,5 +1,5 @@
 # Exact versions the Windows build is made with (the ones of the local .venv).
-# GitHub's build installs these first, so its exe is the same as one built here.
+# Install these first to make the same exe on another PC.
 altgraph==0.17.5
 bottle==0.13.4
 certifi==2026.2.25

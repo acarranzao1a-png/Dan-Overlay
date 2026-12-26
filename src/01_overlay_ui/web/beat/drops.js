@@ -1,25 +1,26 @@
-/* The drops of the song: a puff of dots from the bottom edge.  A short burst
- * that brakes at once, then the dots float up slowly and fade.  Shared by Pulse
- * (ui-13) and Course (ui-14).
+/* The drops of the song, and the puff of dots of a result that lands.  Shared by
+ * Pulse (ui-13), Course (ui-14) and Josh type shit v2 (ui-15).
  *
- *   const drops = Drops.create({ before, look, offsetMs, onDrop, wake })
- *   drops.setChart(p)     the chart's timeline (__danSkinCourse), or null
- *   drops.setAudio(p)     the song's energy (__danSkinEnvelope)
- *   drops.step(ms, play)  once per frame: the song's time, and if it is a play
- *   drops.active()        dots in the air: the skin's loop has to go on
- *   drops.fire(strength)  a drop now;  drops.pop(x, y, r): a small one, anywhere
+ *   Drops.plan(p, audio)  where the song drops: [{ ms, s }]
+ *       p: the chart's timeline (__danSkinCourse);  audio: { energy, step }
+ *       (__danSkinEnvelope), or null until the song is heard
+ *   Drops.heard(clock)    the song sounds: in a play, and with the preview of the menus
+ *
+ *   const drops = Drops.create({ before, look, wake })
+ *   drops.pop(x, y, r)    the puff;  drops.fade(): away, softly
+ *   drops.step()          once per frame;  drops.active(): dots in the air
  *
  * Where: the mapper marks the loud parts (kiai), and osu! fires where each one
  * starts.  Few charts have them, so the others are searched: the bars where the
  * song's energy and the notes jump together (find()).
- * Settings > Music > Drop Sparks.  The canvas has no memory while it is empty.
+ * What the skins do there: drop-act.js (13, 14) and ../ui-15/drop.js.
+ * The canvas has no memory while it is empty.
  */
 (function (root) {
   "use strict";
   const html = document.documentElement;
-  const MIN_GAP_MS = 4000, LATE_MS = 260;
+  const MIN_GAP_MS = 4000;
   const moves = () => !html.classList.contains("reduce-motion");
-  const allowed = () => html.dataset.dropFx !== "off" && moves();
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   // ── where the song drops ─────────────────────────────────────────────────
@@ -65,6 +66,10 @@
     return out.map((o) => o.ms).sort((a, b) => a - b);
   }
 
+  // the song sounds, and nothing covers the card (the results, 7) nor moves it by
+  // hand (the editor, 1)
+  const heard = (clock) => clock.playing && clock.state !== 7 && clock.state !== 1;
+
   function plan(p, audio) {
     if (!p || !p.available) return [];
     const usable = (list) => {
@@ -79,32 +84,29 @@
     const marked = usable((Array.isArray(p.kiai) ? p.kiai : []).map((k) => ({ ms: +k[0], s: 1 })));
     if (marked.length) return marked;
     // until the song is decoded: the sharp jumps of density alone (course_data.py)
-    const heard = find(p, audio);
-    return usable((heard.length ? heard : Array.isArray(p.drops) ? p.drops : []).map((ms) => ({ ms: +ms, s: 0.85 })));
+    const found = find(p, audio);
+    return usable((found.length ? found : Array.isArray(p.drops) ? p.drops : []).map((ms) => ({ ms: +ms, s: 0.85 })));
   }
 
   // ── the dots ─────────────────────────────────────────────────────────────
   // One small picture per colour, drawn at every size: no gradient per frame
   const sprites = new Map();
-  function sprite(color, soft) {
-    const key = color + (soft ? "~" : "");
-    let s = sprites.get(key);
+  function sprite(color) {
+    let s = sprites.get(color);
     if (s) return s;
     if (sprites.size > 24) sprites.clear();
     s = document.createElement("canvas");
     s.width = s.height = 48;
     const g = s.getContext("2d"), q = g.createRadialGradient(24, 24, 0, 24, 24, 24);
-    if (soft) { q.addColorStop(0, "rgba(0,0,0,1)"); q.addColorStop(0.45, "rgba(0,0,0,.36)"); q.addColorStop(1, "rgba(0,0,0,0)"); }
-    else { q.addColorStop(0, "#000"); q.addColorStop(0.34, "#000"); q.addColorStop(0.42, "rgba(0,0,0,.28)"); q.addColorStop(1, "rgba(0,0,0,0)"); }
+    q.addColorStop(0, "#000"); q.addColorStop(0.34, "#000"); q.addColorStop(0.42, "rgba(0,0,0,.28)"); q.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = q; g.fillRect(0, 0, 48, 48);
     g.globalCompositeOperation = "source-in";
     g.fillStyle = color; g.fillRect(0, 0, 48, 48);
-    sprites.set(key, s);
+    sprites.set(color, s);
     return s;
   }
-  const PUFFS = [[0.5, 48, 0, 1], [0.2, 29, 0.09, 0.8], [0.8, 29, 0.09, 0.8]];   // x, dots, delay, height
 
-  function create({ before, look, offsetMs, onDrop, wake }) {
+  function create({ before, look, wake }) {
     const cv = document.createElement("canvas");
     cv.className = "drop-sparks";
     cv.setAttribute("aria-hidden", "true");
@@ -112,16 +114,15 @@
     cv.hidden = true;
     before.before(cv);
     const ctx = cv.getContext("2d");
-    let list = [], last = null, dots = [], lights = [], W = 0, H = 0, D = 1, L = 0, T = 0, chart = null, audio = null;
+    let dots = [], W = 0, H = 0, D = 1, L = 0, T = 0;
 
-    // area: the part of the card that is needed ([left, top, right, bottom]);  none: all of it
+    // area: the part of the card that is needed ([left, top, right, bottom])
     function open(area) {
-      if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; dots = []; lights = []; }
+      if (leaving) { leaving.onfinish = null; leaving.cancel(); leaving = null; dots = []; }
       const host = cv.parentElement, d = Math.min(2, root.devicePixelRatio || 1);
       const same = !cv.hidden && W === host.clientWidth && H === host.clientHeight && D === d;
       W = host.clientWidth; H = host.clientHeight; D = d;
-      let l = 0, t = 0, r = W, b = H;
-      if (area) { l = Math.max(0, Math.floor(area[0])); t = Math.max(0, Math.floor(area[1])); r = Math.min(W, Math.ceil(area[2])); b = Math.min(H, Math.ceil(area[3])); }
+      let l = Math.max(0, Math.floor(area[0])), t = Math.max(0, Math.floor(area[1])), r = Math.min(W, Math.ceil(area[2])), b = Math.min(H, Math.ceil(area[3]));
       if (same) { l = Math.min(l, L); t = Math.min(t, T); r = Math.max(r, L + cv.width / D); b = Math.max(b, T + cv.height / D); }      // with what is already in the air
       const w = Math.round((r - l) * D), h = Math.round((b - t) * D);
       if (same && l === L && t === T && w === cv.width && h === cv.height) return;
@@ -129,7 +130,7 @@
       Object.assign(cv.style, { left: `${l}px`, top: `${t}px`, width: `${w / D}px`, height: `${h / D}px` });
       cv.hidden = false;
     }
-    function close() { dots = []; lights = []; cv.width = cv.height = 0; cv.hidden = true; }
+    function close() { dots = []; cv.width = cv.height = 0; cv.hidden = true; }
     function add(o) {
       const now = performance.now() / 1000;
       if (dots.length + o.n > 260) dots.splice(0, dots.length + o.n - 260);
@@ -140,19 +141,7 @@
           life: rnd(1.5, 3.1), a: big ? 0.72 : 0.92, pic: sprite(!big && Math.random() < 0.2 ? "#ffffff" : o.cols[i % o.cols.length]) });
       }
     }
-    function fire(s) {
-      if (!allowed()) return;
-      open();
-      const cols = look(), now = performance.now() / 1000, power = 0.72 + 0.28 * s;
-      for (const [px, n, at, tall] of PUFFS) {
-        add({ x: W * px, y: H + 3, w: W * 0.045, n: Math.round(n * power), at, cols,
-          aim: () => { const h = H * tall * power * (0.12 + 0.72 * Math.random() ** 1.25); return [rnd(-1, 1) * W * 0.15 * (0.5 + h / H), -h]; } });
-        lights.push({ t: now + at, x: W * px, r: W * 0.24 * tall, pic: sprite(cols[cols.length >> 1], true) });
-      }
-      if (onDrop) onDrop(s);
-      if (wake) wake();
-    }
-    // the small one: a result lands
+    // a result lands
     function pop(x, y, r) {
       if (!moves() || document.hidden) return;
       open([x - r * 1.35 - 28, y - r * 1.15 - 90, x + r * 1.35 + 28, y + r * 1.15 + 18]);
@@ -166,16 +155,6 @@
       ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.setTransform(D, 0, 0, D, -L * D, -T * D);
       let keep = 0;
-      for (const l of lights) {
-        const u = t - l.t;
-        if (u >= 1.1) continue;
-        lights[keep++] = l;
-        if (u < 0) continue;
-        const r = l.r * (0.55 + 0.6 * (1 - Math.exp(-u * 7)));
-        ctx.globalAlpha = 0.62 * Math.min(1, u / 0.05) * Math.exp(-u * 3.6);
-        ctx.drawImage(l.pic, l.x - r, H - r, 2 * r, 2 * r);
-      }
-      lights.length = keep; keep = 0;
       for (const b of dots) {
         const u = t - b.t;
         if (u >= b.life) continue;
@@ -188,7 +167,7 @@
       }
       dots.length = keep;
       ctx.globalAlpha = 1;
-      if (!keep && !lights.length) close();
+      if (!keep) close();
     }
 
     // whatever is in the air goes away at once, softly
@@ -200,26 +179,9 @@
       leaving.onfinish = () => { close(); leaving.cancel(); leaving = null; };
     }
 
-    const active = () => dots.length > 0 || lights.length > 0;
-    const replan = () => { list = plan(chart, audio); };
-    return {
-      fire, pop, fade, active,
-      planned: () => list.length > 0 && allowed(),
-      // a chart without marks, and its song not heard yet
-      waiting: () => allowed() && !!chart && !!chart.available && !audio && !(chart.kiai || []).length,
-      setChart(p) { chart = p; if (!p) audio = null; replan(); last = null; },
-      setAudio(p) { audio = p && Array.isArray(p.energy) ? { energy: p.energy, step: Number(p.step_ms) || 100 } : null; replan(); },
-      step(ms, play) {
-        const at = ms - (offsetMs ? offsetMs() : 0);
-        if (play && last !== null && at > last) {
-          // crossed since the last frame, and not by a jump of a replay
-          for (const d of list) if (last < d.ms && at >= d.ms && at - d.ms < LATE_MS) fire(d.s);
-        }
-        last = play ? at : null;
-        if (active()) { if (moves()) draw(performance.now()); else close(); }
-      },
-    };
+    const active = () => dots.length > 0;
+    return { pop, fade, active, step() { if (active()) { if (moves()) draw(performance.now()); else close(); } } };
   }
 
-  root.Drops = { create, plan, find };
+  root.Drops = { create, plan, find, heard };
 })(window);

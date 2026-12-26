@@ -42,7 +42,7 @@ html.compat-transparent .jt { background: transparent; }
 .jt-logo canvas { position: absolute; }
 .jt-halo, .jt-ring { position: absolute; border-radius: 50%; opacity: 0; pointer-events: none; }
 .jt-ring { visibility: hidden; }
-.jt.go .jt-ring { will-change: transform, opacity; }
+.jt.go :is(.jt-ring, .jt-halo, #jt-emb) { will-change: transform, opacity; }
 /* layers only for what moves: with the pulses off the page is one still picture */
 .jt.beat #jt-emb, .jt.beat .jt-halo, .jt.beat-bg #jt-art, .jt.beat-bg #jt-shade { will-change: transform, opacity; }
 
@@ -93,3 +93,26 @@ html.compat-transparent .jt { background: transparent; }
 }
 .jt-tier .bx b { position: absolute; top: 0; bottom: 0; width: 34%; opacity: 0; background: linear-gradient(90deg, transparent, #fff, transparent); }
 .jt-tier .tx { position: absolute; left: 50%; top: 50%; white-space: nowrap; letter-spacing: .06em; line-height: 1; color: #fff; }
+
+/* ── a marathon (marathon.js): the ring and its accuracy, then the total and each song ── */
+.jt-mr { position: absolute; visibility: hidden; pointer-events: none; }
+.jt-mt { visibility: hidden; pointer-events: none; --gx: 0px; }
+.jt.mara.flow .jt-mt .f { visibility: inherit; }                /* (the page's own letters may be on their canvas) */
+.jt.mara :is(.jt-mr, .jt-mt) { visibility: visible; }
+.jt.run :is(#jt-text, .jt-flow), .jt.run #jt-text * { visibility: hidden !important; }
+.jt-mt .m-at { width: 0; height: 0; display: flex; align-items: center; justify-content: center; }
+.jt-mt .m-in { flex: none; display: flex; align-items: baseline; }
+.jt-mt .jt-name { position: absolute; }
+.jt-mt .m-w { display: inline-grid; justify-items: center; flex: none; font-size: var(--fs); }
+.jt-mt .m-w .f { color: #fff; }
+.jt-mt .m-acc { --fs: var(--acc); }
+.jt-mt .m-acc .fig { width: .76em; }
+.jt-mt .m-acc .dot { width: .36em; }
+.jt-mt .m-acc .pc { --fs: calc(var(--acc) * .62); margin-left: .1em; }
+.jt-mt :is(.pc, .no) .f { color: var(--ma); }
+.jt-mt .m-title { --fs: var(--title); }
+.jt-mt .m-list { left: 0; width: 0; height: 0; }
+.jt-mt .m-row { --fs: var(--row); position: absolute; height: 0; display: flex; align-items: center; white-space: nowrap; }
+.jt-mt .m-row .no { --fs: calc(var(--row) * .66); width: 1em; margin-right: .55em; }
+.jt-mt .m-row.bad .m-w:last-child .f { color: #ff6b78; }
+.jt-mt .m-dot { left: 0; border-radius: 50%; background: var(--ma); box-shadow: 0 0 0 .22em var(--ink); font-size: 8px; }

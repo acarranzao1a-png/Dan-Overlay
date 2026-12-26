@@ -499,6 +499,10 @@ html, body {
   transform-origin: left center;
 }
 
+.cfg-ladder { display: flex; align-items: center; gap: 10px; }
+.cfg-ladder img { width: 28px; height: 28px; object-fit: contain; }
+.cfg-ladder img[hidden] { display: none; }
+
 .signicial-icon {
   height: 54px;
   width: auto;
@@ -2203,5 +2207,11 @@ body.game-etterna .g3-stat-badge:has([data-mirror="mapSr"]) {
 }
 
 /* the dots of a drop (beat/drops.js), over the picture and under the texts */
-.drop-sparks[hidden] { display: none; }
+.drop-sparks[hidden], .drop-act[hidden] { display: none; }
+/* covered: by the drop, which draws its own picture */
+.covered > :is(.px-bg, .cx-bg) { visibility: hidden; }
+/* the drop of skins 13 and 14 (beat/drop-act.js): over the background, under the text */
+.drop-act { position: absolute; left: 0; top: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
+.drop-echo { position: absolute; z-index: 1 !important; pointer-events: none; will-change: transform, opacity; }
+.drop-echo * { animation: none !important; transition: none !important; }
 .drop-sparks { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }

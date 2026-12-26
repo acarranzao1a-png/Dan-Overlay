@@ -9,17 +9,23 @@
  * failed map and anything under MIN_ACC show the result alone.
  *
  *   const splash = ResultSplash.create(hud)
- *   splash.show({ acc, failed, grade, map, pauses, mod })   grade: { text, color } (Etterna)
+ *   splash.show({ acc, failed, grade, map, dan, pauses, mod, lazer, id })   grade: { text, color } (Etterna)
+ *     id: which score this is, while the results screen can open another
+ *     dan: "ready"; "waiting": still being worked out, the result opens alone and says
+ *     so; "none": this map has none
  *     mod: what the play was at ("HT", "DT 1.3×"); the map's dan is the one with it
  *     pauses: how many times the play was paused (Course); left out: not shown
  *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
- *   splash.update(acc)   the results screen corrected the accuracy
+ *   splash.dan({ map, dan, mod })   the dan a result was waiting for (or there is none)
+ *   splash.update(acc, id)   the results screen corrected the accuracy
  *   splash.leave()       the player left the results screen
  *   splash.hide()        another play or another map
  */
 (function (root) {
   "use strict";
   const HOLD_MS = 10000, LEAVE_MS = 5000;      // on screen; at least, if the player leaves
+  const WAIT_MS = 60000;                       // on screen while its dan is being worked out
+  const NOTE = { waiting: "CALCULATING DAN", none: "NO DAN FOR THIS MAP" };
   const MIN_ACC = 90;                          // below it a level would say nothing
   const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
   const TIERS = [
@@ -37,14 +43,20 @@
       `<div class="rs-embwrap"><span class="rs-glow"></span><span class="rs-ring"></span><span class="rs-ring"></span><div class="rs-emb"></div></div>` +
       `<b class="rs-dan"></b><span class="rs-sub"></span></div>`;
     el.innerHTML = `<div class="rs-flash"></div>${side("rs-map", "MAP")}` +
-      `<div class="rs-mid"><div class="rs-word"></div><div class="rs-acc"></div><div class="rs-pz"></div><div class="rs-bits"></div></div>` +
+      `<div class="rs-mid"><div class="rs-word"></div><div class="rs-acc"></div><div class="rs-pz"></div><div class="rs-note"></div><div class="rs-bits"></div></div>` +
       `${side("rs-you", "PLAYED AT")}`;
     hud.appendChild(el);
     const $ = (s) => el.querySelector(s);
     const mapEl = $(".rs-map"), you = $(".rs-you"), word = $(".rs-word"), accEl = $(".rs-acc"), bits = $(".rs-bits"), flash = $(".rs-flash");
-    const pzEl = $(".rs-pz");
-    let timers = [], shownAt = 0, cur = null, run = 0;
+    const pzEl = $(".rs-pz"), noteEl = $(".rs-note"), mid = $(".rs-mid");
+    let timers = [], shownAt = 0, cur = null, run = 0, ends = 0;
     const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    const hideIn = (ms) => { clearTimeout(ends); ends = setTimeout(hide, ms); };
+    function note(state) {
+      noteEl.hidden = !NOTE[state];
+      noteEl.textContent = NOTE[state] || "";
+      noteEl.dataset.s = state || "";
+    }
 
     function paint(box, spec) {
       box.style.setProperty("--a", spec.look.a);
@@ -91,7 +103,8 @@
           { duration: 760 + Math.random() * 260, easing: "ease-out", fill: "both" });
       }
     }
-    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%</small>`; };
+    // osu!lazer cuts the decimals, osu!stable rounds them
+    const writeAcc = (v) => { accEl.innerHTML = `${(cur && cur.lazer ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2)}<small>%</small>`; };
     function countAcc(to, id) {
       if (!canAnimateNow()) { writeAcc(to); return; }
       const t0 = performance.now(), from = Math.max(0, to - 12);
@@ -104,7 +117,8 @@
       writeAcc(from);
       requestAnimationFrame(tick);
     }
-    const levelOf = (r) => (r.map && r.map.reform && r.map.dp > 0 && !r.failed && !r.grade && r.acc >= MIN_ACC ? L.playedAt(r.map.dp, r.acc) : null);
+    const perf = () => document.documentElement.dataset.resultPerf !== "off";      // Settings > Estimated Performance
+    const levelOf = (r) => (perf() && r.map && r.map.reform && r.map.dp > 0 && !r.failed && !r.grade && r.acc >= MIN_ACC ? L.playedAt(r.map.dp, r.acc) : null);
     const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS.find((t) => r.acc >= t[0]));
     function writeWord(r) {
       const t = tierOf(r);
@@ -117,12 +131,14 @@
 
     function show(r) {
       hide();
+      if (document.documentElement.dataset.resultFx === "off") return;       // Settings > Results Screen
       const id = ++run, t = ((cur = r), writeWord(r)), lv = levelOf(r);
       shownAt = performance.now();
-      const known = !!(r.map && r.map.look && r.map.title);
+      const known = hasMap(r);
       mapEl.hidden = !known;
       you.hidden = !lv;
       el.classList.toggle("solo", !lv);
+      note(known || !perf() ? "" : r.dan === "waiting" ? "waiting" : "none");
       accEl.hidden = !(r.acc > 0);
       const pz = typeof r.pauses === "number" ? r.pauses : -1;
       pzEl.hidden = pz < 0;
@@ -143,7 +159,32 @@
       if (r.acc > 0) countAcc(r.acc, id);
       if (known) land(mapEl, false);
       if (lv) travel(r, lv, id);
-      later(hide, HOLD_MS);
+      hideIn(!known && perf() && r.dan === "waiting" ? WAIT_MS : HOLD_MS);
+    }
+    const hasMap = (r) => !!(perf() && r.map && r.map.look && r.map.title);
+
+    // The dan came after the result: the word makes room and the dans come in at its sides
+    function dan(d) {
+      if (!cur || !perf() || hasMap(cur)) return;
+      const from = word.getBoundingClientRect();
+      Object.assign(cur, { map: d.map, dan: d.dan, mod: d.mod });
+      const known = hasMap(cur), lv = levelOf(cur);
+      note(known ? "" : "none");
+      hideIn(leaving === run ? LEAVE_MS : HOLD_MS);              // from now: this is what was waited for
+      if (!known) return;
+      paint(mapEl, cur.map);
+      mapEl.querySelector(".rs-k").textContent = cur.mod ? `MAP · ${cur.mod}` : "MAP";
+      mapEl.hidden = false;
+      you.hidden = !lv;
+      el.classList.toggle("solo", !lv);
+      if (canAnimateNow()) {
+        const to = word.getBoundingClientRect(), k = mid.getBoundingClientRect().width / (mid.offsetWidth || 1) || 1;       // the card may be zoomed
+        const dx = (from.left + from.width / 2 - to.left - to.width / 2) / k, dy = (from.top - to.top) / k;
+        mid.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 420, easing: EASE });
+        [[mapEl, 18], [you, -18]].forEach(([b, x]) => b.animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: "none" }], { duration: 420, easing: EASE }));
+      }
+      land(mapEl, false);
+      if (lv) travel(cur, lv, run);
     }
     // the right emblem starts at the map's dan and climbs (or falls), dan by
     // dan, to the one it was played at
@@ -163,7 +204,9 @@
       later(end, 900 + steps * 130);
     }
 
-    function update(acc) {
+    function update(acc, id) {
+      if (cur && id && cur.id && id !== cur.id) { hide(); return; }        // another score was opened: it brings its own
+      if (cur && id) cur.id = id;
       if (!cur || !(acc > 0) || Math.abs(acc - cur.acc) < 0.005 || cur.failed || cur.grade) return;
       const late = performance.now() - shownAt > 1000, had = !you.hidden;
       cur.acc = acc;
@@ -179,6 +222,7 @@
     function hide() {
       timers.forEach(clearTimeout);
       timers = [];
+      clearTimeout(ends);
       run++;
       cur = null;
       you.classList.remove("moving");
@@ -189,9 +233,9 @@
     function leave() {
       if (!cur || leaving === run) return;
       leaving = run;
-      later(hide, Math.max(0, shownAt + LEAVE_MS - performance.now()));
+      hideIn(Math.max(0, shownAt + LEAVE_MS - performance.now()));
     }
-    return { show, update, leave, hide };
+    return { show, dan, update, leave, hide };
   }
   // tosu and the bridges send the accuracy as 0-1 or as 0-100
   const percent = (a) => { const v = Number(a); return Number.isFinite(v) && v > 0 ? (v <= 1 ? v * 100 : Math.min(100, v)) : 0; };

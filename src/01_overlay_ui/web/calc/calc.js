@@ -33,30 +33,45 @@
     const m = /([a-z]+)(?:-(\d+))?\.webp$/.exec(String(url || ""));
     return !m ? -1 : m[2] ? +m[2] - 1 : TIERS.indexOf(m[1]);
   }
+  const CELL = 240;                                          // of the sheet, in pixels
   function ghosts() {
     const N = 160, made = new Map();
-    let sheet = null, want = "", have = -1, timer = 0;
-    // opening the sheet takes some 70 ms the first time: done when nothing moves, a set at a time
-    function prepare() {
+    let blob = null, image = null, want = "", have = -1, timer = 0;
+    // The sheet takes 12 MB open, for something seen a moment after each map: it is kept
+    // closed, and opened to make the emblems of a mode (some 70 ms, not on the page's
+    // time), which stay small.  Done when nothing moves
+    async function prepare() {
       timer = 0;
-      const [at, n] = setOf(want);
-      if (!sheet || at === have) return;
+      const [at, n] = setOf(want), row = Math.floor(at / COLS), last = Math.floor((at + n - 1) / COLS);
+      if ((!blob && !image) || at === have) return;
       have = at;
-      for (let k = at; k < at + n; k++) grey(k);
+      let sheet = image, top = 0;
+      if (blob) try { sheet = await createImageBitmap(blob, 0, row * CELL, COLS * CELL, (last - row + 1) * CELL); top = row; } catch (_) { if (have === at) have = -1; return; }
+      if (have === at) {
+        for (const [k, cv] of made) if (k < at || k >= at + n) { cv.width = cv.height = 0; made.delete(k); }        // another mode's
+        for (let k = at; k < at + n; k++) if (!made.has(k)) made.set(k, draw(sheet, k % COLS, Math.floor(k / COLS) - top));
+      }
+      if (sheet.close) sheet.close();
     }
-    setTimeout(() => { const im = new Image(); im.onload = () => { sheet = im; prepare(); }; im.src = `${HERE}ghosts.webp`; }, 200);
-    const grey = (k) => {
-      if (made.has(k)) return made.get(k);
-      if (!sheet) return null;
-      const cv = document.createElement("canvas"), c = cv.getContext("2d"), s = sheet.naturalWidth / COLS;
+    function draw(sheet, x, y) {
+      const cv = document.createElement("canvas"), c = cv.getContext("2d");
       cv.width = cv.height = N;
       c.imageSmoothingQuality = "high"; c.filter = "grayscale(1) brightness(1.12)";
-      c.drawImage(sheet, (k % COLS) * s, Math.floor(k / COLS) * s, s, s, 0, 0, N, N);
-      made.set(k, cv);
+      c.drawImage(sheet, x * CELL, y * CELL, CELL, CELL, 0, 0, N, N);
       return cv;
-    };
+    }
+    setTimeout(() => {
+      const ask = new XMLHttpRequest(), url = `${HERE}ghosts.webp`;      // (fetch does not read files, which is what the window's page is)
+      const whole = () => { const im = new Image(); im.onload = () => { image = im; prepare(); }; im.src = url; };
+      ask.responseType = "blob"; ask.onerror = whole;
+      ask.onload = () => { if (ask.response && ask.response.size) { blob = ask.response; prepare(); } else whole(); };
+      try { ask.open("GET", url); ask.send(); } catch (_) { whole(); }
+    }, 200);
+    const grey = (k) => made.get(k) || null;
     // the mode of the last result: its emblems will be the next ones
     grey.of = (category) => { want = category; if (!timer) timer = setTimeout(prepare, 1500); };
+    // ... and if it is another, or they are not there yet, now
+    grey.now = (category) => { want = category; clearTimeout(timer); prepare(); };
     return grey;
   }
 
@@ -165,7 +180,7 @@
   // ── letters ──────────────────────────────────────────────────────────────
   // -> [{ c, x, y, w, h, base }] in the px of `host` (Locked zooms the page);  base: the line they stand on
   let pen = null;
-  function letters(el, host) {
+  function letters(el, host, boxed) {
     const out = [], h = host.getBoundingClientRect(), k = h.width / Math.max(1, host.offsetWidth) || 1, r = document.createRange(), css = getComputedStyle(el);
     pen = pen || document.createElement("canvas").getContext("2d");
     pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
@@ -178,6 +193,19 @@
         if (b.width) out.push({ c: css.textTransform === "uppercase" ? n.data[i].toUpperCase() : n.data[i], x: (b.left - h.left) / k, y: (b.top - h.top) / k, w: b.width / k, h: b.height / k, base: (b.top - h.top + b.height * up) / k });
       }
     }
+    return boxed ? check(out, el, host) : out;
+  }
+  // Zoomed, a browser can answer the letters in one measure and their box in another:
+  // then they are placed inside the box that the page itself gives the name (boxed: a text
+  // that is just its box, not one that its skin moves)
+  function check(out, el, host) {
+    if (!out.length) return out;
+    let x = 0, y = 0;
+    for (let e = el; e && e !== host; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; if (!host.contains(e)) return out; }
+    const a = out[0], z = out[out.length - 1], w = z.x + z.w - a.x, far = Math.abs(a.x + w / 2 - x - el.offsetWidth / 2), low = Math.abs(a.y + a.h / 2 - y - el.offsetHeight / 2);
+    if (far < 6 && low < 6 || !(w > 0)) return out;
+    const s = el.offsetWidth / w, x0 = a.x, mid = a.y + a.h / 2, to = y + el.offsetHeight / 2;
+    for (const q of out) { q.x = x + (q.x - x0) * s; q.w *= s; q.h *= s; q.y = to - q.h / 2; q.base = to + (q.base - mid) * s; }
     return out;
   }
 
@@ -185,10 +213,11 @@
   /* list: [{ el, key() }]: el changes when key() does.  Its parent is where the old
    * one is laid, so it has to be positioned.
    * o: { moves(), out, in: keyframes, ms: [out, in, the wait of the second, between lines] } */
+  const PASSING = 700;                                       // ms, as in map_pace.py
   function lines(list, o) {
     const [OUT_MS, IN_MS, LATER, EACH] = o.ms;
     list.forEach((it, n) => {
-      let key = it.key(), snap = null, ghost = null, late = 0;
+      let key = it.key(), snap = null, ghost = null, late = 0, at = -1e9, moving = [];
       const keep = () => {
         late = 0; snap = it.el.cloneNode(true);
         for (const e of [snap, ...snap.querySelectorAll("*")]) { e.removeAttribute("id"); e.removeAttribute("data-bind"); }      // the page must not write in it
@@ -198,14 +227,17 @@
       new MutationObserver(() => {
         const now = it.key();
         if (now === key) { later(); return; }
-        const had = !!key.trim(); key = now;
+        const had = !!key.trim(), t = performance.now(), passing = t - at < PASSING; key = now; at = t;
+        // one map right behind another: the text just changes, there is no time to see it move
+        if (passing) { for (const a of moving) a.cancel(); moving = []; if (ghost) { ghost.remove(); ghost = null; } later(); return; }
         if (o.moves() && had && it.el.offsetParent) {
           if (ghost) ghost.remove();
           const g = ghost = snap, e = it.el;
           g.style.cssText = `position:absolute;margin:0;left:${e.offsetLeft}px;top:${e.offsetTop}px;width:${e.offsetWidth}px;height:${e.offsetHeight}px;pointer-events:none`;
           g.setAttribute("aria-hidden", "true"); e.after(g);
-          g.animate(o.out, { duration: OUT_MS, delay: n * EACH, easing: "cubic-bezier(.5,0,.75,0)", fill: "both" }).finished.then(() => { g.remove(); if (ghost === g) ghost = null; }, () => g.remove());
-          e.animate(o.in, { duration: IN_MS, delay: LATER + n * EACH, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
+          const out = g.animate(o.out, { duration: OUT_MS, delay: n * EACH, easing: "cubic-bezier(.5,0,.75,0)", fill: "both" });
+          out.finished.then(() => { g.remove(); if (ghost === g) ghost = null; }, () => g.remove());
+          moving = [out, e.animate(o.in, { duration: IN_MS, delay: LATER + n * EACH, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" })];
         }
         later();
       }).observe(it.el, { childList: true, characterData: true, subtree: true });
@@ -224,7 +256,7 @@
     const css = (k, d) => { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(k)); return Number.isFinite(v) ? v : d; };
     const cv = document.createElement("canvas"), c = cv.getContext("2d", { alpha: false });
     cv.className = "calc-pic"; cv.style.visibility = "hidden"; o.bg.after(cv);
-    let url = null, turn = 0, img = null, A = null, B = null, t0 = 0, on = false, k = 1;
+    let url = null, turn = 0, busy = false, img = null, A = null, B = null, t0 = 0, on = false, k = 1;
     function size() {
       const W = o.hud.clientWidth, H = o.hud.clientHeight;
       k = Math.min(Math.max(1, Math.min(2, window.devicePixelRatio || 1)), WIDEST / Math.max(1, W));
@@ -255,17 +287,21 @@
       im.onerror = () => { if (im.crossOrigin) { const again = new Image(); again.onload = () => ok(again); again.onerror = () => ok(null); again.src = u; } else ok(null); };
       im.src = u;
     });
-    function stop() { on = false; A = B = null; cv.style.visibility = "hidden"; }
+    // (canvases of no size: their memory goes back now, not when the browser cleans up)
+    const drop = (p) => { if (p) p.width = p.height = 0; };
+    function stop() { on = false; drop(A); drop(B); A = B = null; cv.width = cv.height = 0; cv.style.visibility = "hidden"; }
     async function show(u) {
       u = u || "";
       if (u === url) return;                                 // another difficulty of the same song
       const first = url === null; url = u;
-      const my = ++turn, im = await load(u);
+      const my = ++turn; busy = true;
+      const im = await load(u);
       if (my !== turn) return;
+      busy = false;
       const go = !(first && !u) && !o.still() && !o.bare(), s = o.bg.style;
       if (go) {
         const [w, h] = size();
-        if (on && B) { A = document.createElement("canvas"); A.width = w; A.height = h; A.getContext("2d").drawImage(cv, 0, 0, w, h); } else A = paint(w, h);
+        if (on && B) { const now = document.createElement("canvas"); now.width = w; now.height = h; now.getContext("2d").drawImage(cv, 0, 0, w, h); drop(A); drop(B); A = now; } else A = paint(w, h);
         img = im; B = paint(w, h);
         cv.width = w; cv.height = h; c.drawImage(A, 0, 0, w, h); cv.style.visibility = "visible";
         on = true; t0 = performance.now(); o.wake();
@@ -274,6 +310,7 @@
     }
     return {
       show, stop,
+      get image() { return img; }, get loading() { return busy; },      // for the drops (../beat/drop-act.js)
       draw(now) {
         if (!on) return false;
         const u = part(now - t0, 0, o.ms);

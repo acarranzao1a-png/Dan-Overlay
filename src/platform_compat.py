@@ -151,6 +151,8 @@ _PREF_DEFAULTS = {
     "update_skipped_version": "",        # version tag the user chose to skip
     "engine_reset_40": False,            # settings of 3.x moved to the 4.0 engine once
     "skin_40": False,                    # moved to the Course skin once, on the first 4.0 start
+    "window_draw": "cpu",                # how the window is drawn (window_doctor.py)
+    "window_draw_for": "",               # and the version it was seen working in
     "welcomed_40": False,                # the setup page showed "New in 4.0"
 }
 
@@ -613,11 +615,13 @@ def tosu_static_dir() -> tuple[Path | None, str]:
     return (p if p.is_absolute() else (data_dir / p)).resolve(), "tosu.env"
 
 
-def _overlay_version(folder: Path) -> str | None:
+def _overlay_version(folder: Path, key: str = "version") -> str | None:
+    """Version: the program's, as tosu's list shows it.  Page: which page it is,
+    one more each time the page itself changes (tosu does not show it)."""
     meta = folder / "metadata.txt"
     for line in (meta.read_text(encoding="utf-8", errors="ignore").splitlines()
                  if meta.is_file() else []):
-        if line.lower().startswith("version:"):
+        if line.lower().startswith(key + ":"):
             return line.split(":", 1)[1].strip()
     return None
 
@@ -672,8 +676,9 @@ def refresh_tosu_overlay() -> str:
     if not (src / "index.html").is_file() or not (dest / "index.html").is_file():
         return "not installed"
 
-    def number(folder: Path) -> tuple:
-        return tuple(int(n) for n in re.findall(r"\d+", _overlay_version(folder) or "0"))
+    def number(folder: Path) -> int:            # the betas had none: they were up to "Version: 4.0.7"
+        found = re.search(r"\d+", _overlay_version(folder, "page") or "0")
+        return int(found.group()) if found else 0
     if number(dest) > number(src):
         return "newer"
     if all((dest / f.name).is_file() and (dest / f.name).read_bytes() == f.read_bytes()
@@ -690,8 +695,8 @@ _proc_cache_at = 0.0
 _proc_cache_names: set[str] = set()
 
 
-def _win32_process_names() -> set[str] | None:
-    """Enumerate running process exe names in-process via Win32 Toolhelp32 (~0.3 ms, zero subprocess)."""
+def win32_processes() -> list[tuple[str, int, int]] | None:
+    """(name, pid, parent) of what is running, in-process via Win32 Toolhelp32 (~0.3 ms, zero subprocess)."""
     try:
         import ctypes
         import ctypes.wintypes as wt
@@ -729,14 +734,14 @@ def _win32_process_names() -> set[str] | None:
         try:
             entry = PROCESSENTRY32W()
             entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
-            names: set[str] = set()
+            found = []
             if k32.Process32FirstW(snap, ctypes.byref(entry)):
                 while True:
                     if entry.szExeFile:
-                        names.add(entry.szExeFile.lower())
+                        found.append((entry.szExeFile.lower(), entry.th32ProcessID, entry.th32ParentProcessID))
                     if not k32.Process32NextW(snap, ctypes.byref(entry)):
                         break
-            return names
+            return found
         finally:
             k32.CloseHandle(snap)
     except Exception:  # noqa: BLE001
@@ -758,9 +763,9 @@ def running_process_names() -> set[str]:
 
     names: set[str] = set()
     if IS_WINDOWS:
-        win_names = _win32_process_names()
-        if win_names is not None:
-            names = win_names
+        found = win32_processes()
+        if found is not None:
+            names = {name for name, _pid, _parent in found}
         else:
             try:
                 out = subprocess.run(["tasklist", "/NH", "/FO", "CSV"], capture_output=True,

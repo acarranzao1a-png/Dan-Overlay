@@ -17,15 +17,17 @@ Design notes:
 
 import io
 import json
+import mmap
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.request
 
 import numpy as np
-import requests
 
 # ── Locate ffmpeg.exe ────────────────────────────────────────────────────
 # PyInstaller --onefile extracts bundled files to sys._MEIPASS at startup.
@@ -49,6 +51,9 @@ def _find_ffmpeg() -> str | None:
     return shutil.which("ffmpeg")
 
 _FFMPEG_PATH = _find_ffmpeg()
+
+# tosu is on this machine: a system proxy has nothing to do with it
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # ── constants ────────────────────────────────────────────────────────────
 TOSU_AUDIO_URL = "http://127.0.0.1:24050/files/beatmap/audio"
@@ -94,6 +99,7 @@ class AudioVisualizer:
         self._loaded_md5: str | None = None
         self._loading_md5: str | None = None  # md5 currently being fetched
         self._failed_md5: str | None = None   # last md5 without audio
+        self._decoder = None                  # the ffmpeg at work
 
         self._lock = threading.Lock()
 
@@ -184,6 +190,7 @@ class AudioVisualizer:
     # ── map change: clear immediately, load in background ────────────
     def _trigger_load(self, md5: str, estado_global: dict):
         self._loading_md5 = md5
+        self._stop_decoding()        # the song of a map that was left
 
         # Wipe old samples right now so the render loop shows silence
         # instead of wrong audio while the new file is downloading.
@@ -195,6 +202,42 @@ class AudioVisualizer:
             target=self._load_audio, args=(md5, estado_global), daemon=True
         )
         t.start()
+
+    def unload(self):
+        """Another map is selected: nothing of the last one is heard, nor decoded."""
+        self._loading_md5 = None
+        self._stop_decoding()
+        if self._samples is not None:
+            with self._lock:
+                self._samples = None
+                self._loaded_md5 = None
+
+    def _stop_decoding(self):
+        proc, self._decoder = self._decoder, None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def _ffmpeg(self, cmd, out, md5, input=None, timeout=30, creationflags=0):
+        """-> (its code, its output if it is a pipe).  It ends early when the map is left."""
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                                stdout=out, stderr=subprocess.DEVNULL, creationflags=creationflags)
+        if self._loading_md5 == md5:
+            self._decoder = proc
+        else:
+            proc.kill()
+        try:
+            data, _ = proc.communicate(input, timeout=timeout)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+        finally:
+            if self._decoder is proc:
+                self._decoder = None
+        return proc.returncode, data
 
     def _load_audio(self, md5: str, estado_global: dict):
         try:
@@ -208,9 +251,8 @@ class AudioVisualizer:
                 if estado_global.get("game") == "etterna":
                     return   # tosu only knows osu!'s song
                 try:
-                    resp = requests.get(TOSU_AUDIO_URL, timeout=10, proxies={"http": None, "https": None})
-                    if resp.status_code == 200:
-                        audio_content = resp.content
+                    with _LOCAL.open(TOSU_AUDIO_URL, timeout=10) as resp:
+                        audio_content = resp.read()
                 except Exception:
                     return
                 if not audio_content:
@@ -233,22 +275,25 @@ class AudioVisualizer:
                 "-ac", "1",
                 "pipe:1",
             ]
-            proc = subprocess.run(
-                cmd,
+            flags = dict(
                 input=None if use_file else audio_content,
-                capture_output=True,
                 timeout=30,
                 creationflags=(
                     (subprocess.CREATE_NO_WINDOW | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000))
                     if sys.platform == "win32" else 0
                 ),
             )
+            # int16 directly (2 bytes/sample instead of float32 4 bytes/sample)
+            raw_i16 = self._decode_to_file(cmd, md5, flags)
+            if self._loading_md5 != md5:
+                return   # another map was selected meanwhile
+            if raw_i16 is None:                 # no room or no right to write: in memory
+                code, data = self._ffmpeg(cmd, subprocess.PIPE, md5, **flags)
+                if code != 0 or not data:
+                    return
+                raw_i16 = np.frombuffer(data, dtype=np.int16)
+                data = None
             audio_content = None
-            if proc.returncode != 0 or not proc.stdout:
-                return
-
-            # Keep int16 directly (2 bytes/sample instead of float32 4 bytes/sample).
-            raw_i16 = np.frombuffer(proc.stdout, dtype=np.int16)
             if len(raw_i16) < SAMPLE_RATE:
                 return   # too short to be useful
 
@@ -263,6 +308,8 @@ class AudioVisualizer:
                 rms_vals.append(float(np.sqrt(np.mean(seg * seg))) * inv_scale)
             ref = float(np.percentile(rms_vals, 90)) if rms_vals else MIN_REF_RMS
 
+            if self._loading_md5 != md5:
+                return
             with self._lock:
                 self._samples      = raw_i16
                 self._duration_ms  = duration_ms
@@ -272,10 +319,46 @@ class AudioVisualizer:
         except Exception:
             pass
         finally:
-            if self._loaded_md5 != md5:
+            if self._loaded_md5 != md5 and self._loading_md5 == md5:
                 self._failed_md5 = md5
             if self._loading_md5 == md5:
                 self._loading_md5 = None
+
+    def _decode_to_file(self, cmd, md5, flags):
+        """The song in a temporary file without a name, seen as an array.
+
+        A song is 5 MB for every 2 minutes.  Kept in memory it stays next to the
+        game for as long as it plays, and twice that while ffmpeg hands it over.
+        Here ffmpeg writes it, and only the fraction of a second that is drawn is in
+        memory: the rest are pages of a file, which the system takes back whenever it
+        wants.  The file goes with the array, also if the program is killed.
+        None: it could not be written."""
+        # Linux: /tmp is memory in most distributions
+        folder = None
+        if sys.platform != "win32":
+            folder = os.path.join(os.path.expanduser("~"), ".config", "DanOverlay")
+            if not os.path.isdir(folder):
+                folder = None
+        try:
+            with tempfile.TemporaryFile(dir=folder) as out:
+                code, _ = self._ffmpeg(cmd, out, md5, **flags)
+                if code != 0 or os.fstat(out.fileno()).st_size < 2:
+                    return None
+                return np.frombuffer(mmap.mmap(out.fileno(), 0, access=mmap.ACCESS_READ), dtype=np.int16)
+        except (OSError, ValueError):
+            return None
+
+    def forget_pages(self):
+        """Linux counts the parts of the song already read as the program's until
+        the system needs them: it is told that they can go."""
+        with self._lock:
+            pages = getattr(self._samples, "base", None)
+        pages = getattr(pages, "obj", pages)            # numpy keeps it inside a memoryview
+        if isinstance(pages, mmap.mmap) and hasattr(pages, "madvise"):
+            try:
+                pages.madvise(mmap.MADV_DONTNEED)
+            except (OSError, ValueError):
+                pass
 
     # ── time interpolation ───────────────────────────────────────────
     @staticmethod

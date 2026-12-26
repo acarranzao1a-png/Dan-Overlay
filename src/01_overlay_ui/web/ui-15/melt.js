@@ -52,6 +52,7 @@ uniform vec2 span;                     // the page, in hundredths of the text's 
 uniform float rk, m, cloud, T, rip, bgK, emK, flash, calm, bare, raw, es;
 uniform vec4 l1, l2, c1, c2;           // melt, colour, scale, opacity;  its place in the sheet
 uniform vec3 tA, tB;
+uniform float fx, fd, lead, fin;        // the drop (drop.js): which, seconds since it, how close it is, 1 until it ends
 in vec2 v; out vec4 o;
 float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 // whole numbers: a float hash is rounded differently on each side of a cell and leaves seams
@@ -86,16 +87,42 @@ void main() {
     n = fbm(q * 2.7 + 40. + T * .22); n3 = fbm(q * 5.2 + 40. - T * .3);
     flow = vec2(fbm(q * 2.1 + 47.3 + n * 1.4 + T * .12), fbm(q * 2.1 + 36.9 - n * 1.4)) - .47;
   }
-  vec2 eq = (q - vec2(0., .012) - push * 1.1) / (1. + .105 * emK);
+  float hit = fd >= 0. ? fin : 0., t = max(fd, 0.), zoom = 1., split = 0., gap = 0., lit = 0.;
+  if (fx > .5) {
+    vec2 bend = vec2(0.);
+    if (fx < 2.5) {                                              // prism: strips slide apart, and the colours with them
+      float a = hit * exp(-t * 4.6) + .10 * lead * lead, st = floor((fd >= 0. ? t : fd + 9.) * 24.), y = floor(v.y * 7. + 3. * h(vec2(st, 3.))), y2 = floor(v.y * 26.);
+      bend.x = ((h(vec2(y, st)) - .5) * .34 * step(.45, h(vec2(y, st + 5.))) + (h(vec2(y2, st)) - .5) * .05) * a;
+      split = .034 * a; zoom = 1. + .05 * hit * exp(-t * 6.); lit = .10 * a;
+    } else if (fx < 3.5) {                                       // melt: it all turns to liquid and sets again
+      float a = hit * exp(-t * 2.5) * (1. - exp(-t * 26.)) + .10 * lead * lead, w = t * 1.5;
+      vec2 k = q * 2.3 + 30.; float x = fbm(k + w), y = fbm(k - w + 5.2);
+      vec2 f = vec2(fbm(k + 3. * vec2(x, y) + 1.7), fbm(k + 3. * vec2(y, x) + 8.3)) - .47;
+      bend = f * .62 * a; split = .012 * a; lit = a * pow(clamp(.5 + f.x * 1.9, 0., 1.), 3.) * .5; zoom = 1. + .06 * a;
+    } else {                                                     // glass: it breaks, holds in the air and closes
+      float a = (fd >= 0. ? 1. : 0.) * (1. - smoothstep(.20, .78, t)) * (1. - exp(-t * 34.)), best = 9., sec = 9.; vec2 id = vec2(0.), g0 = q * 3.4 / (1. + .5 * r), cp = vec2(0.);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c0 = floor(g0) + vec2(x, y), p = c0 + .5 + .42 * (vec2(h(c0 + 3.1), h(c0 + 7.7)) * 2. - 1.); float l = length(g0 - p); if (l < best) { sec = best; best = l; id = c0; cp = p; } else if (l < sec) sec = l; }
+      float e = sec - best, z = h(id + 1.3); vec2 rr = g0 - cp;
+      bend = (normalize(cp + 1e-3) * (.05 + .13 * z) + rr * .10 * (z - .3) + vec2(-rr.y, rr.x) * (z - .5) * .14) * a;
+      gap = (1. - smoothstep(0., .055 + .06 * a, e)) * a; lit = (z - .45) * .55 * a + (1. - smoothstep(.02, .10, e)) * a * .28; split = .007 * a;
+    }
+    push += bend;
+  }
+  vec2 eq = (q - vec2(0., .012) - push * 1.1) / ((1. + .105 * emK) * (fx > .5 ? 1. - .12 * lead + .16 * hit * exp(-t * 5.5) : 1.));
   float nn = clamp((n3 - .22) * 1.8, 0., 1.);
   vec4 e1 = emb(E1, eq, l1, c1, flow, nn), e = e1 + emb(E2, eq, l2, c2, flow, 1. - nn) * (1. - e1.a);
-  vec2 g = vec2(dFdx(e.a), dFdy(e.a));
+  if (split > .0008) {                                           // its colours come apart too
+    vec2 s = vec2(split * 1.3, 0.); vec4 x = emb(E1, eq + s, l1, c1, flow, nn), y = emb(E1, eq - s, l1, c1, flow, nn);
+    e = vec4(x.r, e.g, y.b, max(e.a, max(x.a, y.a) * .75));
+  }
+  e *= 1. - gap;
+  vec2 g = fx > .5 ? vec2(0.) : vec2(dFdx(e.a), dFdy(e.a));      // (across a strip or a crack it would be noise)
   float halo = exp(-dot(q, q) * 7.);
   float edge = clamp(dot(g, vec2(-.6, .8)) * 5., 0., 1.) * step(.001, max(l1.x * (1. - l1.x), l2.x * (1. - l2.x)));
   vec3 ec = e.rgb * (1. + emK * .38 + flash * .75) + e.a * (flash * .16 * mix(tB, vec3(1.), .4) + edge * .22);
   if (bare > .5) { float ha = halo * (flash * .75 + emK * .16); o = vec4(min(ec + tB * ha * (1. - e.a), 1.), min(1., e.a + ha * (1. - e.a))); return; }
   // the picture; the edge of the emblem bends it, like glass
-  vec2 bu = .5 + (v - push / span - .5) / (1. + .05 * bgK) - clamp(g, -.2, .2) * .06;
+  vec2 bu = .5 + (v - push / span - .5) / ((1. + .05 * bgK) * zoom) - clamp(g, -.2, .2) * .06;
   vec3 c;
   if (m >= 1.) c = pic(B, bu, 0.);
   else {
@@ -110,6 +137,10 @@ void main() {
   }
   if (raw > .5) { o = vec4(c, 1.); return; }
   if (ring > .002) { vec2 s = dir * ring * .012 / span; c = vec3(texture(B, bu + s).r, c.g, texture(B, bu - s).b) + tB * ring * .34; }
+  if (fx > .5) {
+    if (split > .0004) { vec2 s = vec2(split / span.x, 0.); c = vec3(texture(B, bu + s).r, c.g, texture(B, bu - s).b); }
+    c = (c + mix(tB, vec3(1.), .35) * lit) * (1. - gap * .92) * (1. - .22 * lead);
+  }
   // quieter behind the text, and at the corners (JoshMelt.shade)
   float sh = (1. - .34 * exp(-(q.x * q.x * 2.4 + (q.y + .02) * (q.y + .02) * 7.))) * (1. - .30 * smoothstep(.45, 1.15, r));
   c *= mix(sh, 1., .5 * bgK) * (1. - .22 * calm);
@@ -177,7 +208,8 @@ void main() {
       un("span", sx, sy); un("rk", 1.02 / (Math.hypot(sx, sy) / 2)); un("m", f.m); un("cloud", f.cloud); un("T", (f.now / 1000) % 600);
       un("rip", f.b > 0 && f.b < 1700 ? f.b / 1000 : 0); un("bgK", view.S.bg ? f.kick * Math.min(1.4, view.S.power) : 0); un("emK", view.S.beat ? f.kick : 0);
       un("flash", f.b >= 0 && f.b < 1e8 ? Math.exp(-f.b / 150) : 0); un("calm", f.calc); un("raw", raw ? 1 : 0);
-      un("bare", view.bare() ? 1 : 0); un("es", 0.8 * view.S.logo);
+      un("bare", view.bare() ? 1 : 0); un("es", 0.8 * view.S.logo * view.grow);
+      const dr = f.drop; un("fx", dr ? root.DropFx.NUM[dr.kind] : 0); un("fd", dr ? dr.d : -9); un("lead", dr ? root.DropFx.lead(dr.d) : 0); un("fin", dr ? root.DropFx.ending(dr.kind, dr.d) : 0);
       un("tA", ...rgb(f.from)); un("tB", ...rgb(f.b >= 0 ? f.to : f.from));
       bind(0, A); bind(1, B);
       [x, y].forEach((l, i) => {
@@ -417,7 +449,10 @@ void main() {
     let landed = null;
     // the grey ones go exactly where the emblem is
     const fit = () => { const c = gc.style, e = view.emb.style; for (const k of ["width", "height", "left", "top", "marginTop"]) c[k] = e[k]; };
-    function stop() { pic.stop(); grey.show(false); landed = null; view.ring.style.visibility = "hidden"; }
+    // under a picture that covers it, the page's own is not drawn
+    let under = true;
+    const own = (yes) => { if (yes === under) return; under = yes; view.art.style.visibility = view.shadeCv.style.visibility = yes ? "" : "hidden"; };
+    function stop() { own(true); pic.stop(); grey.show(false); landed = null; view.ring.style.visibility = "hidden"; }
     return {
       kind: "cpu", hold: 170, usable: () => true, quality: 1,
       warm, leave(d) { landed = null; warm(); fit(); grey.greyOf(d.em); }, arrive() { },
@@ -427,7 +462,9 @@ void main() {
       resize() { pic.resize(); fit(); stop(); },
       draw(f) {
         const { outExpo, outBack, lerp } = view.fns, op = view.S.opacity;
-        pic.draw({ ...f, a: f.from.look.a, moving: f.moving && !view.bare() });
+        const melts = f.moving && !view.bare();
+        pic.draw({ ...f, a: f.from.look.a, moving: melts });
+        own(!(melts && pic.covers));
         if (f.a > 1e8) { grey.show(false); return true; }
         const [one, two] = layers(f, view), e = view.emb.style;
         if (f.b < 0) {                                       // the coloured one goes, grey ones flow
@@ -450,7 +487,7 @@ void main() {
   }
 
   root.Melt = {
-    shade,
+    shade, noise: () => { warm(); return [n1, n2]; },
     create(view) {
       const p = new URLSearchParams(location.search), want = p.get("melt");
       // the desktop windows: Windows' has no graphics card (overlay_host.py) and
@@ -468,7 +505,7 @@ void main() {
       for (const k of ["arrive", "next", "sharper"]) out[k] = (x) => now[k](x);
       for (const k of ["sheet", "resize", "stop"]) out[k] = () => { hard[k](); soft[k](); if (k === "stop") out.busy = false; };
       out.fading = () => false;
-      out.draw = (f) => { out.busy = true; if (now === hard && !hard.usable()) { hard.stop(); now = soft; } return now.draw(f); };
+      out.draw = (f) => { if (!out.busy) swap(); out.busy = true; if (now === hard && !hard.usable()) { hard.stop(); now = soft; } return now.draw(f); };
       out.rest = () => { out.busy = false; now.rest(); };
       return out;
     },

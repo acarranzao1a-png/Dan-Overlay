@@ -12,8 +12,9 @@
  *                  equalizer, the MSD spins, and grey emblems flow into each other
  *   the result     the bars open as the new name, the digits stop one after the
  *                  other, the emblem lands and a wave goes out through everything
- *   the music      the emblem and the picture swell with the beat (both off
- *                  until they are switched on in the settings)
+ *   the music      the emblem and the picture swell with the beat, and the drop
+ *                  of the song breaks the picture (drop.js); all of it off until
+ *                  it is switched on in the settings
  *
  * Who draws it (melt.js): a shader on the graphics card in OBS, tosu and
  * browsers; the desktop window has no graphics card (overlay_host.py), so there
@@ -43,12 +44,13 @@
   const bare = () => root.classList.contains("compat-transparent");           // "Text only"
 
   // ── settings ─────────────────────────────────────────────────────────────
-  const S = { logo: 1, msd: 1, dan: 1, tier: 1, opacity: 0.74, blur: 0, bright: 1, beat: false, bg: false, power: 1, offset: 0 };
+  const S = { logo: 1, msd: 1, dan: 1, tier: 1, opacity: 0.74, blur: 0, bright: 1, beat: false, bg: false, power: 1, offset: 0, drop: "", marathon: true };
   function readSettings() {
     const o = typeof _settings === "object" ? _settings : {}, num = (k, d) => (Number.isFinite(Number(o[k])) ? Number(o[k]) : d);
     S.logo = num("j2Logo", 100) / 100; S.msd = num("j2Msd", 100) / 100; S.dan = num("j2Dan", 100) / 100; S.tier = num("j2Tier", 100) / 100;
     S.opacity = num("j2Opacity", 74) / 100; S.blur = num("j2Blur", 0) / 100; S.bright = num("j2Bright", 100) / 100;
     S.beat = o.j2Pulse === true; S.bg = o.j2PulseBg === true; S.power = num("pulseBgPower", 50) / 50; S.offset = num("pulseOffset", 0);
+    S.drop = window.DropFx.NUM[o.j2Drop] ? o.j2Drop : ""; S.marathon = o.j2Marathon !== false;
   }
 
   // ── colours ──────────────────────────────────────────────────────────────
@@ -191,15 +193,32 @@
   const bx = tierEl.querySelector(".bx"), sweep = bx.querySelector("b"), tx = tierEl.querySelector(".tx");
   const bars = Array.from({ length: NB }, () => { const b = document.createElement("div"); b.className = "bar"; nameEl.append(b); return { el: b, x: 0, h: 0, o: 0, x0: 0, h0: 0, o0: 0 }; });
 
-  // the letters of a dan, measured once per size
-  function makeWord(d) {
+  /* How much closer each letter goes to the one before, in em.  Every letter is an
+   * element of its own, so the pairs that the font brings closer (TA, LT, DA) are
+   * lost: they are measured here, whole and apart.  Next to a D or a K, which the
+   * font hardly moves, the slope of an A still leaves a hole at this size */
+  const MORE = { DA: -0.035, KA: -0.01, PA: -0.03 };
+  function pairs(name, fs) {
+    const box = document.createElement("div"), one = (t) => { const s = span("", t); s.style.cssText = "position:absolute;white-space:pre"; box.append(s); return s; };
+    box.style.cssText = `position:absolute;visibility:hidden;letter-spacing:0;font-kerning:normal;font-size:${px(fs)}`;
+    const all = name.map((c, i) => (i && c.trim() && name[i - 1].trim() ? [name[i - 1] + c, one(name[i - 1] + c), one(name[i - 1]), one(c)] : null));
+    nameEl.append(box);
+    const w = (e) => e.offsetWidth;
+    const out = all.map((a) => (a ? (w(a[1]) - w(a[2]) - w(a[3])) / fs + (MORE[a[0]] || 0) : 0));
+    box.remove();
+    return out;
+  }
+  // the letters of a dan, measured once per size.  In a marathon (marathon.js) it stands
+  // somewhere else: host, in `into`;  most: its size;  room: the widest it can be
+  function makeWord(d, host = nameEl, most = 27 * T * S.dan, room = Math.min(118 * T * S.dan, 0.93 * W), into = null) {
+    if (into) into.append(host);
     const el = document.createElement("div");
     el.className = "word"; el.style.setProperty("--loop", loopStops(d.look.stops, 0.62).map(([o, c]) => `${c} ${(o * 100).toFixed(1)}%`).join(", "));
     for (const c of d.name) { const l = span("lt", ""); l.append(span("o", c), span("f", c), span("w", c)); el.append(l); }
-    nameEl.append(el);
-    const most = 27 * T * S.dan;
+    host.append(el);
+    pairs(d.name, 400).forEach((k, i) => { if (Math.abs(k) > 0.001) el.children[i].style.marginLeft = `${k.toFixed(4)}em`; });
     el.style.setProperty("--fs", px(most));
-    const fs = Math.min(most, (most * Math.min(118 * T * S.dan, 0.93 * W)) / Math.max(1, el.offsetWidth));
+    const fs = Math.min(most, (most * room) / Math.max(1, el.offsetWidth));
     el.style.setProperty("--fs", px(fs));
     const width = el.offsetWidth;
     const all = [...el.children].map((l) => ({ l, f: l.children[1], hi: l.children[2], off: l.offsetLeft, w: l.offsetWidth, x: l.offsetLeft + l.offsetWidth / 2 - width / 2, s: 1, o: 1, h: 0, s0: 1, o0: 1, h0: 0 }));
@@ -326,12 +345,12 @@
     g.globalCompositeOperation = "destination-in"; g.drawImage(flow.mask, 0, 0);
   }
   function runs() {
-    if (flow.id || flow.raf || !flow.on) return;
+    if (flow.id || flow.raf || !flow.on || mara.on) return;
     flow.t = performance.now();
     const next = () => { if (hud.classList.contains("lite")) flow.id = setTimeout(go, 33); else flow.raf = requestAnimationFrame(go); };
     const go = () => {
       flow.id = flow.raf = 0;
-      if (still() || C.st !== "rest" || !ready || !flow.on) return;        // wake() and settle() start it again
+      if (still() || C.st !== "rest" || !ready || !flow.on || mara.on) return;        // wake() and settle() start it again
       const now = performance.now();
       flow.x = (flow.x + Math.min(200, now - flow.t) / 7500) % 1; flow.t = now;
       drip(); next();
@@ -358,7 +377,7 @@
     box(b[0], b[1], 1, 0); text.style.transform = "";
     if (shownEmblem !== d.em || !emb.width) drawEmblem(d.em);
     emb.style.transform = ""; emb.style.opacity = S.opacity; halo.style.opacity = 0; ring.style.visibility = "hidden";
-    pour(d, dg); hud.classList.toggle("flow", flow.on); runs();
+    pour(d, dg); hud.classList.toggle("flow", flow.on && !mara.on); runs();
   }
 
   // ── the changes ──────────────────────────────────────────────────────────
@@ -373,6 +392,7 @@
     for (const q of C.w1.on) { q.s0 = q.s; q.o0 = q.o; q.h0 = q.h; }
     for (const b of bars) { b.x0 = b.x; b.h0 = b.h; b.o0 = b.o; }
     for (const r of reels) r.p0 = r.p;
+    mara.leave();
     C.b0 = C.box; C.m0 = Number(msdEl.style.opacity) || 0; C.t0 = Number(tierEl.style.opacity) || 0; C.y0 = C.y;
     ebb(); hud.classList.add("go");
     if (melt) melt.leave(C.now);
@@ -468,13 +488,16 @@
     const calm = C.st === "calc", textMoves = calm && drawText(now);
     const b = calm ? now - C.tr : 1e9, m = Pic.moving && Pic.tm > 0 ? part(now - Pic.tm, 0, MORPH) : Pic.moving ? 0 : 1;
     if (Pic.moving && m >= 1) { Pic.moving = false; }
-    const moves = Pic.moving || textMoves || (calm && b < WAVE);
+    const drop = calm || Pic.moving ? null : Drop.at(now), hard = !!melt && melt.kind === "gpu";
+    dropText(drop);
+    if (!drop || hard) { if (softDrop) softDrop.stop(); }
+    const moves = Pic.moving || textMoves || (calm && b < WAVE) || !!(drop && hard);
     if (moves && melt) {
       try {
         covered = melt.draw({
           now, a: calm ? now - C.tc : 1e9, b, calc: calm ? clamp(part(now - C.tc, 0, 260) - part(b, 0, 320)) : 0,
           m: m < 1 ? m * (2 - m) * 0.35 + m * 0.65 : 1, cloud: Pic.moving ? smooth(part(now - Pic.t0, 0, 340)) : 0, moving: Pic.moving,
-          from: C.now, to: C.next || C.now, ghost, ghosts, kick, view,
+          from: C.now, to: C.next || C.now, ghost, ghosts, kick, view, drop,
         });
       } catch (e) {                                       // never without a result on the screen for a drawing that failed
         console.warn("[skin 15]", e);
@@ -483,11 +506,14 @@
       }
     } else if (melt && covered) { covered = false; endCalc(); melt.rest(now); }
     if (!moves && calm) endCalc();
-    if (!moves) applyPulse();
-    return moves || !!(melt && melt.fading(now)) || pulsing();
+    if (!moves) applyPulse(drop);
+    const plays = mara.step(now);
+    if (drop && !hard && !moves) { softDrop = softDrop || window.DropFx.soft(view); softDrop.draw(drop.kind, drop.d, C.now.look.a, drop.d > 0.12 && S.bg && !bare() ? 1 + 0.05 * kick * Math.min(1.4, S.power) : 1); }
+    return moves || plays || !!drop || Drop.near() || !!(melt && melt.fading(now)) || pulsing();
   }
   function endCalc() { if (C.st === "calc") settle(); }
   function finish() {                                     // no animation: straight to the end
+    dropText(null); if (softDrop) softDrop.stop();
     anim.stop(); swell.stop();
     kick = 0; Pic.moving = false; covered = false;
     if (C.st === "calc" || C.next) settle();
@@ -502,11 +528,24 @@
 
   // ── what melt.js draws from ──────────────────────────────────────────────
   const view = {
-    hud, art, emb, halo, ring, host: $("jt-melt"), pic: $("jt-pic"), S,
-    get W() { return W; }, get H() { return H; }, get D() { return D; }, get U() { return U; }, get size() { return emblemSize(); },
+    hud, art, emb, halo, ring, host: $("jt-melt"), pic: $("jt-pic"), logo: $("jt-logo"), shadeCv: shade, noise: () => window.Melt.noise(), S,
+    get W() { return W; }, get H() { return H; }, get D() { return D; }, get U() { return U; }, get size() { return emblemSize() * mara.grow; }, get grow() { return mara.grow; },
     bare, OPACITY_GHOST, GHOST, fns: { clamp, lerp, part, smooth, outExpo, inOut, outBack, fromHex, mix },
     drawEmblem, sheet: null,
   };
+
+  // ── a marathon is played ─────────────────────────────────────────────────
+  const mara = window.JoshMarathon.create({
+    hud, S, text, still, logo: $("jt-logo"), extras: [msdEl, tierEl], word: makeWord, size: () => ({ W, H, D, U }),
+    dan: () => C.now, shown: () => { ebb(); return C.w1; },
+    ready: () => ready && C.st === "rest" && C.now !== IDLE,
+    songNow: () => beat.songNow(), wake: () => { if (!still()) wake(); },
+    back() {                                              // the page's own text again
+      if (C.st !== "rest") return;
+      hud.classList.toggle("flow", flow.on); runs();
+      if (!still()) for (const e of [text, flow.cv]) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 120, easing: "ease-out", fill: "backwards" });
+    },
+  });
 
   // ── a picture arrives ────────────────────────────────────────────────────
   // overlay.js sends a small one (960 x 540); a page that fills a stream asks
@@ -559,7 +598,7 @@
     const turn = ++turnData, reform = !!String(d.reformLabel || ""), lv = reform ? level(Number(d.dp) || 0) : null;
     const look = reform ? LOOK[lv.i] : lookFromPalette(d.palette);
     const name = reform ? (lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase()) : String(d.danTitle || "—").toUpperCase();
-    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol };
+    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol, course: reform ? courseName(lv.i) : "" };
     const icon = reform ? `emblems/${lv.i + 1}.webp` : d.emblem;                     // a tier or a stage has its own
     out.em = (icon && await load(icon)) || letterEmblem(d.symbol, look);
     const v = parseFloat(bound("msd"));                                              // now: it may have come while the icon loaded
@@ -596,12 +635,47 @@
   let mapMd5 = "", hasSong = false;
   const wantsBeat = () => S.beat || (S.bg && !bare());
   const hit = (s, gap, at = performance.now()) => { swell.hit(at, s, gap); wake(); };       // gap: ms to the next one, if it is known
+  // The drops: known before they come, so the page tenses first.  Everything goes
+  // by the song's time; one that is found when it is already going is left out
+  let softDrop = null;
+  const Drop = (() => {
+    const X = window.DropFx;
+    let chart = null, audio = null, list = [], cur = null;
+    const playing = () => !!S.drop && window.Drops.heard(beat.clock);
+    const since = (o) => ((beat.songNow() - o.ms) / (beat.clock.speed || 1) + 12 - S.offset) / 1000;      // 12: it is on the screen a frame later
+    const plan = () => { list = window.Drops.plan(chart, audio); };
+    return {
+      setChart(p) { chart = p; if (!p) audio = null; cur = null; plan(); },
+      setAudio(p) { audio = p && Array.isArray(p.energy) ? { energy: p.energy, step: Number(p.step_ms) || 100 } : null; plan(); },
+      get list() { return list; },
+      near: () => playing() && list.some((o) => { const d = since(o); return d > -X.LEAD - 0.5 && d < 0; }),
+      at() {
+        if (!playing()) { cur = null; return null; }
+        for (const o of list) {
+          const d = since(o);
+          if (d < -X.LEAD || d >= X.LAST[S.drop]) continue;
+          if (cur !== o.ms && d > 0.12) continue;
+          cur = o.ms; return { kind: S.drop, d };
+        }
+        cur = null; return null;
+      },
+    };
+  })();
+  let dropped = "";
+  function dropText(drop) {                               // the text is drawn in, and jumps
+    const f = drop && window.DropFx.text(drop.kind, drop.d), t = f && (f.x || Math.abs(f.scale - 1) > 0.0004) ? `translateX(${px(f.x * U)}) scale(${f.scale.toFixed(4)})` : "";
+    if (t === dropped) return;
+    dropped = t;
+    flow.cv.style.transformOrigin = `${px(W / 2 - parseFloat(flow.cv.style.left || 0))} ${px(H / 2 - parseFloat(flow.cv.style.top || 0))}`;
+    text.style.transform = flow.cv.style.transform = t; mara.follow(t);
+  }
   const beat = window.BeatGrid.create({ offsetMs: () => S.offset, dataset: root.dataset, onPulse: (p) => hit(p.s, p.gap, p.at) });
   const ear = window.Kicks.create({ offsetMs: () => S.offset, onKick: (s) => { beat.heard(performance.now()); if (!beat.planned() && beat.clock.playing) hit(s); } });
-  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""); if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; beat.reset(); begin(); askSong(); };
-  window.__danSkinCourse = (p) => beat.setChart(p);
-  window.__danSkinEnvelope = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; hasSong = true; beat.setEnvelope(p); };
-  window.__danSkinPlay = (p) => { if (!p) return; beat.report(p); if (wantsBeat() && beat.active()) wake(); };
+  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""); if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; beat.reset(); Drop.setChart(null); mara.setCourse(null); begin(); askSong(); };
+  window.__danSkinCourse = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; beat.setChart(p); Drop.setChart(p); mara.setCourse(p); };
+  window.__danSkinEnvelope = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; hasSong = true; beat.setEnvelope(p); Drop.setAudio(p); };
+  window.__danSkinPlay = (p) => { if (!p) return; beat.report(p); mara.report(p); if (wantsBeat() && beat.active() || Drop.near() || mara.phase === 1) wake(); };
+  window.__danSkinCourseActive = () => mara.on;
   window.__danSkinViz = (bands, active, p) => { if (!wantsBeat() || beat.planned()) { ear.clear(); return; } ear.feed(active, p); if (ear.waiting()) wake(); };
   function pulse(now) {
     if (!wantsBeat()) { swell.stop(); kick = 0; beat.forget(); return; }
@@ -610,19 +684,19 @@
   }
   const pulsing = () => wantsBeat() && (kick > 0 || beat.active() || ear.waiting());
   let drawn = "";
-  function applyPulse() {                                 // at rest; while something melts melt.js draws it
+  function applyPulse(drop) {                             // at rest; while something melts melt.js draws it
     if (C.st === "calc" || Pic.moving) { drawn = ""; return; }
-    const e = S.beat ? kick : 0, g = S.bg && !bare() ? kick * Math.min(1.4, S.power) : 0, key = `${Math.round(e * 125)}|${Math.round(g * 125)}`;
+    const e = S.beat ? kick : 0, g = S.bg && !bare() ? kick * Math.min(1.4, S.power) : 0, l = drop ? window.DropFx.lead(drop.d) : 0, key = `${Math.round(e * 125)}|${Math.round(g * 125)}|${Math.round(l * 100)}`;
     if (key === drawn) return;                            // the tail of a pulse moves less than anyone sees
     drawn = key;
-    emb.style.transform = e ? `scale(${(1 + 0.105 * e).toFixed(4)})` : ""; emb.style.opacity = (S.opacity + (1 - S.opacity) * 0.8 * e).toFixed(3);
+    emb.style.transform = e || l ? `scale(${((1 + 0.105 * e) * (1 - 0.12 * l)).toFixed(4)})` : ""; emb.style.opacity = (S.opacity + (1 - S.opacity) * 0.8 * e).toFixed(3);
     halo.style.opacity = e ? (0.42 * e).toFixed(3) : 0;
     art.style.transform = g ? `scale(${(1 + 0.05 * g).toFixed(4)})` : ""; shade.style.opacity = g ? (1 - 0.5 * g).toFixed(3) : "";
   }
   // Python works the song out only for a page that asks.  With the chart's own
   // beats this needs just how loud the song is, once; without them, its spectrum
   function askSong() {
-    if (!wantsBeat() || still() || (beat.planned() && hasSong)) return;
+    if (!(wantsBeat() || S.drop) || still() || (beat.planned() && hasSong)) return;
     void apiCall("want_spectrum");
   }
   setInterval(askSong, 3000);
@@ -631,15 +705,16 @@
   let ready = false, waiting = null, lookNow = "";
   function relay(force) {
     readSettings();
-    const key = [W, H, D, S.logo, S.msd, S.dan, S.tier, S.blur, S.bright, S.opacity, bare()].join();
+    const key = [W, H, D, S.logo, S.msd, S.dan, S.tier, S.blur, S.bright, S.opacity, S.marathon, bare()].join();
     hud.classList.toggle("beat", S.beat); hud.classList.toggle("beat-bg", S.bg); hud.classList.toggle("bare", bare());
     if (!ready || (!force && key === lookNow)) { applyPulse(); return; }
     lookNow = key;
     finish(); measure(); layText(); bake(); bakeShade(); shownEmblem = null; settle();
     if (melt) melt.resize();
+    mara.layout();
     drawn = ""; applyPulse();
   }
-  window.__danSkinVizRefresh = () => { relay(false); if (ready) runs(); if (wantsBeat()) { void apiCall("want_spectrum"); wake(); } };
+  window.__danSkinVizRefresh = () => { relay(false); if (ready) runs(); if (wantsBeat() || S.drop) { askSong(); wake(); } };
   let sizing = 0;
   function sized() {
     sizing = 0;
@@ -662,6 +737,6 @@
     font.then(() => { if (ready) relay(true); });          // it came late: the letters are measured again
     load("../calc/ghosts.webp").then((im) => { view.sheet = im; melt.sheet(); });
     if (waiting) { const w = waiting; waiting = null; show(w); } else { computing = hud.classList.contains("is-computing"); begin(); }
-    window.__josh = { C, Pic, S, view, get melt() { return melt; }, hit };
+    window.__josh = { mara, C, Pic, S, view, get melt() { return melt; }, hit, beat, Drop };
   })();
 })();

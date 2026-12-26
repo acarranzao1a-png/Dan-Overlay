@@ -18,6 +18,7 @@ import os
 import threading
 
 from events import ANALYSIS_EXTRAS
+from map_pace import PACE
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ def _collect(map_info, parts) -> dict:
                 os.remove(path)
             except OSError:
                 pass
+
+
+PASSING_WAIT_S = 0.3
 
 
 class ExtraScores:
@@ -144,6 +148,9 @@ class ExtraScores:
             return                                 # asked again when the chart is selected again
         mode = display_scores.display_mode()
         if mode != "msd":
+            # A program of its own to start: not for a map the player only passes over
+            if PACE.passing and (self._event.wait(PASSING_WAIT_S) or not self._wanted(token)):
+                return
             result.display_qsr = _collect(map_info, ("qsr",)).get("display_qsr")
         result.display_metric = mode
         result.display_pending = False             # and the cached result keeps it all

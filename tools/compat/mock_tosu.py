@@ -40,7 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-_MOD_BITS = {"NM": 0, "DT": 64, "HT": 256, "NC": 512 | 64}
+_MOD_BITS = {"NM": 0, "DT": 64, "HT": 256, "NC": 512 | 64, "V2": 1 << 29}
 
 
 def _osu_meta(path: str) -> dict:
@@ -127,8 +127,8 @@ class Play:
         judged = []   # (time, stage)
         for s, e in notes:
             stage = sum(1 for c in cuts if s >= c)
-            if client == "lazer" and e > s:
-                judged.append((s, stage))     # lazer judges a long note's head and tail
+            if client in ("lazer", "v2") and e > s:
+                judged.append((s, stage))     # lazer, and ScoreV2, judge a long note's head and tail
             judged.append((e, stage))          # stable judges it once, on release
         judged.sort()
         rnd = random.Random(md5)
@@ -180,9 +180,10 @@ class Play:
         return {k: v[n] for k, v in self.cum.items()}
 
     @staticmethod
-    def accuracy(h: dict) -> float:
-        total = sum(h.values())
-        return 100.0 * sum(_WEIGHT[k] * v for k, v in h.items()) / (300 * total) if total else 100.0
+    def accuracy(h: dict, v2: bool = False) -> float:
+        """v2: osu!lazer, or osu!stable's ScoreV2: a rainbow 300 is worth 305."""
+        total, top = sum(h.values()), 305 if v2 else 300
+        return 100.0 * sum((top if k == "geki" else _WEIGHT[k]) * v for k, v in h.items()) / (top * total) if total else 100.0
 
     def phase(self) -> str:
         ms = self.song_ms()
@@ -224,7 +225,7 @@ class State:
             path = self.files[self.index]
         with open(path, "rb") as fh:
             md5 = hashlib.md5(fh.read()).hexdigest()
-        play = Play(path, md5, targets, self.client, start_ms, speedup, hold, pauses, pause_len)
+        play = Play(path, md5, targets, "v2" if self.mods[self.mod_index] == "V2" else self.client, start_ms, speedup, hold, pauses, pause_len)
         with self.lock:
             self.play = play
 
@@ -283,15 +284,16 @@ class State:
             phase = play.phase()
             ms = min(play.song_ms(), play.end_ms + 1500)
             hits = play.hits_at(ms)
+            v2 = self.client == "lazer" or mod == "V2"
             mp3 = play.end_ms + 3000
             if phase == "play":
                 game_state, current = 2, ms
-                gameplay = {"accuracy": round(Play.accuracy(hits), 2), "hits": dict(hits),
+                gameplay = {"accuracy": round(Play.accuracy(hits, v2), 2), "hits": dict(hits),
                             "hp": {"normal": 0 if play.failed(ms) else 180, "smooth": 180}}
             elif phase == "results":
                 game_state, current = 7, play.end_ms + 1500
                 results = dict(hits)
-                results["accuracy"] = round(Play.accuracy(hits), 2)
+                results["accuracy"] = round(Play.accuracy(hits, v2), 2)
                 results["score"] = 900000
                 num, results = self._read_score(results, mod)
             else:

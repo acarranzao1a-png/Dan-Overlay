@@ -48,7 +48,6 @@ config/settings.json
 !tools/bin/msd527.exe
 !tools/bin/qsr/qsr.exe
 !src/01_overlay_ui/ffmpeg/ffmpeg.exe
-!src/01_overlay_ui/ffmpeg/ffprobe.exe
 
 # Rust build output for the MinaCalc wrapper
 tools/msd527/target/
@@ -62,7 +61,7 @@ tools/qsr/obj/
 /.venv-linux/
 tools/msd/target/
 src/08_isor_engine/isor_core/rust_core/target/
-# Linux binaries are built by build_linux.sh (or the GitHub workflow) on the
+# Linux binaries are built by build_linux.sh on the
 # machine that packages them: a binary built on a newer glibc would not run on
 # older distributions, and the self-contained QSR is ~70 MB.
 tools/bin/linux-x64/

@@ -16,13 +16,14 @@
 # from RAM, unless the system was so short of it that it used them for the game.
 
 import ctypes
+import gc
 import logging
 import os
 import sys
 import threading
 import time
 
-from events import ANALYSIS_COMPLETE, ANALYSIS_STARTED, MAP_CHANGED
+from events import ANALYSIS_COMPLETE, ANALYSIS_EXTRAS, ANALYSIS_STARTED, AUDIO_ENVELOPE, MAP_CHANGED
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ class MemorySaver:
         self._stop = stop_event
         self._busy_at = time.monotonic()
         self._due = True
-        for event in (MAP_CHANGED, ANALYSIS_STARTED, ANALYSIS_COMPLETE):
+        for event in (MAP_CHANGED, ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_EXTRAS, AUDIO_ENVELOPE):
             event_bus.subscribe(event, self._on_busy)
 
     def again(self):
@@ -166,5 +167,6 @@ class MemorySaver:
             if not self._due or time.monotonic() - self._busy_at < QUIET_S:
                 continue
             self._due = False
+            gc.collect()
             trim_webview(self._window())
             trim_process()

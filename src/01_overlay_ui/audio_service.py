@@ -7,6 +7,7 @@ import threading
 import time
 
 from events import MAP_CHANGED, MUSIC_TIME, AUDIO_BANDS, AUDIO_ENVELOPE, SPECTRUM_WANTED
+from map_pace import PACE
 
 # Spectrum frames (Pulse skin) are computed this far ahead of the music and
 # carry the wall-clock time they belong to; the page draws each one at that
@@ -55,6 +56,8 @@ class AudioService:
         self._lock = threading.Lock()
         self._spectrum_until = 0.0
         self._audio_until = 0.0        # a page draws something of the audio
+        self._map_md5 = ""             # of the last map announced: the song's time can name the next one before
+        self._decode_from = 0.0        # the selected song is not decoded before this (map_pace.py)
         self._envelope_md5 = None      # song whose envelope was already sent
         self._starts: list = []        # song clock: (wall, start) of the last reports
 
@@ -76,6 +79,8 @@ class AudioService:
         return ms + (wall - state["clk_wall"]) * 1000.0 * state.get("clk_speed", 1.0)
 
     def _on_map_changed(self, map_info):
+        self._decode_from = time.monotonic() + PACE.hold(map_info)
+        self._map_md5 = map_info.md5
         with self._lock:
             self._state["game"] = getattr(map_info, "game", "osu")
             self._state["music_md5"] = map_info.md5
@@ -159,6 +164,7 @@ class AudioService:
         interval = 1.0 / 30  # 30 fps
         sent_idle = False
         sent_silent = False
+        forget_at = 0.0
         again_at = 0.0             # a song that could not be read is not tried 30 times a second
 
         while not self._stop.is_set():
@@ -192,8 +198,12 @@ class AudioService:
                 # The song time has to move: a paused play has nothing to hear
                 advancing = (time.monotonic() - state_snap.get("last_time_change_mono", 0.0)) < 0.8
 
+                # Going through the song list: the song of the map the player stops at.
+                # Until then, neither the last one
+                if md5 and md5 != viz._loaded_md5 and (md5 != self._map_md5 or time.monotonic() < self._decode_from):
+                    viz.unload()
                 # Trigger background audio load on map change
-                if (md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5
+                elif (md5 and md5 != viz._loaded_md5 and md5 != viz._loading_md5
                         and (md5 != viz._failed_md5 or time.monotonic() >= again_at)):
                     again_at = time.monotonic() + 3.0
                     viz._trigger_load(md5, state_snap)
@@ -210,6 +220,11 @@ class AudioService:
                     envelope = viz.song_envelope()
                     if envelope:
                         bus.emit(AUDIO_ENVELOPE, {"md5": loaded_md5, "step_ms": 100, **envelope})
+                    envelope = None
+                    forget_at = 0.0
+                if has_audio and time.monotonic() >= forget_at:
+                    forget_at = time.monotonic() + 20.0
+                    viz.forget_pages()
 
                 if has_audio and advancing:
                     wall = time.time()

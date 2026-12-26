@@ -39,10 +39,12 @@ class parser:
     def _read_column_count(self, line):
         if "CircleSize:" not in line:
             return -1
-        val = line.strip()[-1]
-        if val == "0":
-            val = "10"
-        return int(float(val))
+        raw = line.split(":", 1)[1].strip()
+        try:
+            val = int(round(float(raw)))
+        except ValueError:
+            return -1
+        return 10 if val == 0 else val
 
     def _read_notes(self, f, line, column_count):
         if "[HitObjects]" not in line:
