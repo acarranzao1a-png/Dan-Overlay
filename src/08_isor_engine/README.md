@@ -80,7 +80,7 @@ ISOR 3.3.1 (E4) wrapped external calculators (`MinaCalc msd.exe`, `Sunny SR`, an
 | **Rate Monotonicity (HT/NM/DT/Lazer)** | Post-hoc PAVA clamps &amp; multi-run anchor bracketing | **Strict monotonicity by construction** (`0 / 200` inversions, `0` flat steps, single pass) |
 | **Course / Break-Removal Physics** | Fixed-window slices | **3-compartment fatigue + event-driven asymmetric recovery tanks** (`38 / 38` strict break sensitivity) |
 | **Runtime Dependencies** | Python + NumPy + external C++/Rust CLIs | **Pure NumPy + optional Rust cdylib** (zero `scipy`, `torch`, `sklearn`, or `msd.exe`) |
-| **Live Strain Graph &amp; Breakdown** | Sunny SR (`Jbar`, `Pbar`, `Xbar`, `Abar`) | **Native motor-unit strain graph &amp; 4-axis breakdown** (Jack/Wrist, Stream/HKB, Tech/Reading, Stamina/$W'_{\text{bal}}$) |
+| **Live Strain Graph &amp; Breakdown** | Sunny SR (`Jbar`, `Pbar`, `Xbar`, `Abar`) | **Native motor-unit strain graph &amp; 4-axis breakdown** (Jack/Wrist, Stream/HKB, Tech/Reading, Stamina $`W'_{\text{bal}}`$) |
 | **`17+` Extreme Band (Unseen)** | `0.370` MAE | **`0.314` MAE** (vs. Koishi `0.507`, Roxy `0.560`) |
 | **`&cap; Koishi` MAE (1,106 shared)** | **`0.1617`** *(with OLD-fitted backbone)* | `0.1662` Unseen OOF / `0.0779` Full Fit *(in-sample)* |
 
@@ -150,7 +150,7 @@ flowchart TD
    - true same-hand jack refractory ceilings (chordjacks, minijacks, anchors, split-jump trills) separated from forearm-rocking alternating returns, with ballistic vibro saturation,
    - Zatsiorsky finger enslaving and HKB anti-phase alternation dynamics (decoupling periodic roll reading ease from physical finger speed limits),
    - 3-compartment neuromuscular fatigue on a `0.25 s` causal grid (Fast Central, Asymmetric Skiba $W'_{\text{bal}}$, Marathon Aerobic),
-   - ScoreV1 OD hit-window projection (`erf`) with multi-scale row-smoothed $L_q$ choke pooling and a Bayesian sprint buffer, solved to unique monotone roots $\theta^*(96\%)$ and $\theta^*(98\%)$.
+   - ScoreV1 OD hit-window projection (`erf`) with multi-scale row-smoothed $L_q$ choke pooling and a Bayesian sprint buffer, solved to unique monotone roots $`\theta^{\ast}(96\%)`$ and $`\theta^{\ast}(98\%)`$.
 3. **D4-Equivariant Anatomical Graph-TCN (`isor_core/residual_encoder.py`):** A pure-NumPy 2-seed ensemble (dilated convolutions `1, 2, 4, 8, 16`) over `(4 cols × 24 dimensionless rate-invariant channels)`. Each finger mixes anatomically symmetric messages from itself, its same-hand partner (`c ^ 1`), and opposite-hand sum/asymmetry, emitting monotonic speed-gated residual modulations $\delta(c, r) = a + b^+\cdot s$.
 4. **405-D Event-Driven Calibration (`isor_core/power_duration.py`, `engine.py`):** Both backbones (`w_b50 = 0.45`, `w_btcn = 0.55`) feed 405 phase-invariant features (**335 strictly rate- &amp; break-monotone**, **70 strictly invariant**), including **35 exact continuous-time critical-skill quantile roots** $\theta^*(\tau, q)$, unattenuated Power-Duration curves, conditional per-pattern peak speeds, and event-driven asymmetric recovery tanks (no fixed 15s/30s bin walls). Four specialists combine with $C^\infty$ unit-slope tail anchors:
    - `50%` L1-Heavy Monotone Core GBDT (`6 L1 + 2 L2`, $\alpha=0.34, b_{\text{hi}}=15.2$)
