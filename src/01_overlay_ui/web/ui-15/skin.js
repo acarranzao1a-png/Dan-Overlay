@@ -345,12 +345,12 @@
     g.globalCompositeOperation = "destination-in"; g.drawImage(flow.mask, 0, 0);
   }
   function runs() {
-    if (flow.id || flow.raf || !flow.on || mara.on) return;
+    if (flow.id || flow.raf || !flow.on || mara.on || Ai.playing) return;
     flow.t = performance.now();
     const next = () => { if (hud.classList.contains("lite")) flow.id = setTimeout(go, 33); else flow.raf = requestAnimationFrame(go); };
     const go = () => {
       flow.id = flow.raf = 0;
-      if (still() || C.st !== "rest" || !ready || !flow.on || mara.on) return;        // wake() and settle() start it again
+      if (still() || C.st !== "rest" || !ready || !flow.on || mara.on || Ai.playing) return;        // wake() and settle() start it again
       const now = performance.now();
       flow.x = (flow.x + Math.min(200, now - flow.t) / 7500) % 1; flow.t = now;
       drip(); next();
@@ -382,6 +382,7 @@
 
   // ── the changes ──────────────────────────────────────────────────────────
   function startCalc(now) {
+    clearTimeout(aiTimer); Ai.stop();
     if (C.st === "calc" && !C.next) return;
     if (C.next && now < C.tr) { dropNext(); return; }
     if (C.next) {                                         // it was still landing: go on from what is seen
@@ -511,10 +512,48 @@
     if (drop && !hard && !moves) { softDrop = softDrop || window.DropFx.soft(view); softDrop.draw(drop.kind, drop.d, C.now.look.a, drop.d > 0.12 && S.bg && !bare() ? 1 + 0.05 * kick * Math.min(1.4, S.power) : 1); }
     return moves || plays || !!drop || Drop.near() || !!(melt && melt.fading(now)) || pulsing();
   }
-  function endCalc() { if (C.st === "calc") settle(); }
+  function endCalc() { if (C.st === "calc") { settle(); aiSoon(500); } }
+
+  // ── a dan made with AI (../ai/ai-dan.js) ─────────────────────────────────
+  // Its dan lands as any other's; then a prompt makes it again, in gold
+  const Ai = window.AiDan;
+  let aiTimer = 0, playing = false;
+  function aiSoon(ms) { clearTimeout(aiTimer); if (Ai.waiting) aiTimer = setTimeout(aiPlay, ms); }
+  async function aiTurn(im) {                             // the same dan, in gold
+    const d = C.now; if (!Ai.waiting || C.st !== "rest" || !d.course) return;
+    if (!im) { im = await Ai.load(d.i); if (!im || C.now !== d || C.st !== "rest" || !Ai.waiting) return; }
+    Ai.gold(true);
+    C.now = { ...d, look: Ai.LOOK, em: im }; C.now.key = keyOf(C.now);
+    if (C.w1) C.w1.el.remove(); C.w1 = makeWord(C.now); C.now.tw = tierWidth(C.now.tier);
+    settle(); mara.layout();
+  }
+  async function aiPlay() {
+    const d = C.now; if (!Ai.waiting || C.st !== "rest" || !d.course || !ready) return;
+    const im = await Ai.load(d.i);
+    if (!im || !Ai.waiting || C.now !== d || C.st !== "rest") return;
+    if (still() || playing || mara.on) { aiTurn(im); return; }
+    ebb();
+    const name = [];
+    for (const q of C.w1.on) for (const z of window.Calc.letters(q.f, hud)) { const p = name[name.length - 1]; if (p && z.x - p.x - p.w > C.w1.fs * 0.12) name.push({ ...p, c: " ", x: p.x + p.w, w: z.x - p.x - p.w }); name.push(z); }
+    if (!name.length) { aiTurn(im); return; }
+    const css = getComputedStyle(C.w1.on[0].f), base = name[0].base, mono = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    Ai.play({
+      i: d.i, host: hud, was: d.em, emb: { x: W / 2, y: H / 2 - 1.2 * U, s: emblemSize() }, u: emblemSize() * 0.5, dim: S.opacity,
+      name, own: d.look.stops, font: `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`, stretch: "expanded", ink: 0.115,
+      prompt: { x: W / 2, y: base + 9.4 * T, font: `800 ${(4 * T).toFixed(1)}px ${mono}`, align: "center", plate: 4 * T },
+      step: { x: W / 2, y: base - C.w1.fs * 0.72 - 3.6 * T, font: `800 ${(4.6 * T).toFixed(1)}px ${mono}`, align: "center", plate: 4.6 * T },
+      hide: [emb, nameEl, msdEl, tierEl, flow.cv], dimmed: [],
+      turn: () => { void aiTurn(im); },
+      done(cut) {
+        if (C.st !== "rest") return;
+        runs();
+        if (!cut && !still()) for (const e of [msdEl, tierEl]) e.animate([{ opacity: 0 }, { opacity: e.style.opacity }], { duration: 320, easing: "ease-out" });
+      },
+    });
+  }
   function finish() {                                     // no animation: straight to the end
     dropText(null); if (softDrop) softDrop.stop();
-    anim.stop(); swell.stop();
+    Ai.stop(); anim.stop(); swell.stop();
     kick = 0; Pic.moving = false; covered = false;
     if (C.st === "calc" || C.next) settle();
     if (melt) melt.stop();
@@ -536,9 +575,17 @@
 
   // ── a marathon is played ─────────────────────────────────────────────────
   const mara = window.JoshMarathon.create({
-    hud, S, text, still, logo: $("jt-logo"), extras: [msdEl, tierEl], word: makeWord, size: () => ({ W, H, D, U }),
+    hud, S, text, still, emb, logo: $("jt-logo"), extras: [msdEl, tierEl], word: makeWord, size: () => ({ W, H, D, U }),
     dan: () => C.now, shown: () => { ebb(); return C.w1; },
     ready: () => ready && C.st === "rest" && C.now !== IDLE,
+    // the dan of a song of the marathon, as if it were a map: what the page draws of it
+    async danOf(dp) {
+      const lv = level(dp), i = lv.i, em = await load(Ai.on ? Ai.url(i) : `emblems/${i + 1}.webp`);
+      return { i, dp, em, look: LOOK[i], course: courseName(i), name: Array.from(i < 10 ? courseName(i) : DAN[i].toUpperCase()) };
+    },
+    icon: (i) => (Ai.on ? Ai.url(i) : `emblems/${i + 1}.webp`),
+    askSongs() { if (C.now.course) void apiCall("want_levels", false); },
+    ai: () => (Ai.on && C.now.look === Ai.LOOK && C.now.course ? Ai : null), redraw: (src) => drawEmblem(src || C.now.em),
     songNow: () => beat.songNow(), wake: () => { if (!still()) wake(); },
     back() {                                              // the page's own text again
       if (C.st !== "rest") return;
@@ -596,10 +643,11 @@
   window.__danSkinData = async (d) => {
     if (!d) return;
     const turn = ++turnData, reform = !!String(d.reformLabel || ""), lv = reform ? level(Number(d.dp) || 0) : null;
+    if (reform && Ai.waiting && (still() || playing || mara.on)) Ai.gold(true);        // no time for its arrival
     const look = reform ? LOOK[lv.i] : lookFromPalette(d.palette);
     const name = reform ? (lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase()) : String(d.danTitle || "—").toUpperCase();
-    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol, course: reform ? courseName(lv.i) : "" };
-    const icon = reform ? `emblems/${lv.i + 1}.webp` : d.emblem;                     // a tier or a stage has its own
+    const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol, course: reform ? courseName(lv.i) : "", i: reform ? lv.i : -1, dp: Number(d.dp) || 0 };
+    const icon = reform ? (Ai.on ? Ai.url(lv.i) : `emblems/${lv.i + 1}.webp`) : d.emblem;                     // a tier or a stage has its own
     out.em = (icon && await load(icon)) || letterEmblem(d.symbol, look);
     const v = parseFloat(bound("msd"));                                              // now: it may have come while the icon loaded
     out.value = v > 0 ? Math.min(99.99, v).toFixed(2) : ""; out.unit = /QSR/i.test(bound("msd-lbl")) ? "QSR" : "MSD";
@@ -671,11 +719,18 @@
   }
   const beat = window.BeatGrid.create({ offsetMs: () => S.offset, dataset: root.dataset, onPulse: (p) => hit(p.s, p.gap, p.at) });
   const ear = window.Kicks.create({ offsetMs: () => S.offset, onKick: (s) => { beat.heard(performance.now()); if (!beat.planned() && beat.clock.playing) hit(s); } });
-  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""); if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; beat.reset(); Drop.setChart(null); mara.setCourse(null); begin(); askSong(); };
+  let rate = 1;
+  window.__danSkinMap = (p) => { const md5 = String((p && p.md5) || ""), r = Number(p && p.mod_speed) || 1; if (r !== rate) { rate = r; mara.forget(); } if (md5 && md5 === mapMd5) return; mapMd5 = md5; hasSong = false; clearTimeout(aiTimer); Ai.map(p); beat.reset(); Drop.setChart(null); mara.setCourse(null); begin(); askSong(); };
   window.__danSkinCourse = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; beat.setChart(p); Drop.setChart(p); mara.setCourse(p); };
   window.__danSkinEnvelope = (p) => { if (p && p.md5 && mapMd5 && p.md5 !== mapMd5) return; hasSong = true; beat.setEnvelope(p); Drop.setAudio(p); };
-  window.__danSkinPlay = (p) => { if (!p) return; beat.report(p); mara.report(p); if (wantsBeat() && beat.active() || Drop.near() || mara.phase === 1) wake(); };
+  window.__danSkinPlay = (p) => {
+    if (!p) return;
+    const was = playing; playing = Number(p.game_state) === 2;
+    if (playing && !was) { clearTimeout(aiTimer); Ai.stop(); void aiTurn(); }       // no arrival in the middle of a play
+    beat.report(p); mara.report(p); if (wantsBeat() && beat.active() || Drop.near() || mara.phase === 1) wake();
+  };
   window.__danSkinCourseActive = () => mara.on;
+  window.__danSkinLevels = (p) => { if (p && p.md5 === mapMd5 && Math.abs((Number(p.mod_speed) || 1) - rate) < 0.002) mara.songs(p); };
   window.__danSkinViz = (bands, active, p) => { if (!wantsBeat() || beat.planned()) { ear.clear(); return; } ear.feed(active, p); if (ear.waiting()) wake(); };
   function pulse(now) {
     if (!wantsBeat()) { swell.stop(); kick = 0; beat.forget(); return; }

@@ -1,0 +1,18 @@
+/* The dans made with AI (ai-dan.js): what the skins hide while it plays, its canvas, and
+   the gold marks (LOW −− ... HIGH ++) of a gold emblem */
+.ai-off { opacity: 0 !important; transition: none !important; }
+.ai-stage { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 8; }
+.ai-px { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+
+:is(.cx-emb, .px-emb, .rs-emb) { --ai-plus: url(plus.webp); --ai-minus: url(minus.webp); }
+img[src*="/ai/"] ~ .cx-marks .cx-m::before,
+img[src*="/ai/"] ~ .px-marks .px-m::before { display: none; }
+img[src*="/ai/"] ~ .cx-marks .cx-m::after,
+img[src*="/ai/"] ~ .px-marks .px-m::after,
+img[src*="/ai/"] ~ .rs-marks i { clip-path: none !important; opacity: 1 !important; animation: none !important; filter: none !important; background: var(--ai-plus) center / 100% 100% no-repeat !important; }
+img[src*="/ai/"] ~ .cx-marks .cx-m::after,
+img[src*="/ai/"] ~ .px-marks .px-m::after { inset: -24% !important; }
+img[src*="/ai/"] ~ .cx-marks .cx-m.minus::after,
+img[src*="/ai/"] ~ .px-marks .px-m.minus::after,
+img[src*="/ai/"] ~ .rs-marks i.minus { background-image: var(--ai-minus) !important; }
+img[src*="/ai/"] ~ .rs-marks { filter: none; }

@@ -101,6 +101,7 @@
     // the setup page's small preview does not keep the 128-band spectrum busy
     get_map_picture: function (w, h) { return call("get_map_picture", [w, h]); },
     want_spectrum: function (kind) { return params.get("preview") === "1" ? resolved(false) : call("want_spectrum", kind ? [kind] : []); },
+    want_levels: function (part) { return params.get("preview") === "1" ? resolved(false) : call("want_levels", [part !== false]); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },
     get_update_state: function () { return call("get_update_state"); },
@@ -184,8 +185,12 @@
   };
 
   if (DESK) {
-    api.set_window_size = api.set_window_size_outer = function (w, h) {
-      return desk(function (d) { d.resize(Math.round(Number(w)) || -1, Math.round(Number(h)) || -1); });
+    // Qt's sizes are the page's own already, whatever the screen's scale
+    api.set_window_size = api.set_window_size_outer = function (w, h, _scale, whole, leastW, leastH) {
+      return desk(function (d) {
+        if (leastW > 0 && leastH > 0) d.setLeast(Math.round(leastW), Math.round(leastH));
+        d.resize(Math.round(Number(w)) || -1, Math.round(Number(h)) || -1);
+      });
     };
     api.set_resize_mode = function (mode) {
       // the sizes here have no title bar in them, so the ratio is the content's

@@ -315,10 +315,10 @@ body {
 .dan-panel.is-expanded .expanded-drawer {
   max-height: 320px;
   opacity: 1;
-  margin-top: 28px;
+  margin-top: 16px;
   /* Separator line, tinted by primary color */
   border-top: 1px solid rgba(var(--dan-primary-raw, 120, 160, 255), 0.18);
-  padding-top: 28px;
+  padding-top: 12px;
 }
 
 /* Map title inside drawer */
@@ -338,7 +338,7 @@ body {
 .drawer-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 18px;
+  gap: 6px 18px;
   text-align: center;
 }
 

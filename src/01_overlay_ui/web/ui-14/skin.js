@@ -15,8 +15,8 @@
  * frame between tosu's reports (Settings > Visual > Density Graph).
  *
  * Live view (while a Reform marathon is played or replayed, or any map from its first
- * judged note): the accuracy, computed from the judgement counts as the game does
- * (ScoreV1 in osu!stable, ScoreV2 with its mod and in osu!lazer); the level it is
+ * judged note): the accuracy, computed from the judgement counts as ScoreV1 does, in
+ * osu!stable and in osu!lazer; the level it is
  * played at (DanLevels.playedAt: what the accuracy is worth over or under the map's dan,
  * pulled toward 96 % for the first ~150 notes, shown once it has held for 0.7 s); how it
  * would end (CLEAR ...) and what is missing for the next one.  The density is the ground
@@ -54,7 +54,7 @@
   const art = $("cx-art"), scrim = $("cx-scrim"), light = $("cx-light"), csMain = $("cs-main");
 
   // ── dans ─────────────────────────────────────────────────────────────────
-  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, image } = window.DanLevels;
+  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
   const BRAND = { a: "#ff6a3d", stops: "#19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78", fx: "shine" };
   function clearType(acc) {
     return acc >= 100 ? ["PERFECT", 1, "P"] : acc >= 98 ? ["HARD CLEAR", 1, "HC"] : acc >= 97 ? ["OVER CLEAR", 1, "OC"]
@@ -500,6 +500,7 @@
   const calc = window.Calc.timing({
     still, wake: () => wake(),
     begin() {
+      Ai.stop();
       const going = hud.classList.contains("calc"), now = performance.now();
       if (going && face.width > 1) { const c = document.createElement("canvas"); c.width = c.height = face.width; c.getContext("2d").drawImage(face, 0, 0); first = c; }      // from what is seen
       else first = snapshot();
@@ -523,7 +524,7 @@
       if (way.on) { drop(way.high); way.high = build(D.look.stops); if (way.high) for (const q of way.high.on) pose(q, 0, 1); }
       return ms;
     },
-    hit() { hud.classList.remove("calc"); strike(); },
+    hit() { hud.classList.remove("calc"); strike(); aiSoon(620); },
     draw(now, a, b) {
       const ms = Math.min(100, now - run.was || 16); run.was = now;
       if (b !== null && run.aim) { const u = part(b, -run.aim.ms, run.aim.ms); run.p = lerp(run.aim.a, run.aim.b, u * (1.7 - 0.7 * u)); }
@@ -552,7 +553,7 @@
   // the card got another size while analysing (the preview of the panel opens with one and
   // takes its own at once), or its font arrived: the route goes where the name is now
   let laid = "";
-  const placed = () => { sizes(); const at = `${nmLayer.clientWidth}x${nmLayer.clientHeight}`; if (at === laid) return; laid = at; calc.relayout(); };
+  const placed = () => { if (`${nmLayer.clientWidth}x${nmLayer.clientHeight}` !== laid) Ai.stop(); sizes(); const at = `${nmLayer.clientWidth}x${nmLayer.clientHeight}`; if (at === laid) return; laid = at; calc.relayout(); };
   new ResizeObserver(placed).observe(nmLayer);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => calc.relayout());
   // the finish line: the emblem is already there, and this is its light
@@ -654,6 +655,7 @@
   }
   // landing: the last lap has started (calc.aim), and strike() comes at its end
   function apply(d, landing) {
+    if (d.reformLabel && Ai.waiting && (still() || courseOn || CLK.state === 2)) Ai.gold(true);        // no time for its arrival
     lastData = d; ghost.of(d.category);
     const cat = String(d.category || ""), spec = specOf(d), q = spec.q;
     D.dp = spec.dp; D.reform = spec.reform; D.look = spec.look; D.title = spec.title;
@@ -670,11 +672,48 @@
     kicker(d);
     const key = `${D.title}|${cat}|${q}`;
     if (!landing && key !== D.key) land(nmWrap);
+    if (!landing) aiSoon(780);
     D.key = key;
     D.ready = true;
     if (nmGraph.ok || curve) buildNormalGraph(false);
     if (courseOn) { refreshCourseLook(); groundGraph(); }
     maybeEnterCourse();
+  }
+
+  // ── a dan made with AI (../ai/ai-dan.js) ─────────────────────────────────
+  // Its dan lands as any other's; then a prompt makes it again, in gold
+  let aiTimer = 0;
+  function aiSoon(ms) { clearTimeout(aiTimer); if (Ai.waiting && lastData && lastData.reformLabel) aiTimer = setTimeout(aiPlay, ms); }
+  function aiTurn() { if (!Ai.waiting || !lastData || !lastData.reformLabel) return; Ai.gold(true); apply(lastData, true); }
+  // where an emblem of the page is
+  const spot = (wrap) => { let x = wrap.offsetWidth / 2, y = wrap.offsetHeight / 2; for (let e = wrap; e && e !== hud; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } return { x, y, s: wrap.offsetWidth }; };
+  function aiPlay() {
+    if (!Ai.waiting || !lastData || !lastData.reformLabel) return;
+    if (calc.on) { aiSoon(90); return; }                   // the last of its landing
+    if (still() || courseOn || CLK.state === 2) { aiTurn(); return; }
+    const name = window.Calc.letters(nmDan, hud, true), css = getComputedStyle(nmDan), img = nmEmb.querySelector("img"), marks = () => nmEmb.querySelectorAll(".cx-m");
+    if (!name.length || !img) { aiTurn(); return; }
+    act.stop(); drops.fade();
+    const kick = spot(nmKick), sub = spot(nmSub), big = wide(), mid = name[0].x + (name[name.length - 1].x + name[name.length - 1].w - name[0].x) / 2;
+    Ai.play({
+      i: level(D.dp).i, host: hud, was: img, emb: spot(nmWrap), name, own: D.look.stops, stretch: "expanded",
+      font: `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`,
+      prompt: { x: big ? mid : name[0].x, y: kick.y + 3.5, font: `800 ${big ? 10 : 9.5}px 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace`, align: big ? "center" : "left" },
+      step: { x: big ? mid : name[0].x, y: sub.y + 4, font: "800 11px 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace", align: big ? "center" : "left" },
+      hide: [nmEmb, nmDan, nmKick, nmSub.parentElement], dimmed: [hud.querySelector(".nm-map"), hud.querySelector(".nm-stats"), nmGraph.cv],
+      turn: aiTurn,
+      done(cut) {
+        if (cut || still()) return;
+        nmDan.getAnimations().forEach((a) => { a.currentTime = 0; });
+        marks().forEach((m, i) => m.animate([{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: i * 130, easing: "ease-out", fill: "backwards" }));
+      },
+    });
+  }
+  // the eyes of an emblem uncover some elements of the live view
+  function aiEngrave(wrap, dp, list, size) {
+    if (!Ai.on || still() || !list.length) return false;
+    const boxOf = (el) => { const s = { x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight }; for (let e = el; e && e !== hud; e = e.offsetParent) { s.x += e.offsetLeft; s.y += e.offsetTop; } return s; };
+    return Ai.engrave({ i: level(dp).i, host: hud, emb: spot(wrap), size, hits: list.map(([el, at, ms]) => ({ el, at, ms, box: boxOf(el) })) });
   }
 
   // ── a map was selected ───────────────────────────────────────────────────
@@ -683,6 +722,7 @@
     const md5 = String((p && p.md5) || "");
     if (md5 && md5 === mapMd5) return;          // same chart (a mod change re-sends it)
     mapMd5 = md5;
+    clearTimeout(aiTimer); Ai.map(p);
     G++;
     ripple();
     course = null; curve = null; hasSong = false; beatGrid.reset(); act.setChart(null);
@@ -841,8 +881,9 @@
     $("cs-name").textContent = !lv ? (D.title || "COURSE") : single() ? lvName(lv) : courseName(lv.i);
   }
   function enterCourse() {
-    act.stop();
+    act.stop(); clearTimeout(aiTimer); Ai.stop();
     courseOn = true;
+    if (Ai.waiting) aiTurn();
     const one = single();
     hud.classList.toggle("one", one);
     root.dataset.course = "on";
@@ -851,15 +892,18 @@
     refreshCourseLook();
     const st = stages();
     hud.style.setProperty("--n", st.length);
-    $("cs-stages").innerHTML = one ? "" : st.map((s, k) => `<div class="sg" id="sg${k}"><i>${k + 1}</i><span class="v"></span></div>`).join("");
+    $("cs-stages").innerHTML = one ? "" : st.map((s, k) => `<div class="sg" id="sg${k}"><i>${k + 1}</i><em></em><span class="v"></span></div>`).join("");
+    if (!one) nameStages();
     if (one) { const sub = $("cs-sub"); sub.textContent = hud.querySelector("[data-bind=map-title]").textContent; sub.shownHtml = null; }
     resetCourseView();
     rise(Array.from($("cx-cs").children), 180);
     setTimeout(() => land(pfWrap), 420);
+    // a dan made with AI: its eyes draw the road that is ahead
+    if (Ai.on) { const my = G; setTimeout(() => { if (courseOn && my === G && !Ai.playing) aiEngrave(pfWrap, D.dp, [[$("cs-name"), 0, 320], [$("cs-graph"), 380, one ? 700 : 950]]); }, 980); }
     wake();
   }
   function exitCourse() {
-    act.stop();
+    act.stop(); Ai.stop();
     courseOn = false;
     root.dataset.course = "off";
     hud.dataset.view = "normal";
@@ -868,7 +912,7 @@
   }
   // the course's own level on the emblem, no stage played yet
   function resetPerf() {
-    const lv = courseLevel();
+    const lv = D.reform ? level(ownDan(curStage()) || D.dp) : null;       // in a marathon, the song that comes
     if (lv) { setEmblem(pfEmb, reformSpec(lv)); $("cs-perf").textContent = lvName(lv); }
     else { setEmblem(pfEmb, D.spec || { text: "?", look: D.look, q: -1 }); $("cs-perf").textContent = single() ? nmSub.textContent : "—"; }
     V.perfKey = lv ? lv.key : null; V.candSince = 0;
@@ -884,7 +928,51 @@
   function groundGraph() { csGraph.build(); csGraph.draw(drawMs(), true); }
   new ResizeObserver(() => { if (courseOn) groundGraph(); }).observe($("cs-graph"));
 
-  const perfLevel = (acc, n) => playedAt(D.dp, acc, n);
+  // "Whole map": the accuracy over the dan of the map.  "Played part": over the dan of
+  // what has been played, which live_levels.py gives for some moments of each stage
+  // In a marathon each song has its own dan, as if it were a map, with both: the same
+  // file cuts them out.  The dan of the whole marathon stays for the total
+  let partDans = null, asked = "", askedAt = 0;
+  const byPart = () => root.dataset.livePerf === "part";
+  window.__danSkinLevels = (p) => {
+    if (p.md5 === mapMd5 && Math.abs((Number(p.mod_speed) || 1) - mapRate) < 0.002) partDans = { key: `${mapMd5}|${mapRate}`, stages: p.stages, own: p.own || [], done: p.done };
+    if (courseOn && partDans && !single()) {
+      if (V.phase === "ready" && !(P && P.N > 0) && V.perfKey !== level(ownDan(curStage()) || D.dp).key) { resetPerf(); pop(pfWrap); }
+      nameStages();
+    }
+    wake();
+  };
+  function askLevels() {
+    const key = `${mapMd5}|${mapRate}`, part = byPart(), want = `${key}|${part}`;
+    if ((!part && (!course || !course.marathon)) || !D.reform || !mapMd5 || asked === want) return;
+    asked = want; askedAt = performance.now(); if (partDans && partDans.key !== key) partDans = null;
+    window.pywebview?.api?.want_levels?.(part);
+  }
+  const ownDan = (k) => (!single() && partDans && partDans.key === `${mapMd5}|${mapRate}` && partDans.own[k]) || 0;
+  // under each song that has not been played, the dan it is
+  function nameStages() {
+    stages().forEach((_, i) => { const el = $(`sg${i}`), dp = D.reform ? ownDan(i) : 0; if (el) put(el.querySelector("em"), dp ? lvName(level(dp)) : ""); });
+  }
+  // the dan the accuracy of stage k is added to, at a time of the song (none: the whole
+  // stage);  null: not known yet
+  function ground(k, ms) {
+    if (k < 0) return D.dp;
+    if (!single()) {                                       // a marathon
+      const own = ownDan(k);
+      if (!byPart() || ms === undefined) return own || (performance.now() - askedAt > 6000 || (partDans && partDans.done) ? D.dp : null);
+    } else if (!byPart()) return D.dp;
+    const L = partDans && partDans.key === `${mapMd5}|${mapRate}` ? partDans.stages[k] : null;
+    // none after a while (a chart it cannot cut): as with the whole map
+    if (!L || !L.length) return performance.now() - askedAt > 6000 || (partDans && partDans.done) ? D.dp : null;
+    // it ends in the dan of the map (a simfile's long notes are read another way when it is cut)
+    const last = L[L.length - 1][1], fix = single() && partDans.done ? D.dp / last : 1;
+    const i = ms === undefined ? -1 : L.findIndex(([t]) => t >= ms);
+    if (i < 0) return last * fix;
+    if (i === 0) return L[0][1] * fix;
+    const [t0, a] = L[i - 1], [t1, b] = L[i];
+    return (a + (b - a) * ((ms - t0) / Math.max(1, t1 - t0))) * fix;
+  }
+  const perfLevel = (acc, n, k = -1, ms) => playedAt(ground(k, ms) ?? D.dp, acc, n);
   // These run in every frame of a play: what is already there is not written again
   // (the page worked its layout out sixty times a second for the same text)
   const put = (el, html) => { if (el.shownHtml !== html) { el.shownHtml = html; el.innerHTML = html; } };
@@ -907,21 +995,18 @@
   }
 
   // ── the play: judgement counts → accuracy per stage ──────────────────────
-  // ScoreV1 (osu!stable): a rainbow 300 and a 300 are 300, then 200, 100, 50, miss;
-  // acc = Σ / (300·N).  ScoreV2 (its mod, and osu!lazer): the rainbow is 305, so is
-  // the most a note gives, and a hold note is judged twice.  tosu_source.py says which
+  // As ScoreV1 in both games: a rainbow 300 and a 300 are 300, then 200, 100, 50, miss;
+  // acc = Σ / (300·N).  v2 (its mod, and osu!lazer): a hold note is judged twice
   // A play the page joins late (OBS opened, page reloaded mid-course): tosu's
   // counts run from the start of the play, so the stages already over cannot
   // be told apart — they stay unknown ("—") instead of showing made-up
   // numbers; the stage in progress is measured from now; the overall result
   // (all counts from the start) stays exact.
-  const acc = (w, n) => (n > 0 ? (w / ((P && P.v2 ? 305 : 300) * n)) * 100 : 0);
-  // osu!lazer cuts its two decimals and osu!stable rounds them: the same number as the game
-  let inLazer = false;
-  const two = (v) => (inLazer ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2);
+  const acc = (w, n) => (n > 0 ? (w / (300 * n)) * 100 : 0);
+  const two = (v) => v.toFixed(2);
   function newPlay(v2, N = 0, W = 0) {
     const st = stages();
-    P = { v2: !!v2, N, W, st: st.map(() => ({ n0: 0, w0: 0, done: false, acc: 0, n: 0, unknown: false })),
+    P = { v2: !!v2, N, W, ms: 0, st: st.map(() => ({ n0: 0, w0: 0, done: false, acc: 0, n: 0, unknown: false })),
       finShown: false, results: false, pauses: [], paused: false };
     if (N > 0 && st.length && !single()) {              // (one stage: all the counts are its own)
       const B = bounds();
@@ -937,14 +1022,19 @@
     let c = 0;
     return stages().map((s) => (c += (P && P.v2 ? s.n_lazer : s.n)));
   }
-  function onHits(h, v2) {
+  function onHits(h, v2, ms, ended) {
     const n = (k) => Number(h[k]) || 0;
     const N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
-    const W = (v2 ? 305 : 300) * n("geki") + 300 * n("300") + 200 * n("katu") + 100 * n("100") + 50 * n("50");
+    const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
     if (!P) newPlay(v2, N, W);
-    else if (N < P.N) newPlay(v2);              // a retry starts the counts again
+    else if (N < P.N) {
+      // A retry starts the counts again, and the song with them.  On its way to the
+      // results the game has an empty score for a moment: that is the same play
+      if (ended || ms > P.ms - 50) return;
+      newPlay(v2);
+    }
     P.v2 = !!v2;
-    P.N = N; P.W = W;
+    P.N = N; P.W = W; P.ms = ms;
     if (!courseOn) return;
     if (single()) { if (N) tick(); else exitCourse(); return; }      // it ends on the game's results screen; a retry waits for its first note
     const B = bounds();
@@ -978,12 +1068,13 @@
     if (k < P.st.length - 1) {
       // the main row shows this stage's result during the rest
       V.phase = "break"; V.card = k; V.resultAcc = s.acc; V.cardUntil = performance.now() + 2600;
-      const lv = D.reform ? perfLevel(s.acc, s.n) : null;
+      const lv = D.reform ? perfLevel(s.acc, s.n, k) : null;
       swap(csMain, () => {
         put($("cs-acc"), `${two(s.acc)}<small>%</small>`);
         if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
         setVerdict(s.acc, `STAGE ${k + 1} RESULT`);
         land(pfWrap);
+        if (Ai.on && lv) requestAnimationFrame(() => { if (courseOn && V.phase === "break") aiEngrave(pfWrap, lv.i + 1, [[$("cs-acc"), 260, 420], [$("cs-perf"), 700, 200], [$("cs-verdict"), 920, 260]]); });
       });
     } else {
       setTimeout(showSummary, 450);
@@ -1018,7 +1109,7 @@
   window.__danSkinResult = (r) => {
     if (courseOn && !single()) return;
     if (courseOn) exitCourse();                    // one map: the result is this one
-    splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null, lazer: inLazer });
+    splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   };
   window.__danSkinResultDan = (r) => splash.dan({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   function followResult(p) {
@@ -1050,14 +1141,21 @@
         return `<div class="fr" ${delay}><span class="s">${lab}</span><span>—</span><span class="c">NOT TRACKED</span><span class="cx-emb"></span><span class="pl"></span></div>`;
       }
       const [t, okk] = clearType(s.acc);
-      const pl = D.reform ? lvName(perfLevel(s.acc, s.n)) : "";
+      const pl = D.reform ? lvName(perfLevel(s.acc, s.n, k)) : "";
       return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${two(s.acc)}%</span>` +
         `<span class="c ${okk ? "ok" : "bad"}">${t}</span><span class="cx-emb" id="fe${k}"></span><span class="pl">${pl}</span></div>`;
     }).join("");
-    P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.acc, s.n))); });
+    P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.acc, s.n, k))); });
     fin.classList.remove("show"); void fin.offsetWidth; fin.classList.add("show");
     fin.removeAttribute("aria-hidden");
     setTimeout(() => land(finWrap), 120);
+    if (Ai.on && lv && !still()) {                     // each song comes out of the noise as the eyes get to its line
+      const rows = [...$("fin-rows").children];
+      for (const r of rows) { r.style.animation = "none"; r.style.opacity = 1; r.style.transform = "none"; }
+      setTimeout(() => { if (fin.classList.contains("show")) aiEngrave(finWrap, lv.i + 1, [[$("fin-acc"), 0, 380], ...rows.map((r, k) => [r, 480 + k * 330, 270])], 0.8); }, 700);
+      rows.forEach((r) => { r.style.clipPath = "inset(0 100% 0 0)"; });
+      rows.forEach((r, k) => { const e = r.querySelector(".cx-emb"); if (e && e.firstChild) { Ai.noise(e, 0, 1); setTimeout(() => Ai.noise(e, 1, 420), 700 + 480 + k * 330 + 170); } });
+    }
     const t0 = performance.now(), el = $("fin-acc");
     const count = (t) => {
       const f = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - f, 3);
@@ -1068,7 +1166,7 @@
     clearTimeout(finTimer);
     finTimer = setTimeout(hideFinal, 12000);
   }
-  function hideFinal() { clearTimeout(finTimer); fin.classList.remove("show"); fin.setAttribute("aria-hidden", "true"); }
+  function hideFinal() { if (Ai.playing && fin.classList.contains("show")) Ai.stop(); clearTimeout(finTimer); fin.classList.remove("show"); fin.setAttribute("aria-hidden", "true"); }
 
   // ── tosu: time, state and judgement counts (~every 150 ms) ───────────────
   // ── LEN in the menus; while playing, LEFT: the time to the last note ──────
@@ -1096,7 +1194,6 @@
   window.__danSkinPlay = (p) => {
     if (!p) return;
     const state = Number(p.game_state) || 0;
-    inLazer = !!p.lazer;
     followResult(p);
     beatGrid.report(p);
     preview = !!p.preview;
@@ -1104,12 +1201,13 @@
 
     if (state === 2) {
       leftAt = 0;
-      if (p.hits) onHits(p.hits, p.score_v2);
+      if (p.hits) onHits(p.hits, p.score_v2, Number(p.ms) || 0);
       else if (!P) newPlay(p.score_v2);
+      askLevels();
       maybeEnterCourse();
     } else if (state === 7) {
       if (courseOn && single()) exitCourse();
-      if (P && p.hits) onHits(p.hits, p.score_v2);
+      if (P && p.hits) onHits(p.hits, p.score_v2, P.ms, true);
       if (P) { P.results = true; if (V.phase === "summary") showFinal(); }
     } else if (P || courseOn) {
       // back in the menus: the calculator again.  A finished course whose results
@@ -1135,7 +1233,10 @@
   lenCap.after(pzTag);
   function followPauses(p) {
     const list = P && Array.isArray(p.pauses) ? p.pauses : null, had = P ? P.pauses.length : 0;
-    if (P) P.paused = !!p.paused;
+    if (P) {
+      const was = P.paused; P.paused = !!p.paused;
+      if (Ai.on && courseOn && was !== P.paused && !still()) Ai.noise(pfEmb, P.paused ? 0.3 : 1, P.paused ? 380 : 420);       // it stops generating
+    }
     if (list && list.length !== had) {
       const st = stages();
       P.pauses = list.filter((ms) => !st.length || ms >= st[0].start).map((ms) => {
@@ -1163,15 +1264,16 @@
     V.accTarget = a.acc;
     if (a.n === 0) { V.accShown = 0; return; }
     if (V.accStage !== k) { V.accShown = a.acc; V.accStage = k; }
-    if (!D.reform) return;
+    if (!D.reform || ground(k, P.ms) === null) return;
     // far under 90 % the level would say nothing: the map's own stays (as on the results)
-    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.acc, a.n), now = performance.now();
+    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.acc, a.n, k, P.ms), now = performance.now();
     if (lv.key !== V.perfKey) {
       // the shown level follows once the estimate has been elsewhere for 0.7 s
       if (!V.candSince) V.candSince = now;
       else if (now - V.candSince > 700) {
         V.perfKey = lv.key; V.candSince = 0;
         setEmblem(pfEmb, reformSpec(low ? courseLevel() : lv)); $("cs-perf").textContent = low ? "UNDER 90%" : lvName(lv); pop(pfWrap);
+        if (Ai.on && !still()) { Ai.noise(pfEmb, 0, 1); Ai.noise(pfEmb, 1, 300); }
       }
     } else V.candSince = 0;
   }
@@ -1185,7 +1287,8 @@
     // the header: the song, or how the whole course goes;  pauses and rate;  what is left
     if (V.phase === "break") {
       const nx = st[V.card + 1];
-      put($("cs-sub"), `Stage ${V.card + 2} in ${Math.max(0, (nx.start - ms) / 1000 / sp).toFixed(1)}s`);
+      const rest = Math.max(0, (nx.start - ms) / 1000 / sp).toFixed(1);
+      put($("cs-sub"), Ai.on ? `&gt; generating stage ${V.card + 2}, but better... ${rest}s` : `Stage ${V.card + 2} in ${rest}s`);
       if (ms >= nx.start - 150 && now >= V.cardUntil) {
         V.phase = "live"; V.card = -1;
         swap(csMain, () => resetPerf());
@@ -1195,7 +1298,7 @@
       put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? `Total ${two(o.acc)}%` : `${N} stages · ${fmt(span / sp)}`);
     }
     const pz = pauseCount(), stopped = P && P.paused && CLK.state === 2;
-    put($("cs-tag"), `${stopped ? '<span class="pz blink">PAUSED</span>' : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);
+    put($("cs-tag"), `${stopped ? `<span class="pz blink">${Ai.on ? "&gt; STOPPED" : "PAUSED"}</span>` : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);
     put($("cs-time"), V.phase === "summary" ? "" : left(ms));
     if (V.phase === "live" || V.phase === "ready") {
       V.accShown += (V.accTarget - V.accShown) * 0.18;
@@ -1351,7 +1454,7 @@
   // ── one loop for everything that moves; it stops when nothing does ───────
   const anim = window.BeatGrid.loop(frame);
   function frame(now) {
-    if (document.hidden) { act.stop(); swell.stop(); kick = 0; applyPulse(); settleAll(now); return false; }
+    if (document.hidden) { act.stop(); Ai.stop(); swell.stop(); kick = 0; applyPulse(); settleAll(now); return false; }
     runner(now);
     const counting = calc.step(now), melts = picture.draw(now), ms = drawMs(), runs = drawSea(now);
     if (courseOn) renderCourse(now, ms);

@@ -37,7 +37,7 @@ class LiveSession:
                 logger.info("first start of 4.0: the Course skin is the main one now")
         except Exception:  # noqa: BLE001
             logger.warning("first start of 4.0 failed", exc_info=True)
-        from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED
+        from events import EventBus, ANALYSIS_COMPLETE, MAP_CHANGED, MUSIC_TIME
         from bridge import OverlayBridge
 
         self.host = host or "127.0.0.1"
@@ -47,6 +47,7 @@ class LiveSession:
         self.state_lock = threading.Lock()
         self.chart_state = {"map_info": None, "analysis_result": None}
         self.runtime: dict = {"current_skin": headless_host.current_skin()}
+        self._played_at = None          # the last moment of a play that was seen
 
         self._want_window = False
         self._want_server = False
@@ -62,6 +63,7 @@ class LiveSession:
 
         self.event_bus.subscribe(MAP_CHANGED, self._remember_map)
         self.event_bus.subscribe(ANALYSIS_COMPLETE, self._remember_analysis)
+        self.event_bus.subscribe(MUSIC_TIME, self._remember_play)
         self.bridge = OverlayBridge(None, self.event_bus)
         self.bridge.mark_ready()
         self.api = headless_host.build_api(
@@ -77,6 +79,14 @@ class LiveSession:
     def _remember_analysis(self, result):
         with self.state_lock:
             self.chart_state["analysis_result"] = result
+
+    def _remember_play(self, data):
+        if data.get("playing"):
+            self._played_at = time.monotonic()
+
+    @property
+    def in_a_play(self) -> bool:
+        return self._played_at is not None and time.monotonic() - self._played_at < 3.0
 
     def _skin_chosen_on_a_page(self, skin_id: str):
         switch = self.runtime.get("switch_skin")      # there only while a window is open
@@ -412,6 +422,12 @@ class LiveSession:
             self.runtime["course_data"] = CourseData(bus)
         except Exception as exc:  # noqa: BLE001
             logger.warning("CourseData unavailable: %s", exc)
+        try:
+            from live_levels import LiveLevels       # the dan of what has been played (Course skin)
+            self.runtime["live_levels"] = LiveLevels(
+                bus, engine=lambda: getattr(self.runtime.get("coordinator"), "_active_engine", "isor"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("LiveLevels unavailable: %s", exc)
 
         from analysis_coordinator import AnalysisCoordinator
         from tosu_source import run as tosu_run

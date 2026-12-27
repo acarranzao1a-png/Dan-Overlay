@@ -215,8 +215,8 @@ def main(argv: list[str]) -> int:
         # ── size ─────────────────────────────────────────────────────────
 
         def set_content_size(self, w, h):
-            w = self.width() if w <= 0 else max(MIN_SIZE[0], w)
-            h = self.height() if h <= 0 else max(MIN_SIZE[1], h)
+            w = self.width() if w <= 0 else max(self.minimumWidth(), w)
+            h = self.height() if h <= 0 else max(self.minimumHeight(), h)
             if self.isMaximized() or self.isFullScreen():
                 self.showNormal()
             self._own_resize = True
@@ -380,6 +380,11 @@ def main(argv: list[str]) -> int:
         @Slot(int, int)
         def resize(self, w, h):
             self._w.set_content_size(w, h)
+
+        @Slot(int, int)
+        def setLeast(self, w, h):
+            """The smallest size of this skin."""
+            self._w.setMinimumSize(max(1, w), max(1, h))
 
         @Slot(str, float)
         def setMode(self, mode, ratio):

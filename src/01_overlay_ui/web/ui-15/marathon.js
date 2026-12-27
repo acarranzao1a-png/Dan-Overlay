@@ -3,7 +3,7 @@
  *   it starts   the letters of the dan fold away, the emblem steps back and a ring
  *               is drawn round it, one arc for each song; the course's name opens
  *   a play      the arc of the song that sounds fills with its time; under the name,
- *               the accuracy of the whole play, as the game says it.  A song that
+ *               the accuracy of the whole play (ScoreV1's).  A song that
  *               ended under 96 % leaves its arc red
  *   it ends     each arc flies to its line of a list and leaves there the accuracy
  *               of that song; the total grows out of the number of the play
@@ -16,6 +16,8 @@
  *     on              it is on the screen (the skin's own text is not)
  *     grow            the size of the emblem now, 1 as always
  *     setCourse(p)    the chart's timeline (course_data.py), or null: another map
+ *     songs(p)        the dan of each song alone (live_levels.py): while it is played, the
+ *                     name and the emblem are its own; the total goes by the marathon's
  *     report(p)       time, state and judgements (~7 times a second)
  *     step(now)       one frame -> something still moves
  *     layout()        the page or the settings changed;   leave()   back to the dan
@@ -38,7 +40,7 @@
     const name = item("m-name"), acc = item("m-acc"), title = item("m-title"), total = item("m-total"), list = box("m-list", layer);
     const put = (it, x, y) => { it.at.style.left = px(x); it.at.style.top = px(y); };
 
-    let course = null, P = null, phase = 0, turn = 0, leftAt = 0, lazer = false;       // phase: 0 the dan, 1 the ring, 2 the end
+    let course = null, P = null, phase = 0, turn = 0, leftAt = 0;       // phase: 0 the dan, 1 the ring, 2 the end
     let t0 = -1e9, shown = 0, target = 0, written = "", drawn = "", G = null, nameWord = null, totalWord = null, grow = 1, rows = [];
     const stages = () => (course && course.stages) || [];
     const quick = () => o.still();
@@ -46,12 +48,11 @@
     const later = (ms, fn) => { const my = turn; setTimeout(() => { if (my === turn) fn(); }, quick() ? 0 : ms); };
 
     // ── the play: judgements -> accuracy of each song and of all ─────────────
-    const worth = (w, n) => (n > 0 ? (w / ((P.v2 ? 305 : 300) * n)) * 100 : 0);
-    // osu!lazer cuts its two decimals and osu!stable rounds them
-    const two = (v) => (lazer ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2);
+    const worth = (w, n) => (n > 0 ? (w / (300 * n)) * 100 : 0);
+    const two = (v) => v.toFixed(2);
     const ends = () => { let c = 0; return stages().map((s) => (c += P.v2 ? s.n_lazer : s.n)); };
     function newPlay(v2, N = 0, W = 0) {
-      P = { v2: !!v2, N, W, over: false, game: 0, results: false, st: stages().map(() => ({ n0: 0, w0: 0, done: false, unknown: false, acc: 0, at: -1e9 })) };
+      P = { v2: !!v2, N, W, ms: 0, over: false, game: 0, results: false, st: stages().map(() => ({ n0: 0, w0: 0, done: false, unknown: false, acc: 0, at: -1e9 })) };
       // joined late: the songs that are over cannot be told apart
       const B = ends();
       let k = 0;
@@ -60,16 +61,18 @@
       shown = target = worth(W, N);
       if (phase === 2) { turn++; clear(); phase = 0; enter(); }                          // played again from the results
     }
-    function count(h, v2, ended) {
+    function count(h, v2, ms, ended) {
       const n = (k) => Number(h[k]) || 0, N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
-      const W = (v2 ? 305 : 300) * n("geki") + 300 * n("300") + 200 * n("katu") + 100 * n("100") + 50 * n("50");
-      if (ended && (!P || N < P.N)) return;
-      if (!P) newPlay(v2, N, W); else if (N < P.N) newPlay(v2);                          // a retry starts the counts again
-      Object.assign(P, { v2: !!v2, N, W });
+      const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
+      // a retry starts the counts again, and the song with them; an empty score on the way to the results is the same play
+      if (P ? N < P.N && (ended || ms > P.ms - 50) : ended) return;
+      if (!P) newPlay(v2, N, W); else if (N < P.N) newPlay(v2);
+      Object.assign(P, { v2: !!v2, N, W, ms });
       const B = ends();
       for (let k = P.st.findIndex((s) => !s.done); k >= 0 && k < B.length && N >= B[k]; k++) {
         const s = P.st[k], next = P.st[k + 1];
-        s.done = true; s.at = performance.now();
+        s.done = true; s.at = performance.now(); s.n = N - s.n0;
+        if (next && phase === 1) traceRing(k);
         if (s.late || (N - B[k] > 40 && next)) s.unknown = true; else s.acc = worth(W - s.w0, N - s.n0);
         if (next) { next.n0 = N; next.w0 = W; next.late = N - B[k] > 40; }
       }
@@ -90,9 +93,28 @@
       const fit = Math.min(1, 84 / (n * 12.25));
       return { W, H, D, U, r, w, n, grow: (0.868 * r) / Math.max(1, whole), side: 30.2 * U, listX: W / 2 + 28.9 * U, rowFs: 8.05 * U * fit, step: 12.25 * U * fit, X: W / 2, Y: H / 2 };
     }
-    const d = () => o.dan();
-    function setName() {
-      if (nameWord) nameWord.el.remove();
+    // the dan that is seen: the one of the song that is played, and the marathon's at the end
+    let own = [], asked = null, song = null, songK = -1, since = 0;
+    const d = () => song || o.dan();
+    const nowK = () => { const k = P ? P.st.findIndex((s) => !s.done) : 0; return k < 0 ? P.st.length - 1 : k; };
+    // it goes to the next song's when its rest is ending, not over the result of the last one
+    async function toSong() {
+      const k = nowK(), dp = own[k], s = stages()[k];
+      if (phase !== 1 || !dp || k === songK || !o.dan().course || performance.now() - since < (o.ai() ? 2100 : 1100) || (k > 0 && s && o.songNow() < s.start - 2200)) return;
+      songK = k;
+      const next = await o.danOf(dp);
+      if (phase !== 1 || songK !== k || !next.em) return;
+      const same = d().i === next.i; song = next; layer.style.setProperty("--ma", next.look.a); drawn = "";
+      if (same) { o.wake(); return; }
+      const old = nameWord; setName(old); o.redraw(next.em);
+      if (old) { fold(old); setTimeout(() => old.el.remove(), quick() ? 0 : 420); }
+      open(nameWord, 180);
+      move(o.emb, [{ opacity: 0, transform: "scale(.86)" }, { opacity: getComputedStyle(o.emb).opacity, transform: "none" }], 460, { easing: BACK });
+      o.wake();
+    }
+    const whole = () => { if (!song) return; song = null; songK = -1; o.redraw(null); layer.style.setProperty("--ma", o.dan().look.a); };
+    function setName(keep) {
+      if (nameWord && nameWord !== keep) nameWord.el.remove();
       nameWord = o.word({ look: d().look, name: Array.from(d().course || d().name.join("")) }, box("jt-name", null), 17.2 * G.U * S.dan, 0.93 * G.W, name.el);
       const a = 11.1 * G.U * S.msd, gap = 3.6 * G.U, h = nameWord.fs + gap + a;
       layer.style.setProperty("--acc", px(a));
@@ -159,13 +181,33 @@
     }
     function clear() {                                      // the page of the end, gone
       for (const e of [title.el, total.el, list]) e.textContent = "";
-      layer.querySelectorAll(".m-dot").forEach((e) => e.remove());
+      layer.querySelectorAll(".m-dot, .m-lvl").forEach((e) => e.remove());
       totalWord = null; rows = []; still = "";
+    }
+    // ── a dan made with AI (../ai/ai-dan.js): its eyes draw what the marathon shows ──
+    const L = window.DanLevels;
+    const face = () => ({ i: d().i, host: hud, emb: { x: G.X, y: G.Y, s: o.size().U * 80 * S.logo * grow }, u: G.U * 34 });
+    const onRing = (turns) => { const a = turns * TAU - TAU / 4; return [G.X + G.r * Math.cos(a), G.Y + G.r * Math.sin(a)]; };
+    function traceRing(k) {                                 // the whole ring as it is drawn, or the arc of a song that ended
+      const ai = o.ai(); if (!ai || quick() || !G || phase !== 1 || (k >= 0 && ai.playing)) return;
+      ai.engrave({ ...face(), hits: [{ at: 200, ms: k >= 0 ? 520 : 700, path: (u) => onRing(k >= 0 ? (k + 0.08 + 0.84 * u) / G.n : Math.min(1, 1.15 * (1 - (1 - u) ** 3))) }] });
+    }
+    let halted = false, mending = 0;
+    function halt(on) {                                     // a pause: it stops generating
+      const ai = o.ai(); if (on === halted) return;
+      halted = on; clearInterval(mending);
+      if (!ai || quick() || !d().em) { if (!on) o.redraw(song && song.em); return; }
+      let q = on ? 1 : 0.3; const to = on ? 0.3 : 1, cv = document.createElement("canvas");
+      mending = setInterval(() => {
+        q += Math.sign(to - q) * 0.12;
+        if (on ? q <= to : q >= to) { clearInterval(mending); if (!on) { o.redraw(song && song.em); return; } q = to; }
+        o.redraw(ai.unmade(d().em, 0.12 + 0.8 * q, Math.round(q * 40), cv));
+      }, 55);
     }
     function enter() {
       if (phase || !S.marathon || !P || !course || !course.marathon || stages().length < 2 || !o.ready()) return;
       const my = ++turn, was = o.shown();
-      phase = 1; t0 = performance.now(); drawn = written = ""; G = measure();
+      phase = 1; t0 = since = performance.now(); drawn = written = ""; G = measure();
       clear(); hud.classList.add("mara");
       layer.style.setProperty("--ma", d().look.a);
       for (const it of [name, acc]) for (const a of it.el.getAnimations()) a.cancel();
@@ -180,6 +222,7 @@
       emblem(0, 1.04 * G.U, G.grow, 760);
       shown = target; write(shown); drawRing(t0);
       if (written) move(acc.el, [{ opacity: 0, transform: `translateY(${px(3 * G.U)})` }, { opacity: 1, transform: "none" }], 460, { delay: 620 });
+      if (o.ai() && !quick()) { t0 += 1000; later(940, () => traceRing(-1)); }
       if (my === turn) o.wake();
     }
     const said = () => two(P.game || worth(P.W, P.N));
@@ -200,12 +243,19 @@
       rows = P.st.map((s, k) => {
         const at = box("m-row", list), num = flat(String(k + 1), "no"), val = flat(s.unknown ? "—" : two(s.acc)), bad = !s.unknown && s.acc < CLEAR, y = G.Y - half + k * G.step;
         at.style.left = px(G.listX); at.style.top = px(y); at.append(num, val); if (bad) at.classList.add("bad");
-        return { num, val, bad, y };
+        if (!s.unknown && d().course && d().dp) {           // the dan each song was played at, from its own
+          const im = new Image(); im.src = o.icon(L.playedAt(own[k] || d().dp, s.acc, s.n).i); im.className = "m-dan"; at.append(im);
+        }
+        return { num, val, bad, y, at };
       });
+      if (d().course && d().dp && P.N) {
+        const e = box("m-at m-lvl", layer), all = P.game || worth(P.W, P.N); e.style.left = px(x); e.style.top = px(G.Y + h / 2 + 5.4 * G.U);
+        e.append(flat(all >= 90 ? `PLAYED AT ${L.lvName(L.playedAt(d().dp, all, P.N))}` : "UNDER 90%"));
+      }
     }
     function finale() {
       if (phase !== 1 || !P) return;
-      phase = 2; turn++; G = { ...measure(), accY: G.accY, acc: G.acc };
+      whole(); phase = 2; turn++; G = { ...measure(), accY: G.accY, acc: G.acc };
       const old = nameWord, from = G.accY, small = G.acc;
       page();
       fold(old);
@@ -225,12 +275,23 @@
       move(acc.el, [{ opacity: 1 }, { opacity: 0 }], 130, { delay: 70, easing: "linear", fill: "both" });
       move(total.el, [{ opacity: 0, transform: `translate(${px(G.side)}, ${px(from - G.totalY)}) scale(${(small / totalWord.fs).toFixed(4)})` }, { opacity: 1, offset: 0.16 }, { opacity: 1, transform: "none" }], 820, { delay: 60, easing: GLIDE });
       move(title.el, [{ opacity: 0, transform: `translateY(${px(3 * G.U)})` }, { opacity: 1, transform: "none" }], 480, { delay: 620 });
+      const ai = o.ai();
+      if (ai && !quick()) {                                 // each line comes out as the eyes get to it
+        const list = [...rows.map((r) => [r.at, r.y, G.rowFs * 1.3, G.listX, 46 * G.U]), ...[...layer.querySelectorAll(".m-lvl")].map((e) => [e, G.Y + 14 * G.U, 5 * G.U, G.X - G.side - 28 * G.U, 56 * G.U])];
+        for (const [e] of list) e.style.opacity = 0;
+        later(1000, () => {
+          if (phase !== 2) return;
+          const f = face(); f.emb.x -= G.side;
+          ai.engrave({ ...f, hits: list.map(([e, y, h, x, w], k) => ({ at: 180 + k * 330, ms: 270, box: { x, y: y - h / 2, w, h }, cover: e, x: k < rows.length ? x : G.X - G.side })) });
+        });
+      }
       later(900, () => { if (nameWord) { nameWord.el.remove(); nameWord = null; } acc.el.textContent = ""; written = ""; for (const it of [name, acc]) it.el.getAnimations().forEach((a) => a.cancel()); });
       o.wake();
     }
     // back to the dan, from whatever is seen
     function leave() {
       if (!phase) return;
+      whole();
       const my = ++turn, words = phase === 1 ? [ring, layer] : [layer];
       phase = 0; hud.classList.remove("run");
       for (const e of [...o.extras, ...o.shown().on.map((q) => q.l)]) e.getAnimations().forEach((a) => a.cancel());
@@ -252,20 +313,23 @@
       setCourse(p) {
         const same = p && course && p.md5 === course.md5 && (p.stages || []).length === stages().length && !!p.marathon === !!course.marathon;
         if (same) { course = p; return; }
-        leave(); P = null; course = p && p.available ? p : null;
+        leave(); P = null; course = p && p.available ? p : null; own = []; asked = null;
       },
+      forget() { own = []; asked = null; },                 // another rate
+      songs(p) { own = p.own || []; void toSong(); },
       report(p) {
         const state = Number(p.game_state) || 0;
-        lazer = !!p.lazer;
+        if (o.ai()) halt(state === 2 && !!p.paused && phase === 1);
         if (!course || !course.marathon) { P = null; if (phase) leave(); return; }
         if (state === 2) {
           leftAt = 0;
-          if (p.hits) count(p.hits, p.score_v2); else if (!P) newPlay(p.score_v2);
-          enter();
+          if (p.hits) count(p.hits, p.score_v2, Number(p.ms) || 0); else if (!P) newPlay(p.score_v2);
+          if (asked !== course) { asked = course; o.askSongs(); }
+          enter(); void toSong();
           if (P.st.length && P.st[P.st.length - 1].done) over();
         } else if (state === 7) {
           if (!P) return;
-          if (p.hits) count(p.hits, p.score_v2, true);
+          if (p.hits) count(p.hits, p.score_v2, P.ms, true);
           P.results = true;
           if (p.results_ready !== false) P.game = root.ResultSplash ? root.ResultSplash.percent(p.results_accuracy) : (Number(p.results_accuracy) || 0) * (Number(p.results_accuracy) <= 1 ? 100 : 1);
           const s = P.st.find((x) => !x.done); if (s) s.last = true;
@@ -292,6 +356,7 @@
         hud.classList.add("run"); layer.style.setProperty("--ma", d().look.a);
         if (phase === 1) {
           if (!S.marathon) { leave(); return; }
+          if (song) o.redraw(song.em);
           setName(); written = ""; write(shown); t0 = -1e9; ring.width = 0; drawRing(performance.now());
           grow = G.grow; o.logo.style.transform = `translate(0px, ${px(1.04 * G.U)}) scale(${grow.toFixed(4)})`;
           if (P && P.over && document.documentElement.dataset.resultFx !== "off") later(300, finale);

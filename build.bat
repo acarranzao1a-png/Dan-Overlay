@@ -331,6 +331,7 @@ set "HIDDEN=%HIDDEN% --hidden-import bridge"
 set "HIDDEN=%HIDDEN% --hidden-import audio_service"
 set "HIDDEN=%HIDDEN% --hidden-import audio_visualizer"
 set "HIDDEN=%HIDDEN% --hidden-import course_data"
+set "HIDDEN=%HIDDEN% --hidden-import live_levels"
 set "HIDDEN=%HIDDEN% --hidden-import chart_export"
 set "HIDDEN=%HIDDEN% --hidden-import overlay_host"
 rem Local web server (OBS / tosu / browser) and no-window mode

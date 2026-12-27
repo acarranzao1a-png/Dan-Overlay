@@ -37,7 +37,7 @@
     ["showGraph", "Density graph", null, null, null, true, "14"],
     ["resultFx", "Results screen", null, null, null, true, "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", { hint: "How it went, at the end of each map" }],
     ["resultPerf", "Estimated performance", null, null, null, true, "13 14", { needs: "resultFx", hint: "On the results screen: the map's dan and the level you played at" }],
-    ["livePerf", "Live performance", null, null, null, true, "14", { hint: "Accuracy and level while playing any map; off: only marathons" }],
+    ["livePerf", "Live performance", null, null, null, "whole", "14", { hint: "While playing: your accuracy added to the dan of the whole map, or of the part played so far", choices: [["off", "Off"], ["whole", "Whole map"], ["part", "Played part"]] }],
     ["pulseBeat", "Beat pulse", null, null, null, true, "13 14"],
     ["pulseBars", "Audio visualizer", null, null, null, true, "13"],
     ["pulseBg", "Background pulse", null, null, null, true, "13 14", { map: 1 }],
@@ -48,6 +48,7 @@
     ["ui6_simple_mode", "Solid colors", null, null, null, false, "6"],
     ["ui6_outlines", "Show outlines", null, null, null, false, "6"],
     ["displayMetric", "Difficulty metric", null, null, null, "both", "1 2 3 4w 5w 6w 7 8w 9 10w 11w 12w 13 14 15", { window: 1 }],
+    ["dpScale", "DP scale", null, null, null, "standard", "1 2 3 4 5 6 8 10 11 12 13 14", { hint: "Only the number: a mid is 12.50, or 12.00 in Leo_Black's", choices: [["standard", "Standard"], ["leoblack", "Leo_Black"]] }],
     ["reduceMotion", "Reduce motion", null, null, null, false, "13 14 15"],
   ];
   // The dan scales each engine gives, with a level of each as its sign.  Every page and

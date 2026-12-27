@@ -499,7 +499,8 @@ html, body {
   transform-origin: left center;
 }
 
-.cfg-ladder { display: flex; align-items: center; gap: 10px; }
+.cfg-ladder { display: flex; align-items: center; gap: 10px; flex: 1; }
+.cfg-ladder .cfg-select { flex: 1; min-width: 0; }
 .cfg-ladder img { width: 28px; height: 28px; object-fit: contain; }
 .cfg-ladder img[hidden] { display: none; }
 

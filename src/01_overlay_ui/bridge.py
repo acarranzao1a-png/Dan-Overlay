@@ -11,7 +11,7 @@ import threading
 from events import (
     TOSU_STATUS, MAP_CHANGED, MUSIC_TIME,
     ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_ERROR,
-    AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE, COURSE_DATA, AUDIO_ENVELOPE,
+    AUDIO_BANDS, NOTIFICATION, OVERLAY_STATE, COURSE_DATA, AUDIO_ENVELOPE, LIVE_LEVELS,
     STAR_RATING, ANALYSIS_EXTRAS,
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
@@ -68,6 +68,7 @@ class OverlayBridge:
         event_bus.subscribe(AUDIO_BANDS, self._on_audio_bands)
         event_bus.subscribe(COURSE_DATA, self._on_course_data)
         event_bus.subscribe(AUDIO_ENVELOPE, self._on_audio_envelope)
+        event_bus.subscribe(LIVE_LEVELS, self._on_live_levels)
         event_bus.subscribe(NOTIFICATION, self._on_notification)
         event_bus.subscribe(OVERLAY_STATE, self._on_overlay_state)
 
@@ -465,6 +466,11 @@ class OverlayBridge:
                 return          # stale: another map is selected now
             self._last_course_payload = payload
         self._send(payload)
+
+    def _on_live_levels(self, data):
+        # not kept for late pages: each one asks when it needs them (want_levels)
+        if data.get("md5") == (self._last_map_payload or {}).get("md5"):
+            self._send({**data, "type": "live_levels"})
 
     def _on_audio_envelope(self, data):
         payload = dict(data)

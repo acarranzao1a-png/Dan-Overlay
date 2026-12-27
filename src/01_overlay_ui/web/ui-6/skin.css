@@ -304,13 +304,13 @@ body {
 .dan-panel.is-expanded .p3-expanded-drawer {
   max-height: 300px;
   opacity: 1;
-  margin-top: clamp(20px, 4vmin, 40px);
+  margin-top: clamp(9px, 3vmin, 40px);
 }
 
 /* Inner stats block — NO extra background, NO blur */
 .p3-glass-stats {
   /* Only a subtle dashed separator on top */
-  padding: clamp(15px, 3vmin, 25px) 0 0 0;
+  padding: clamp(10px, 2.4vmin, 25px) 0 0 0;
   border-top: 1px dashed rgba(255, 255, 255, 0.2);
   background: transparent;
 }

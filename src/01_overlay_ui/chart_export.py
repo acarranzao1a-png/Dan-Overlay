@@ -1,5 +1,6 @@
 import base64
 import datetime
+import json
 import os
 import re
 import subprocess
@@ -245,6 +246,16 @@ def _open_file(path):
         return False
 
 
+def _dp_scale() -> str:
+    """How the person wants the DP written (the setting dpScale)."""
+    import platform_compat
+    try:
+        saved = json.loads((platform_compat.settings_dir() / "settings.json").read_text(encoding="utf-8"))
+        return str(saved.get("dpScale") or "standard")
+    except (OSError, ValueError, AttributeError):
+        return "standard"
+
+
 def generate_chart_from_state(runtime_state, state_lock=None):
     """
     Called when the user triggers a chart export.
@@ -431,6 +442,7 @@ def generate_chart_from_state(runtime_state, state_lock=None):
             "dan_short": dan_short,
             "dan_label": dan_label,
             "dp": dp,
+            "dp_less": 0.5 if _dp_scale() == "leoblack" else 0,      # as the skins write it
             "dan_sublevel": dan_sublevel,
             "dan_emblem": _dan_emblem_data_url(dan_short or dan_label),
             "family": family,

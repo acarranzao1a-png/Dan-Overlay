@@ -12,6 +12,8 @@
 #     (Windows 10, one of the testers).
 #
 # So each window is looked at once it is open, and says what it is doing meanwhile.
+# It may also close by itself, or hang and take this window with it, then or later:
+# the first is told by WebView2 (_died), the second is seen from outside (_watch).
 # A slow computer is not a broken one (it is given time while the viewer works), nor is
 # a dark skin (a mark is drawn in the page and looked for).
 # If the viewer failed, does not answer, or what it shows is all black, the window
@@ -21,6 +23,7 @@
 # seen stays in window.log, next to the settings.
 
 import ctypes
+import json
 import logging
 import os
 import threading
@@ -52,6 +55,9 @@ SAY_S = 2.5          # and by then the window says something
 BLACK_S = 7.0        # seen and black for this long
 LOOK_S = 1.0
 DARK = 26            # of 255: a pixel over this is something drawn
+# The window does not answer (Windows says so after 5 s): looks, one a second, with its
+# viewer doing nothing;  and with it working
+HUNG_IDLE, HUNG_BUSY = 5, 25
 
 _folder_is_ours = True          # not set by the person
 
@@ -125,7 +131,7 @@ def drop_old_profile() -> None:
 # ── did the viewer start? ────────────────────────────────────────────────────
 
 def listen() -> None:
-    """pywebview only writes in the log that WebView2 failed: here it is kept."""
+    """What pywebview does not look after: that WebView2 failed, closed or hung."""
     try:
         from webview.platforms import edgechromium
     except Exception as exc:  # noqa: BLE001
@@ -134,29 +140,99 @@ def listen() -> None:
     cls = edgechromium.EdgeChrome
     if getattr(cls, "_dan_listens", False):
         return
-    ready = cls.on_webview_ready
+    init, ready, clear = cls.__init__, cls.on_webview_ready, cls.clear_user_data
+
+    def __init__(self, *args, **kwargs):
+        import System.Windows.Forms as Forms
+        self.dan_dead, self.dan_error = threading.Event(), ""
+        Forms.Application.ThreadException += _net_error        # one for each window's thread
+        init(self, *args, **kwargs)
 
     def on_webview_ready(self, sender, args):
-        self.dan_started = bool(args.IsSuccess)
         if not args.IsSuccess:           # told to the person only if no other way works
-            self.dan_error = str(args.InitializationException)
+            self.dan_error = str(args.InitializationException).strip()
+            self.dan_started = False
             logger.info("WebView2 did not start: %s", self.dan_error)
             return None
+        self.dan_started = True
+        try:
+            sender.CoreWebView2.ProcessFailed += lambda _core, what: _process_failed(self, what)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("window_doctor: %s", exc)
         return ready(self, sender, args)
 
-    # closing a window whose viewer never started: pywebview asks that viewer which
-    # process it is, and Windows shows the error to the person
-    clear = cls.clear_user_data
-
+    # pywebview asks the viewer which process it is and looks for it: with none, or one
+    # that is gone, that was an error in the middle of closing, and nothing came after
     def clear_user_data(self):
-        if self.webview.CoreWebView2 is None:
+        try:
+            if not self.dan_dead.is_set() and self.webview.CoreWebView2 is not None:
+                return clear(self)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("the viewer was gone when its window closed: %s", str(exc).strip().splitlines()[0])
+        try:
             self.webview.Dispose()
-            return None
-        return clear(self)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("window_doctor: %s", exc)
+        return None
 
+    # pywebview's waits for the page's answer for ever: a viewer that closed with one
+    # pending would leave the thread that brings the game's news waiting too
+    def evaluate_js(self, script, parse_json):
+        from System import Action, Func, Object, String
+        from System.Threading.Tasks import Task
+        done, out = threading.Event(), []
+
+        def answered(task):
+            try:
+                value = json.loads(task.Result)
+                if parse_json and value is not None:
+                    try:
+                        value = json.loads(value)
+                    except Exception:  # noqa: BLE001  it is not JSON: as it is
+                        pass
+                out.append(value)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("window_doctor: no answer from the page: %s", exc)
+            finally:
+                done.set()
+
+        if self.dan_dead.is_set():
+            return None
+        try:
+            self.webview.Invoke(Func[Object](lambda: self.webview.ExecuteScriptAsync(script).ContinueWith(
+                Action[Task[String]](answered), self.syncContextTaskScheduler)))
+        except Exception:  # noqa: BLE001
+            if not self.dan_dead.is_set():
+                edgechromium.logger.exception("Error occurred in script")
+            return None
+        while not done.wait(1.0):
+            if self.dan_dead.is_set() or self.webview.IsDisposed:
+                break
+        return out[0] if out else None
+
+    cls.__init__ = __init__
     cls.on_webview_ready = on_webview_ready
     cls.clear_user_data = clear_user_data
+    cls.evaluate_js = evaluate_js
     cls._dan_listens = True
+
+
+def _net_error(_sender, args) -> None:
+    """.NET's own dialog (Continue / Quit) stops everything behind it until somebody
+    answers: here it goes to the error report and the window goes on."""
+    logger.error("in the window: %s", args.Exception)
+
+
+def _process_failed(browser, what) -> None:
+    kind = str(what.ProcessFailedKind)
+    try:
+        kind += ", %s, code %d" % (what.Reason, what.ExitCode)
+    except Exception:  # noqa: BLE001  an older WebView2 does not tell
+        pass
+    logger.info("WebView2: %s", kind)
+    if kind.startswith(("BrowserProcessExited", "RenderProcessExited")):      # the others come back alone
+        browser.dan_error = browser.dan_error or "WebView2 closed by itself (%s)" % kind
+        browser.dan_dead.set()
 
 
 # ── is something drawn? ──────────────────────────────────────────────────────
@@ -239,18 +315,29 @@ def _only_dark(window, hwnd: int) -> bool:
 
 # ── is it starting, only slowly? ─────────────────────────────────────────────
 
-def _viewer_work() -> tuple[int, float]:
-    """How many WebView2 processes this program has, and the processor time they used (s)."""
+def _viewer_pids() -> set[int]:
+    """The WebView2 processes of this program: its browser, and what that one opens."""
     import platform_compat
-    ours, count, total = {os.getpid()}, 0, 0.0
+    ours = {os.getpid()}
     rows = platform_compat.win32_processes() or []
-    for _level in range(3):                                   # its browser, and what that one opens
+    for _level in range(3):
         ours |= {pid for name, pid, parent in rows if parent in ours and name == "msedgewebview2.exe"}
+    return ours - {os.getpid()}
+
+
+def _kernel32():
     k32 = ctypes.WinDLL("kernel32")
     k32.OpenProcess.argtypes, k32.OpenProcess.restype = [W.DWORD, W.BOOL, W.DWORD], W.HANDLE
     k32.GetProcessTimes.argtypes = [W.HANDLE] + [ctypes.POINTER(W.FILETIME)] * 4
+    k32.TerminateProcess.argtypes = [W.HANDLE, W.UINT]
     k32.CloseHandle.argtypes = [W.HANDLE]
-    for pid in ours - {os.getpid()}:
+    return k32
+
+
+def _viewer_work() -> tuple[int, float]:
+    """How many WebView2 processes this program has, and the processor time they used (s)."""
+    count, total, k32 = 0, 0.0, _kernel32()
+    for pid in _viewer_pids():
         count += 1
         handle = k32.OpenProcess(0x1000, False, pid)          # only to ask for its times
         if not handle:
@@ -262,13 +349,25 @@ def _viewer_work() -> tuple[int, float]:
     return count, total
 
 
+def _close_viewer() -> None:
+    k32 = _kernel32()
+    for pid in _viewer_pids():
+        handle = k32.OpenProcess(0x0001, False, pid)
+        if handle:
+            k32.TerminateProcess(handle, 1)
+            k32.CloseHandle(handle)
+
+
 def _starts(window, here, patience: float, tried: bool):
     """Waits for WebView2's answer.  (True, False or None if there was none, words were put)"""
     t0 = moved = checked = time.monotonic()
     work, said = (0, 0.0), False
     while here():
         time.sleep(0.2)
-        started = getattr(getattr(window.native, "browser", None), "dan_started", None)
+        browser = getattr(window.native, "browser", None)
+        started = getattr(browser, "dan_started", None)
+        if started is None and browser is not None and browser.dan_dead.is_set():
+            started = False
         if started is not None:
             return started, said
         now = time.monotonic()
@@ -289,6 +388,54 @@ def _starts(window, here, patience: float, tried: bool):
 
 def visit(session, window, way: str) -> None:
     threading.Thread(target=_visit, args=(session, window, way), daemon=True, name="window-doctor").start()
+    threading.Thread(target=_watch, args=(window, way), daemon=True, name="window-watch").start()
+
+
+def _watch(window, way) -> None:
+    """A viewer that hangs takes this window with it, and whoever asks it anything
+    (_visit too): neither closes nor answers.  This one only looks from outside, and
+    closes the hung viewer; the window is free again and _visit opens another.
+    Looks are counted, not seconds: the computer may have been asleep."""
+    u32 = ctypes.WinDLL("user32")
+    u32.IsWindow.argtypes = u32.IsHungAppWindow.argtypes = [W.HWND]
+    for _look in range(300):                 # this starts before the window is made
+        browser = getattr(window.native, "browser", None)
+        if browser is not None:
+            break
+        time.sleep(0.2)
+    else:
+        return
+    try:
+        hwnd = window.native.Handle.ToInt64()
+    except Exception as exc:  # noqa: BLE001  it closed already
+        logger.debug("window_doctor: %s", exc)
+        return
+    idle = busy = 0
+    work = None
+    while u32.IsWindow(hwnd):
+        time.sleep(LOOK_S)
+        if not u32.IsHungAppWindow(hwnd):
+            idle = busy = 0
+            work = None
+            continue
+        new = _viewer_work()
+        still = work is not None and new[0] == work[0] and new[1] - work[1] <= 0.03
+        work = new
+        idle, busy = idle + 1 if still else 0, busy + 1
+        if not new[0] or (idle < HUNG_IDLE and busy < HUNG_BUSY):       # without a viewer it is not its fault
+            continue
+        logger.info("the window hangs with its viewer (%s): the viewer is closed", way)
+        browser.dan_hung = True
+        browser.dan_error = "WebView2 stopped answering (its processes: %d, %.1f s of work)" % new
+        after = next_way(way)            # should the person have to end the program first
+        import platform_compat
+        try:
+            platform_compat.save_prefs(window_draw=after, window_draw_for=platform_compat.APP_VERSION if after == BROWSER else "")
+        except OSError:
+            pass
+        _close_viewer()
+        browser.dan_dead.set()
+        return
 
 
 def _visible(window) -> bool | None:
@@ -337,13 +484,15 @@ def _visit(session, window, way):
     prefs = platform_compat.load_prefs()
     known = prefs.get("window_draw_for") and prefs.get("window_draw") == way
     patience = NEXT_S if tried else KNOWN_S if known else START_S
+    worked = False
     try:
         t0 = time.monotonic()
         started, said = _starts(window, here, patience, bool(tried))
         if not here():
             return
+        browser = window.native.browser
         if not started:
-            error = getattr(window.native.browser, "dan_error", "") if started is False else ""
+            error = browser.dan_error if started is False else ""
             why = "WebView2 did not start: " + error if error else "WebView2 did not answer in %d s (its processes: %d, %.1f s of work)" % (
                 (time.monotonic() - t0,) + _viewer_work())
             return _again(session, window, way, why, no_runtime="compatible Webview2 Runtime" in error)
@@ -351,31 +500,73 @@ def _visit(session, window, way):
             _say(window, None)
         since = None
         while here():
-            time.sleep(LOOK_S)
-            if not here():
-                return
+            if browser.dan_dead.wait(LOOK_S):
+                return _died(session, window, way, worked)
+            if worked or not here():
+                continue
             if not _visible(window):
                 since = None
                 continue
             now = black(window.native.Handle.ToInt64())
             if now is None:
-                return
+                worked = True            # it cannot be known: only whether it dies
+                continue
             since = since or time.monotonic()
             if now and time.monotonic() - since >= BLACK_S:
                 if _only_dark(window, window.native.Handle.ToInt64()):
                     now = False
+                elif browser.dan_dead.is_set():
+                    continue
                 elif _visible(window):
                     return _again(session, window, way, "the page is there and the window is black")
                 else:
                     since = None
                     continue
             if not now:
+                worked = True
                 note("%s: it works (%.1f s)" % (way, time.monotonic() - t0))
                 _remember(way)
                 session.runtime.pop("window_ways", None)
                 drop_old_profile()
-                return
-    except Exception as exc:  # noqa: BLE001  the window is closing
+    except Exception as exc:  # noqa: BLE001  the window is closing, or its viewer just did
+        logger.debug("window_doctor: %s", exc)
+        browser = getattr(window.native, "browser", None)
+        if browser is not None and browser.dan_dead.wait(3.0) and here():
+            _died(session, window, way, worked)
+
+
+def _died(session, window, way, worked):
+    """The viewer closed by itself, or hung and was closed.  Once may be an accident: the
+    window comes back the same.  Twice, hung, or without having drawn: another way."""
+    # a new window may take the keys from the game: not in the middle of a play
+    while worked and session.in_a_play:
+        time.sleep(0.5)
+    if session._window is not window or session.hiding_window:
+        return
+    browser, deaths = window.native.browser, session.runtime.setdefault("window_deaths", {})
+    deaths[way] = deaths.get(way, 0) + 1
+    why = browser.dan_error or "WebView2 closed by itself"
+    if worked and deaths[way] == 1 and not getattr(browser, "dan_hung", False):
+        note("%s: %s; it opens again the same" % (way, why.strip().splitlines()[0]))
+        session.runtime["window_way"] = way
+        _keep_pin(session, window)
+        session.reopen_window()
+        return
+    bad = session.runtime.setdefault("window_bad", [])       # not to be tried again in this run
+    if way not in bad:
+        bad.append(way)
+    _keep_pin(session, window)
+    _again(session, window, way, why)
+
+
+def _keep_pin(session, window) -> None:
+    """Pinned over the game (Tab): the next window too."""
+    try:
+        u32 = ctypes.WinDLL("user32")
+        u32.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]
+        if u32.GetWindowLongW(window.native.Handle.ToInt64(), -20) & 0x8:
+            session.runtime["window_pinned"] = True
+    except Exception as exc:  # noqa: BLE001
         logger.debug("window_doctor: %s", exc)
 
 
@@ -383,8 +574,9 @@ def _again(session, window, way, why, no_runtime=False):
     tried = session.runtime.setdefault("window_ways", [])
     if way not in tried:
         tried.append(way)
-    left = [BROWSER] if no_runtime else [w for w in ORDER if w not in tried]
-    note("%s: %s" % (way, why.strip().splitlines()[0]), first=len(tried) == 1)
+    bad = session.runtime.get("window_bad") or []
+    left = [BROWSER] if no_runtime else [w for w in ORDER if w not in tried and w not in bad]
+    note("%s: %s" % (way, why.strip().splitlines()[0]), first=len(tried) == 1 and not session.runtime.get("window_deaths"))
     logger.info("%s (%s): it opens again, as %s", why, way, left[0] if left else "nothing else")
     if left:
         session.runtime["window_way"] = left[0]

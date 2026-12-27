@@ -114,5 +114,9 @@ html.compat-transparent .jt { background: transparent; }
 .jt-mt .m-list { left: 0; width: 0; height: 0; }
 .jt-mt .m-row { --fs: var(--row); position: absolute; height: 0; display: flex; align-items: center; white-space: nowrap; }
 .jt-mt .m-row .no { --fs: calc(var(--row) * .66); width: 1em; margin-right: .55em; }
-.jt-mt .m-row.bad .m-w:last-child .f { color: #ff6b78; }
+.jt-mt .m-row.bad .m-w:last-of-type .f { color: #ff6b78; }
+/* the dan each song was played at, and the whole */
+.jt-mt .m-dan { position: absolute; left: calc(var(--row) * 5.75); width: calc(var(--row) * 1.42); height: calc(var(--row) * 1.42); }
+.jt-mt .m-lvl { --fs: calc(var(--row) * .44); left: 0; letter-spacing: .05em; }
+.jt-mt .m-lvl .f { color: color-mix(in srgb, var(--ma) 60%, #fff); }
 .jt-mt .m-dot { left: 0; border-radius: 50%; background: var(--ma); box-shadow: 0 0 0 .22em var(--ink); font-size: 8px; }

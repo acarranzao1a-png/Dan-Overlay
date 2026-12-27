@@ -12,6 +12,10 @@
           "window_outer": {
             "w": 700,
             "h": 320
+          },
+          "fit": {
+            "w": 1.0,
+            "h": 0.85
           }
         },
         "simplified": {
@@ -22,6 +26,10 @@
           "window_outer": {
             "w": 700,
             "h": 220
+          },
+          "fit": {
+            "w": 0.85,
+            "h": 1.0
           }
         },
         "compact": {
@@ -32,6 +40,10 @@
           "window_outer": {
             "w": 700,
             "h": 76
+          },
+          "fit": {
+            "w": 0.7,
+            "h": 1.0
           }
         }
       }
@@ -48,6 +60,10 @@
           "window_outer": {
             "w": 700,
             "h": 320
+          },
+          "fit": {
+            "w": 1.0,
+            "h": 0.8
           }
         },
         "simplified": {
@@ -120,6 +136,10 @@
           "window_outer": {
             "w": 284,
             "h": 335
+          },
+          "fit": {
+            "w": 0.8,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -146,6 +166,10 @@
           "window_outer": {
             "w": 589,
             "h": 170
+          },
+          "fit": {
+            "w": 0.95,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -172,6 +196,10 @@
           "window_outer": {
             "w": 645,
             "h": 211
+          },
+          "fit": {
+            "w": 0.65,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -182,6 +210,10 @@
           "window_outer": {
             "w": 645,
             "h": 297
+          },
+          "fit": {
+            "w": 0.7,
+            "h": 1.0
           }
         }
       }
@@ -198,6 +230,10 @@
           "window_outer": {
             "w": 800,
             "h": 340
+          },
+          "fit": {
+            "w": 0.8,
+            "h": 0.85
           }
         }
       }
@@ -214,6 +250,10 @@
           "window_outer": {
             "w": 594,
             "h": 138
+          },
+          "fit": {
+            "w": 0.7,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -240,6 +280,10 @@
           "window_outer": {
             "w": 540,
             "h": 185
+          },
+          "fit": {
+            "w": 0.85,
+            "h": 1.0
           }
         },
         "simplified": {
@@ -276,6 +320,10 @@
           "window_outer": {
             "w": 677,
             "h": 161
+          },
+          "fit": {
+            "w": 0.85,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -302,6 +350,10 @@
           "window_outer": {
             "w": 800,
             "h": 236
+          },
+          "fit": {
+            "w": 0.7,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -328,6 +380,10 @@
           "window_outer": {
             "w": 646,
             "h": 171
+          },
+          "fit": {
+            "w": 0.9,
+            "h": 1.0
           }
         },
         "expanded": {
@@ -338,6 +394,10 @@
           "window_outer": {
             "w": 646,
             "h": 202
+          },
+          "fit": {
+            "w": 0.9,
+            "h": 1.0
           }
         }
       }
@@ -390,6 +450,10 @@
           "window_outer": {
             "w": 588,
             "h": 359
+          },
+          "fit": {
+            "w": 1.0,
+            "h": 0.85
           }
         }
       }
@@ -411,5 +475,5 @@
       }
     }
   },
-  "comment": "DanOverlay skin dimensions reference. For every skin and layout: viewport is the inner size the UI is laid out at, window_outer is view size including the OS frame (16 px width, 39 px height). zoom is the CSS zoom the skin runs at."
+  "comment": "DanOverlay skin dimensions reference. For every skin and layout: viewport is the inner size the UI is laid out at, window_outer is view size including the OS frame (16 px width, 39 px height). zoom is the CSS zoom the skin runs at. fit is the part of the viewport the layout gets by with, nothing cut (1 if it is not there): in a smaller window all of it shrinks."
 }

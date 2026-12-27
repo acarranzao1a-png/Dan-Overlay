@@ -12,6 +12,14 @@ This document is the specification for the window size of every DanOverlay skin
 `zoom` is the CSS zoom the skin runs at, so the layout inside the viewport keeps
 the proportions it was drawn for.
 
+These are the page's own pixels. With the display scale of Windows at 125 % each one
+takes 1.25 pixels of the screen, and the host makes the window that much larger.
+
+The window can be made smaller. In the machine-readable table, `fit` is the part of the
+viewport a layout gets by with before anything is cut (1 when it is not there). Under
+that size all of the skin shrinks with the window, down to half its normal size, which
+is the smallest the window gets. Skin 15 draws itself at any size.
+
 The machine-readable version of this table lives in
 `config/skin_dimensions.json` and is what the overlay actually reads.
 

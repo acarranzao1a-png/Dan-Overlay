@@ -9,7 +9,7 @@
  * failed map and anything under MIN_ACC show the result alone.
  *
  *   const splash = ResultSplash.create(hud)
- *   splash.show({ acc, failed, grade, map, dan, pauses, mod, lazer, id })   grade: { text, color } (Etterna)
+ *   splash.show({ acc, failed, grade, map, dan, pauses, mod, id })   grade: { text, color } (Etterna)
  *     id: which score this is, while the results screen can open another
  *     dan: "ready"; "waiting": still being worked out, the result opens alone and says
  *     so; "none": this map has none
@@ -103,8 +103,7 @@
           { duration: 760 + Math.random() * 260, easing: "ease-out", fill: "both" });
       }
     }
-    // osu!lazer cuts the decimals, osu!stable rounds them
-    const writeAcc = (v) => { accEl.innerHTML = `${(cur && cur.lazer ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2)}<small>%</small>`; };
+    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%</small>`; };
     function countAcc(to, id) {
       if (!canAnimateNow()) { writeAcc(to); return; }
       const t0 = performance.now(), from = Math.max(0, to - 12);

@@ -517,7 +517,7 @@ function renderExportChart(payload) {
     const dx = ex + EMB + 34, dW2 = CX1 - dx;
     if (hasDan && dp > 0) {
       label("ESTIMATED DAN", dx, TOP + 30);
-      const [ip, dec] = dp.toFixed(2).split(".");
+      const [ip, dec] = (dp - Number(payload.dp_less || 0)).toFixed(2).split(".");
       font(900, 100, F_WIDE, true);
       ctx.fillStyle = "#ffffff";
       ctx.shadowColor = "rgba(0,0,0,0.45)";

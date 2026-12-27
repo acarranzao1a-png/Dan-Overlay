@@ -634,6 +634,7 @@ let _settings = {
   // Etterna ships), "qsr" (Quaver Skill Rating) or "both" (MSD in the slot, QSR
   // as a secondary badge).  The engine's own estimate never changes.
   displayMetric: "both",
+  dpScale: "standard",   // how the DP number is written: "standard" (a mid is x.50) or "leoblack" (x.00)
   blur: _DEF_BLUR,
   brightness: _DEF_BRIGHT,
   layout: "complete",
@@ -655,7 +656,9 @@ let _settings = {
   showGraph: true,   // skin 14: note density graph in the normal view
   resultFx: true,    // the result at the end of a play, in every skin
   resultPerf: true,  // skins 13 and 14: with the map's dan and the level it was played at
-  livePerf: true,    // skin 14: the live view on every map, not only on marathons
+  // skin 14: the live view on every map ("off": only on marathons), and the dan its level
+  // starts from: the "whole" map's, or the one of the "part" played (live_levels.py)
+  livePerf: "whole",
   // skin 15: sizes in per cent of the design, and its own background values
   // (the others' are chosen for a small window); both pulses start off
   j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
@@ -753,6 +756,19 @@ function _windowSize(skin, layout, fallbackW, fallbackH) {
   return _dimsFor(skin, layout, "viewport") || [fallbackW, fallbackH];
 }
 
+// The page measures itself in its own pixels and the window is made of the screen's:
+// with Windows' scale at 125 % there are 1.25 of those in each.  Without that number
+// the window opened too small for its skin, and lost a fifth more each time the
+// settings closed.  Its smallest size goes with it: half the skin's own.
+const _LEAST = 0.5;
+function _leastSize() {
+  const info = _getCanonicalSkinInfo();
+  return [Math.round(info.baseW * _LEAST), Math.max(36, Math.round(info.baseH * _LEAST))];
+}
+function _sizeWindow(w, h, wholeOnScreen = false) {
+  window.pywebview?.api?.set_window_size?.(w, h, window.devicePixelRatio || 1, wholeOnScreen, ..._leastSize());
+}
+
 async function _loadSettings() {
   let raw = null;
   try {
@@ -772,6 +788,7 @@ async function _loadSettings() {
       _settings.engine = saved.engine.toLowerCase();
     }
     if (["reform", "celestial", "signicial", "shoegazer"].includes(saved.danLadder)) _settings.danLadder = saved.danLadder;
+    if (["standard", "leoblack"].includes(saved.dpScale)) _settings.dpScale = saved.dpScale;
     if (typeof saved.displayMetric === "string" && ["msd", "qsr", "both", "off"].includes(saved.displayMetric)) {
       _settings.displayMetric = saved.displayMetric;
     }
@@ -794,7 +811,8 @@ async function _loadSettings() {
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
     if (typeof saved.resultFx === "boolean") _settings.resultFx = saved.resultFx;
     if (typeof saved.resultPerf === "boolean") _settings.resultPerf = saved.resultPerf;
-    if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf;
+    if (["off", "whole", "part"].includes(saved.livePerf)) _settings.livePerf = saved.livePerf;
+    else if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf ? "whole" : "off";      // 4.0's switch
     for (const [key, , lo, hi, , , , more] of window.LookOptions ? LookOptions.rows : []) {
       if (!key.startsWith("j2")) continue;
       if (more?.choices) { if (more.choices.some(([v]) => v === saved[key])) _settings[key] = saved[key]; }
@@ -870,7 +888,7 @@ function _applySettings() {
   document.documentElement.dataset.resultPerf = _settings.resultPerf === false ? "off" : "on";
   // turned off while one is on screen: it goes now
   if (_settings.resultFx === false && ui.progressWrap?.classList.contains("finished")) ui.progressWrap.classList.remove("showing", "finished");
-  document.documentElement.dataset.livePerf = _settings.livePerf === false ? "off" : "on";
+  document.documentElement.dataset.livePerf = _settings.livePerf;
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   _applyShowWhen();
   _applyLadder();
@@ -921,7 +939,7 @@ function _applyLayoutMode(skipResize) {
     _lockedBaseZoom = 1;
     if (skipResize) return;
     if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(targetW, targetH);
+      _sizeWindow(targetW, targetH);
     }
     if (_resizeMode === "locked" && window.pywebview?.api?.set_resize_mode) {
       const outerRatio = (targetW + 16) / (targetH + 39);
@@ -942,7 +960,7 @@ function _applyLayoutMode(skipResize) {
   _lockedBaseZoom = 1;
 
   if (window.pywebview?.api?.set_window_size) {
-    window.pywebview.api.set_window_size(targetW, targetH);
+    _sizeWindow(targetW, targetH);
   }
   if (_resizeMode === "locked" && window.pywebview?.api?.set_resize_mode) {
     const outerRatio = (targetW + 16) / (targetH + 39);
@@ -951,6 +969,7 @@ function _applyLayoutMode(skipResize) {
 }
 
 function _cycleLayout() {
+  _freeZoom = 0;
   if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "15") {
     showToast(_CURRENT_SKIN === "2" ? "Classic skin — layout is fixed" : "This skin has one layout: resize it freely", 1600);
     return;
@@ -991,7 +1010,7 @@ function _cycleLayout() {
     }
 
     if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(targetW, targetH);
+      _sizeWindow(targetW, targetH);
     }
     document.documentElement.style.zoom = targetZoom;
     _lockedBaseWidth = targetW;
@@ -1035,7 +1054,7 @@ function _cycleLayout() {
     }
 
     if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(targetW, targetH);
+      _sizeWindow(targetW, targetH);
     }
     document.documentElement.style.zoom = targetZoom;
     _lockedBaseWidth = targetW;
@@ -1079,6 +1098,12 @@ let _lnModePinned = false;
 // Cache of the last received analysis payload so we can re-render when
 // the user toggles mode without waiting for a new analysis result.
 let _lastAnalysisPayload = null;
+
+// The DP as it is written.  In Leo_Black's scale the middle of each dan is its whole
+// number, half a point under ours; the dan, its level and the bars never change
+function _dpShown(dp) {
+  return _settings.dpScale === "leoblack" ? dp - 0.5 : dp;
+}
 
 // The scale of the settings, or Reform if the engine does not have it
 function _ladderNow() {
@@ -2477,7 +2502,7 @@ function _updateHeroDanLazerSkin(payload) {
   const curDecStr = (document.getElementById("ui-dp-dec")?.textContent || ".00").replace(".", "");
   const curDec = parseFloat("0." + curDecStr) || 0;
   const prevDP = curInt + curDec;
-  _animateHeroDP(prevDP, dpVal, 800);
+  _animateHeroDP(prevDP, _dpShown(dpVal), 800);
 
   const c1 = palette ? palette[0] : "#f94d79";
   const c2 = palette ? (palette[palette.length - 1] || palette[0]) : "#3080f0";
@@ -3018,6 +3043,8 @@ function _updateProposalsSkin(payload) {
     else if (tier7k === "Zenith") symbol = "ZEN";
     else if (tier7k.includes("Stellium")) symbol = "STE";
     else symbol = tier7k.substring(0, 3).toUpperCase();
+    const at7k = tier7k.includes("Dan") ? Number(tier7k.match(/\d+/)) : 11 + ["Gamma", "Azimuth", "Zenith", "Stellium"].findIndex((t) => tier7k.includes(t));
+    if (at7k !== 10 || tier7k.includes("Dan")) emblem = `../result/emblems/k7-${at7k}.webp`;       // 10: a name that is not one of them
   } else if (_lnOverrideActive && lnCourse && lnCourse.label) {
     category = "LN COURSE";
     danTitle = _lnName(lnCourse).toUpperCase();
@@ -3164,11 +3191,15 @@ function _updateProposalsSkin(payload) {
 
     // Animated DP
     if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {       // 13 moves it with its ruler
-      const [whole, rest] = dpVal.toFixed(2).split(".");
+      const [whole, rest] = _dpShown(dpVal).toFixed(2).split(".");
       document.querySelectorAll('[data-bind="dp-int"]').forEach(el => el.textContent = whole);
       document.querySelectorAll('[data-bind="dp-dec"]').forEach(el => el.textContent = `.${rest}`);
-    } else _animateProposalDP(_lastDisplayedProposalDP || 0, dpVal, 600);
-    _lastDisplayedProposalDP = dpVal;
+    } else _animateProposalDP(_lastDisplayedProposalDP || 0, _dpShown(dpVal), 600);
+    _lastDisplayedProposalDP = _dpShown(dpVal);
+    // skin 12's little ruler says the decimals too
+    document.querySelectorAll(".p5-ruler-lbls span").forEach((el, i) => {
+      el.textContent = (_settings.dpScale === "leoblack" ? ["−.50", ".00", "+.49"] : [".00", ".50", ".99"])[i];
+    });
 
     // Etterna mode detection & sync
     const isEtterna = (payload.game === "etterna")
@@ -3485,17 +3516,17 @@ function applyDanResult(result) {
     if (ui.danDpRow) { ui.danDpRow.style.display = ""; }
     if (ui.dpTooltip) {
       const dpVal = typeof result.dp === "number" ? result.dp : 0;
-      ui.dpTooltip.textContent = dpVal > 0 ? `DP ${dpVal.toFixed(2)}` : "";
+      ui.dpTooltip.textContent = dpVal > 0 ? `DP ${_dpShown(dpVal).toFixed(2)}` : "";
     }
     if (ui.danDpValue) {
       const dpVal = typeof result.dp === "number" ? result.dp : 0;
       if (dpVal > 0 && ui.danDpDec) {
         // Split DP into integer + decimal for skins 4/5/6
-        const parts = dpVal.toFixed(2).split(".");
+        const parts = _dpShown(dpVal).toFixed(2).split(".");
         ui.danDpValue.textContent = parts[0];
         ui.danDpDec.textContent = "." + parts[1];
       } else if (dpVal > 0) {
-        ui.danDpValue.textContent = dpVal.toFixed(2);
+        ui.danDpValue.textContent = _dpShown(dpVal).toFixed(2);
       } else {
         ui.danDpValue.textContent = "--";
         if (ui.danDpDec) ui.danDpDec.textContent = "";
@@ -4098,7 +4129,7 @@ function applyFromPythonBridge(payload) {
           _lockedBaseHeight = sh;
           _lockedBaseZoom = skinZoom;
           if (window.pywebview?.api?.set_window_size) {
-            window.pywebview.api.set_window_size(sw, sh);
+            _sizeWindow(sw, sh);
           }
         });
       }
@@ -4190,6 +4221,12 @@ function applyFromPythonBridge(payload) {
         el.textContent = `${Number(payload.sr).toFixed(2)}★`;
         el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: _settings.reduceMotion === true ? 1 : 320, easing: "ease-out" });
       });
+      return;
+    }
+
+    // The dan of the part played so far (live_levels.py), for the live view (ui-14)
+    if (payload.type === "live_levels") {
+      window.__danSkinLevels?.(payload);
       return;
     }
 
@@ -5884,18 +5921,20 @@ document.addEventListener("keydown", (e) => {
     // Ctrl+R (default) — reset window to default 700×320 and clear zoom
     e.preventDefault();
     _resizeMode = "free";
+    _freeZoom = 0;
     _resetZoom();
+    if (!window.pywebview?.__compat) window.pywebview?.api?.set_resize_mode?.("free", 0);   // the window's border too
     _updateHintLabel();
     const panel = document.getElementById("danPanel") || document.getElementById("overlay");
     const isExpanded = panel && (panel.classList.contains("is-expanded") || panel.classList.contains("expanded"));
     if (_CURRENT_SKIN === "4") {
       const [w4, h4] = _windowSize("4", isExpanded ? "expanded" : "collapsed", 284, isExpanded ? 466 : 335);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w4, h4);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w4, h4);
       document.documentElement.style.zoom = 0.61;
       if (typeof showToast === "function") showToast(`Reset: ${w4}×${h4} ◱`);
     } else if (_CURRENT_SKIN === "5") {
       const [w5, h5] = _windowSize("5", isExpanded ? "expanded" : "collapsed", 589, isExpanded ? 272 : 170);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w5, h5);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w5, h5);
       document.documentElement.style.zoom = 0.75;
       if (typeof window._resetP2ResizeStates === "function") {
         window._resetP2ResizeStates();
@@ -5903,17 +5942,17 @@ document.addEventListener("keydown", (e) => {
       if (typeof showToast === "function") showToast(`Reset: ${w5}×${h5} ◱`);
     } else if (_CURRENT_SKIN === "6") {
       const [w6, h6] = _windowSize("6", isExpanded ? "expanded" : "collapsed", 645, isExpanded ? 297 : 211);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w6, h6);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w6, h6);
       document.documentElement.style.zoom = 0.73;
       if (typeof showToast === "function") showToast(`Reset: ${w6}×${h6} ◱`);
     } else if (_CURRENT_SKIN === "8") {
       const [w8, h8] = _windowSize("8", isExpanded ? "expanded" : "collapsed", 594, isExpanded ? 234 : 138);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w8, h8);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w8, h8);
       document.documentElement.style.zoom = 0.94;
       if (typeof showToast === "function") showToast(`Reset: ${w8}×${h8} ◱`);
     } else if (_CURRENT_SKIN === "9") {
       const [w9, h9] = _windowSize("9", _layoutMode, 540, 185);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w9, h9);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w9, h9);
       document.documentElement.style.zoom = 1;
       const base9 = _dimsFor("9", _layoutMode, "viewport") || [524, 146];
       _lockedBaseWidth = base9[0];
@@ -5924,7 +5963,7 @@ document.addEventListener("keydown", (e) => {
       const isExp = document.getElementById("hud-10")?.classList.contains("expanded");
       const key = isExp ? "expanded" : "collapsed";
       const [w10, h10] = _windowSize("10", key, 677, isExp ? 291 : 161);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w10, h10);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w10, h10);
       document.documentElement.style.zoom = 1;
       const base10 = _dimsFor("10", key, "viewport") || [661, isExp ? 252 : 122];
       _lockedBaseWidth = base10[0];
@@ -5935,7 +5974,7 @@ document.addEventListener("keydown", (e) => {
       const isExp = document.getElementById("hud-11")?.classList.contains("expanded");
       const key = isExp ? "expanded" : "collapsed";
       const [w11, h11] = _windowSize("11", key, 800, isExp ? 252 : 236);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w11, h11);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w11, h11);
       document.documentElement.style.zoom = 1;
       const base11 = _dimsFor("11", key, "viewport") || [784, isExp ? 213 : 197];
       _lockedBaseWidth = base11[0];
@@ -5946,7 +5985,7 @@ document.addEventListener("keydown", (e) => {
       const isExp = document.getElementById("hud-12")?.classList.contains("expanded");
       const key = isExp ? "expanded" : "collapsed";
       const [w12, h12] = _windowSize("12", key, 646, isExp ? 202 : 171);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w12, h12);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w12, h12);
       document.documentElement.style.zoom = 0.77;
       const base12 = _dimsFor("12", key, "viewport") || [630, isExp ? 163 : 132];
       _lockedBaseWidth = base12[0];
@@ -5957,7 +5996,7 @@ document.addEventListener("keydown", (e) => {
       const isExp = document.getElementById("hud-13")?.classList.contains("expanded");
       const key = isExp ? "expanded" : "collapsed";
       const [w13, h13] = _windowSize("13", key, 540, isExp ? 340 : 176);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w13, h13);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w13, h13);
       document.documentElement.style.zoom = 1;
       _lockedBaseWidth = w13;
       _lockedBaseHeight = h13;
@@ -5966,7 +6005,7 @@ document.addEventListener("keydown", (e) => {
     } else if (_CURRENT_SKIN === "14") {
       const key = _courseLayoutKey();
       const [w14, h14] = _windowSize("14", key, 572, key === "expanded" ? 320 : 188);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w14, h14);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w14, h14);
       document.documentElement.style.zoom = 1;
       _lockedBaseWidth = w14;
       _lockedBaseHeight = h14;
@@ -5974,16 +6013,17 @@ document.addEventListener("keydown", (e) => {
       if (typeof showToast === "function") showToast(`Reset: ${w14}×${h14} ◱`);
     } else if (_CURRENT_SKIN === "15") {
       const [w15, h15] = _windowSize("15", "default", 640, 360);
-      if (window.pywebview?.api?.set_window_size) window.pywebview.api.set_window_size(w15, h15);
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w15, h15);
       _lockedBaseWidth = w15;
       _lockedBaseHeight = h15;
       _lockedBaseZoom = 1;
       if (typeof showToast === "function") showToast(`Reset: ${w15}×${h15} ◱`);
     } else {
-      if (window.pywebview?.api?.reset_window_size) {
-        window.pywebview.api.reset_window_size();
-      }
-      if (typeof showToast === "function") showToast("Reset: 700×320 ◱");
+      const [w0, h0] = _CURRENT_SKIN === "7" ? _windowSize("7", "default", 784, 301) : _windowSize(_CURRENT_SKIN, "complete", 684, 281);
+      _layoutMode = "complete";          // before its size is asked for
+      if (window.pywebview?.__compat) window.pywebview.api.reset_window_size();
+      else _sizeWindow(w0, h0);
+      if (typeof showToast === "function") showToast(`Reset: ${w0}×${h0} ◱`);
     }
     // Also reset layout to full (for skins that use classic layout modes).
     // Skins 9-12 keep their active layout — their reset uses the per-layout size.
@@ -6002,6 +6042,7 @@ document.addEventListener("keydown", (e) => {
     const info = _syncLockedBaseForCurrentSkin(true);
     lockRatio = info.outerRatio;
   }
+  _freeZoom = nextMode === "free" ? _currentZoomFactor() : 0;      // it stays as it looks now
   _resizeMode = nextMode;
   _updateHintLabel();
   adaptZoom();
@@ -6203,7 +6244,7 @@ function _syncLockedBaseForCurrentSkin(enforceCanonical = false) {
 
   if (enforceCanonical) {
     if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(info.baseW, info.baseH);
+      _sizeWindow(info.baseW, info.baseH);
     }
     _applyZoom(info.canonicalZoom);
   }
@@ -6234,6 +6275,17 @@ function _applyZoom(zoomFactor) {
   document.documentElement.style.zoom = zoomFactor.toFixed(4);
 }
 
+// Free: the window has any shape, and what did not fit in it was cut.  Under the size
+// a skin gets by with (skin_dimensions.json, "fit": the part of its normal one) all of
+// it shrinks, and it grows back with the window up to the size it had.
+let _freeZoom = 0;                       // that size, kept from Locked; 0: the skin's own
+function _fittingZoom() {
+  const info = _getCanonicalSkinInfo(), own = _freeZoom || info.canonicalZoom;
+  if (_cfgIsOpen()) return own;          // the settings have the window for themselves
+  const [partW, partH] = _dimsFor(_CURRENT_SKIN, info.layoutKey, "fit") || [1, 1];
+  return Math.min(own, info.canonicalZoom * Math.min(window.innerWidth / (info.baseW * partW), window.innerHeight / (info.baseH * partH)));
+}
+
 function adaptZoom() {
   const curZoom = _currentZoomFactor();
   const physicalW = window.innerWidth;
@@ -6256,8 +6308,11 @@ function adaptZoom() {
       _applyZoom(zoomFactor);
     }
   }
-  // Free mode: leave zoom as-is so any scale set in locked mode is preserved.
-  // Call _resetZoom() explicitly only when you want to go back to default.
+  // OBS and tosu pages have a size of their own, and skin 15 fits in any.
+  if (_CURRENT_SKIN !== "15" && _resizeMode === "free" && !window.pywebview?.__compat && physicalW > 0 && physicalH > 0) {
+    const zoomFactor = _fittingZoom();
+    if (Math.abs(zoomFactor - curZoom) > 0.005) _applyZoom(zoomFactor);
+  }
 
   syncMapTitleMarquee();
   // The dimensions readout is intentionally not refreshed: it was a development
@@ -6457,9 +6512,7 @@ async function _openSettings() {
 
   if (targetW !== window.innerWidth || targetH !== window.innerHeight) {
     _cfgExpandedForModal = true;
-    if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(targetW, targetH);
-    }
+    _sizeWindow(targetW, targetH, true);
   } else {
     _cfgExpandedForModal = false;
   }
@@ -6467,6 +6520,7 @@ async function _openSettings() {
   _renderCfgPanel();
   document.documentElement.classList.add("cfg-shown");
   overlay.classList.add("is-open");
+  adaptZoom();
   overlay.setAttribute("aria-hidden", "false");
   _isOpeningSettings = false;
 }
@@ -6482,12 +6536,13 @@ function _closeSettings() {
   // Restore window to pre-settings dimensions if we expanded them.
   if (_cfgExpandedForModal && _cfgPrevWidth && _cfgPrevHeight) {
     if (window.pywebview?.api?.set_window_size) {
-      window.pywebview.api.set_window_size(_cfgPrevWidth, _cfgPrevHeight);
+      _sizeWindow(_cfgPrevWidth, _cfgPrevHeight);
     }
   }
   _cfgExpandedForModal = false;
   _cfgPrevHeight = null;
   _cfgPrevWidth = null;
+  adaptZoom();
 }
 
 // The options of look-options.js that do nothing in this skin leave the panel;
@@ -6662,9 +6717,8 @@ function _ensureVisualCfgControls() {
       ? '<div class="cfg-row"><label class="cfg-label" for="cfgGraphChk">Density Graph</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgGraphChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
-        '<div class="cfg-row"><label class="cfg-label" for="cfgLivePerfChk">Live Performance</label>' +
-          '<label class="cfg-toggle"><input type="checkbox" id="cfgLivePerfChk">' +
-          '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
+        `<div class="cfg-row"><label class="cfg-label" for="cfgLivePerfSelect">Live Performance<span class="cfg-label-hint">Your accuracy, added to one of these dans</span></label>` +
+          `<select class="cfg-select" id="cfgLivePerfSelect">${window.LookOptions ? LookOptions.find("livePerf")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
@@ -6759,6 +6813,12 @@ function _ensureVisualCfgControls() {
       void _saveSettings();
     });
   }
+  const liveSel = document.getElementById("cfgLivePerfSelect");
+  if (liveSel) liveSel.addEventListener("change", () => {
+    _settings.livePerf = liveSel.value;
+    _applySettings();
+    void _saveSettings();
+  });
   const motionChk = document.getElementById("cfgReduceMotionChk");
   if (motionChk) {
     motionChk.checked = _settings.reduceMotion === true;
@@ -6769,7 +6829,7 @@ function _ensureVisualCfgControls() {
     });
   }
   // Skin 13 switches apply and save at once
-  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"], ["cfgLivePerfChk", "livePerf"], ["cfgResultFxChk", "resultFx"], ["cfgResultPerfChk", "resultPerf"]].forEach(([id, key]) => {
+  [["cfgPulseBeatChk", "pulseBeat"], ["cfgPulseBarsChk", "pulseBars"], ["cfgPulseBgChk", "pulseBg"], ["cfgDropFxChk", "dropFx"], ["cfgGraphChk", "showGraph"], ["cfgResultFxChk", "resultFx"], ["cfgResultPerfChk", "resultPerf"]].forEach(([id, key]) => {
     const chk = document.getElementById(id);
     if (!chk) return;
     chk.checked = _settings[key] !== false;
@@ -6812,6 +6872,27 @@ function _ladderRow(engineSel) {
   row.querySelector(".cfg-label-hint").textContent = now[3];
   img.hidden = !now[2];
   if (now[2]) img.src = (_CURRENT_SKIN === "1" ? "." : "..") + now[2];
+}
+
+// How the DP is written, under the dan scale, in the skins that show it
+function _dpRow(engineSel) {
+  const option = window.LookOptions?.find("dpScale");
+  if (!engineSel || !option || !LookOptions.where("dpScale", _CURRENT_SKIN)) return;
+  let sel = document.getElementById("cfgDpScaleSelect");
+  if (!sel) {
+    const row = document.createElement("div");
+    row.className = "cfg-row";
+    row.innerHTML = `<label class="cfg-label" for="cfgDpScaleSelect">DP Scale<span class="cfg-label-hint">${option[7].hint}</span></label>` +
+      '<select class="cfg-select" id="cfgDpScaleSelect">' + option[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + "</select>";
+    (document.getElementById("cfgLadderSelect") || engineSel).closest(".cfg-row").after(row);
+    sel = row.querySelector("select");
+    sel.addEventListener("change", () => {
+      _settings.dpScale = sel.value;
+      if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
+      void _saveSettings();
+    });
+  }
+  sel.value = _settings.dpScale;
 }
 
 function _renderCfgPanel() {
@@ -6867,8 +6948,8 @@ function _renderCfgPanel() {
   const resultFxChk = document.getElementById("cfgResultFxChk");
   if (resultFxChk) resultFxChk.checked = _settings.resultFx !== false;
   _perfNeedsResults();
-  const livePerfChk = document.getElementById("cfgLivePerfChk");
-  if (livePerfChk) livePerfChk.checked = _settings.livePerf !== false;
+  const livePerfSel = document.getElementById("cfgLivePerfSelect");
+  if (livePerfSel) livePerfSel.value = _settings.livePerf;
   _fillLookRows(document);
   _addLinkRow(document);
   const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");
@@ -6878,6 +6959,7 @@ function _renderCfgPanel() {
   const engineSel = document.getElementById("cfgEngineSelect");
   if (engineSel) engineSel.value = _settings.engine || "isor";
   _ladderRow(engineSel);
+  _dpRow(engineSel);
   const metricSel = document.getElementById("cfgMetricSelect");
   if (metricSel) metricSel.value = _settings.displayMetric || "both";
   if (metricSel && !metricSel.value) metricSel.value = "msd";        // skin 15 has no "both"
@@ -6923,10 +7005,10 @@ async function _populateWindowSizeInputs() {
   const wEl = document.getElementById("cfgWinWidth");
   const hEl = document.getElementById("cfgWinHeight");
   if (!wEl || !hEl) return;
-  // Use captured dimensions from before settings panel expansion,
-  // or fall back to saved settings, then to Python API, then to defaults.
-  const savedW = _settings.windowWidth;
-  const savedH = _settings.windowHeight;
+  // The size the window has now (before it grew for this panel).  The saved one was
+  // shown first: after dragging the border, Save put the window back to the old size.
+  const savedW = _cfgPrevWidth || _settings.windowWidth;
+  const savedH = _cfgPrevHeight || _settings.windowHeight;
 
   if (savedW) {
     wEl.value = savedW;
@@ -7133,7 +7215,7 @@ function _initCfgListeners() {
     if (skinChanged) {
       _settings.windowWidth = null;
       _settings.windowHeight = null;
-    } else if (isCustomSize) {
+    } else if (isCustomSize || (_settings.windowWidth && parsedW && parsedH)) {     // one was saved: the one it has now
       _settings.windowWidth = parsedW;
       _settings.windowHeight = parsedH;
     }
@@ -7150,11 +7232,11 @@ function _initCfgListeners() {
 
     if (!skinChanged && isCustomSize) {
       if (window.pywebview?.api?.set_window_size) {
-        window.pywebview.api.set_window_size(parsedW, parsedH);
+        _sizeWindow(parsedW, parsedH);
       }
     } else if (!skinChanged && _cfgExpandedForModal && _cfgPrevWidth && _cfgPrevHeight) {
       if (window.pywebview?.api?.set_window_size) {
-        window.pywebview.api.set_window_size(_cfgPrevWidth, _cfgPrevHeight);
+        _sizeWindow(_cfgPrevWidth, _cfgPrevHeight);
       }
     }
 
@@ -7402,15 +7484,12 @@ function _initCfgListeners() {
     });
   }
 
-  // Window size inputs — store values on change, apply on Save
+  // Window size inputs — Save reads them
   const winW = document.getElementById("cfgWinWidth");
   const winH = document.getElementById("cfgWinHeight");
-  if (winW) winW.addEventListener("change", () => {
-    _settings.windowWidth = Math.max(300, parseInt(winW.value) || 700);
-  });
-  if (winH) winH.addEventListener("change", () => {
-    _settings.windowHeight = Math.max(80, parseInt(winH.value) || 320);
-  });
+  [winW, winH].forEach((el, i) => el?.addEventListener("change", () => {
+    el.value = Math.max(_leastSize()[i], parseInt(el.value) || [_cfgPrevWidth, _cfgPrevHeight][i] || 0);
+  }));
   // Reset button — restore default window size
   const resetWinBtn = document.getElementById("cfgResetWinSize");
   if (resetWinBtn) resetWinBtn.addEventListener("click", () => {
@@ -7715,7 +7794,7 @@ function _updateDensityProgress(currentMs) {
     document.documentElement.style.zoom = 0.77;
   }
   if (w && h && window.pywebview?.api?.set_window_size) {
-    window.pywebview.api.set_window_size(w, h);
+    _sizeWindow(w, h);
   } else if (!w && !h && window.pywebview?.api?.set_window_size) {
     // Default size per skin, taken from the dimensions table when available.
     const defaults = {
@@ -7734,9 +7813,9 @@ function _updateDensityProgress(currentMs) {
     const entry = defaults[_CURRENT_SKIN];
     if (entry) {
       const [dw, dh] = _windowSize(_CURRENT_SKIN, entry[0], entry[1], entry[2]);
-      window.pywebview.api.set_window_size(dw, dh);
+      _sizeWindow(dw, dh);
     } else {
-      window.pywebview.api.set_window_size(684, 281);
+      _sizeWindow(684, 281);
     }
   }
   _applyLayoutMode(true);
@@ -7795,6 +7874,16 @@ function _updateDensityProgress(currentMs) {
       window._ignoreNextP2Resize = false;
       _p2PrevWidth = curW;
       _p2PrevHeight = curH;
+      _p2PrevScreenX = curX;
+      _p2PrevScreenY = curY;
+      return;
+    }
+
+    // under its normal size the whole bar shrinks (_fittingZoom): its parts stay as they are
+    const own = _getCanonicalSkinInfo();
+    if (_resizeMode === "free" && _currentZoomFactor() < own.canonicalZoom - 0.005) {
+      _p2PrevWidth = Math.max(curW, own.baseW);
+      _p2PrevHeight = Math.max(curH, own.baseH);
       _p2PrevScreenX = curX;
       _p2PrevScreenY = curY;
       return;

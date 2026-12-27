@@ -98,6 +98,13 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         event_bus.emit(SPECTRUM_WANTED, {"kind": str(kind)})
         return True
 
+    def want_levels(part=True):
+        # A play started: the dan of each song of a marathon and, for a page that
+        # shows it, the level of the part played
+        from events import LEVELS_WANTED
+        event_bus.emit(LEVELS_WANTED, {"part": bool(part)})
+        return True
+
     def get_skin_dimensions():
         try:
             return json.loads(_resolve("config/skin_dimensions.json").read_text(encoding="utf-8"))
@@ -373,6 +380,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "save_settings": save_settings,
         "get_skin_dimensions": get_skin_dimensions,
         "want_spectrum": want_spectrum,
+        "want_levels": want_levels,
         "get_map_picture": lambda width=1920, height=1080: bridge.map_picture(width, height),
         "check_osu_running": check_osu_running,
         "save_chart": save_chart,

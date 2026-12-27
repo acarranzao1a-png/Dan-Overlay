@@ -498,6 +498,7 @@ def open_window(session):
     except Exception as exc:
         logger.warning("Failed to load initial window size from settings: %s", exc)
 
+    pinned = bool(runtime.pop("window_pinned", False))      # opened again: as it was (Tab)
     window = webview.create_window(
         title=_APP_TITLE,
         url=overlay_url,
@@ -505,7 +506,7 @@ def open_window(session):
         height=_start_h,
         min_size=cfg["min_size"],
         resizable=True,
-        on_top=False,   # manual overlay pin toggle via Tab
+        on_top=pinned,  # manual overlay pin toggle via Tab
         background_color="#000000",
         text_select=False,
         **_place_again(runtime.get("window_at")),
@@ -672,6 +673,16 @@ def open_window(session):
             target=_wait_for_js_ready, daemon=True, name="bridge-ready"
         ).start()
 
+        def _screen_scale() -> float:
+            """Pixels of the screen for each one of a page (1.25 at 125 %)."""
+            if sys.platform != "win32":
+                return 1.0
+            import ctypes
+            try:
+                return (ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(_window.native.Handle.ToInt64())) or 96) / 96
+            except Exception:  # noqa: BLE001  Windows older than 10
+                return 1.0
+
         def set_window_size_outer(w: int, h: int):
             if sys.platform != "win32":
                 try:
@@ -712,7 +723,8 @@ def open_window(session):
                 time.sleep(0.05)
                 # Apply canonical collapsed window dimensions for the new skin immediately
                 cw, ch = get_skin_canonical_window_size(skin_id)
-                set_window_size_outer(cw, ch)
+                scale = _screen_scale()
+                set_window_size_outer(round(cw * scale), round(ch * scale))
                 time.sleep(0.08)
 
                 if skin_id == "2":
@@ -840,17 +852,24 @@ def open_window(session):
 
         # Resize the window to an explicit (width, height) — used by layout mode changes.
         # Pass w=-1 to keep the current width unchanged (only adjust height).
-        def set_window_size(w: int, h: int):
-            """Resize so the CLIENT area is exactly w x h.
+        spot = {}       # the window as it was before the settings: its place and its size
+
+        def set_window_size(w: int, h: int, scale: float = 0, whole: bool = False,
+                            least_w: int = 0, least_h: int = 0):
+            """Resize so the page is exactly w x h, in its own pixels.
 
             Every number in skin_dimensions.json is a viewport size (see
-            docs/skin-dimensions.md), so the requested size is the client
-            area and the frame plus title bar are added on top with
-            AdjustWindowRectEx.  Handing the viewport straight to SetWindowPos is
-            what made every skin come out ~14 px short in both axes.
+            docs/skin-dimensions.md): the frame plus title bar are added on top with
+            AdjustWindowRectEx.  `scale` is how many pixels of the screen each of the
+            page's takes (its devicePixelRatio): 1.25 with Windows' display scale at
+            125 %.  Without it the window came out smaller than its skin, and smaller
+            again each time the settings closed.
+            whole: all of it on the screen (the settings and their Save button).  The next
+            change of size takes it back to where it was, and to exactly the size it
+            had if that is what is asked: the page only knows it rounded.
+            least_w, least_h: the smallest size it can be dragged to.
             """
-            target_w = int(w)
-            target_h = int(h)
+            target_w, target_h = int(w), int(h)
             if sys.platform != "win32":
                 try:
                     _window.resize(target_w, target_h)
@@ -860,43 +879,57 @@ def open_window(session):
             import ctypes
             import ctypes.wintypes as W
             try:
-                hwnd_val = ctypes.windll.user32.FindWindowW(None, _APP_TITLE)
-                if not hwnd_val:
-                    return
-
-                class _RECT(ctypes.Structure):
-                    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
-                                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-                user32 = ctypes.windll.user32
+                user32 = ctypes.WinDLL("user32")
+                hwnd = W.HWND(_window.native.Handle.ToInt64())
                 user32.GetWindowLongPtrW.restype = ctypes.c_longlong
-                user32.GetWindowLongPtrW.argtypes = [W.HWND, ctypes.c_int]
+                user32.MonitorFromWindow.restype = ctypes.c_void_p
+                user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+                k = float(scale) if scale and 0.2 < float(scale) < 10 else _screen_scale()
 
-                cur_c = _RECT()
-                user32.GetClientRect(W.HWND(hwnd_val), ctypes.byref(cur_c))
-                cur_client_w = max(1, cur_c.right - cur_c.left)
-                cur_client_h = max(1, cur_c.bottom - cur_c.top)
+                def outer(width, height):
+                    r = W.RECT(0, 0, width, height)
+                    user32.AdjustWindowRectEx(ctypes.byref(r), user32.GetWindowLongPtrW(hwnd, -16), False,
+                                              user32.GetWindowLongPtrW(hwnd, -20))
+                    return r.right - r.left, r.bottom - r.top
 
-                eff_client_w = cur_client_w if target_w < 0 else target_w
-                eff_client_h = cur_client_h if target_h < 0 else target_h
+                def screen(v):
+                    return max(1, round(v * k))
 
-                r = _RECT(0, 0, eff_client_w, eff_client_h)
-                style = user32.GetWindowLongPtrW(W.HWND(hwnd_val), -16)
-                ex_style = user32.GetWindowLongPtrW(W.HWND(hwnd_val), -20)
-                user32.AdjustWindowRectEx(ctypes.byref(r), style, False, ex_style)
-                final_w = r.right - r.left
-                final_h = r.bottom - r.top
+                if least_w > 0 and least_h > 0:
+                    from System import Func, Type
+                    from System.Drawing import Size
+                    small = Size(*outer(screen(least_w), screen(least_h)))
 
-                if hwnd_val in _aspect_orig_proc and final_h > 0:
-                    _aspect_ratios[hwnd_val] = float(final_w) / float(final_h)
+                    def keep():
+                        if _window.native.MinimumSize != small:
+                            _window.native.MinimumSize = small
+                    _window.native.Invoke(Func[Type](keep))
 
-                SWP_NOMOVE = 0x0002
-                SWP_NOZORDER = 0x0004
-                SWP_NOACTIVATE = 0x0010
-                user32.SetWindowPos(
-                    W.HWND(hwnd_val), 0, 0, 0,
-                    int(final_w), int(final_h),
-                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+                now, at = W.RECT(), W.RECT()
+                user32.GetClientRect(hwnd, ctypes.byref(now))
+                user32.GetWindowRect(hwnd, ctypes.byref(at))
+                before = dict(spot)
+                spot.clear()
+                inner = (max(1, now.right) if target_w < 0 else screen(target_w),
+                         max(1, now.bottom) if target_h < 0 else screen(target_h))
+                if before and all(abs(a - b) <= k + 1 for a, b in zip(inner, before["size"])):
+                    inner = before["size"]
+                final_w, final_h = outer(*inner)
+                x, y = at.left, at.top
+                if before and before["put"] == (x, y):
+                    x, y = before["at"]
+                if whole:
+                    spot.update(size=(now.right, now.bottom), at=(x, y))
+                    info = (W.DWORD * 10)(40)             # MONITORINFO: size, all of it, the part for windows, flags
+                    if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), info):
+                        left, top, right, bottom = (ctypes.c_long(v).value for v in info[5:9])
+                        final_w, final_h = min(final_w, right - left), min(final_h, bottom - top)
+                        x, y = max(left, min(x, right - final_w)), max(top, min(y, bottom - final_h))
+                    spot["put"] = (x, y)
+
+                if hwnd.value in _aspect_orig_proc and final_h > 0:
+                    _aspect_ratios[hwnd.value] = float(final_w) / float(final_h)
+                user32.SetWindowPos(hwnd, None, x, y, int(final_w), int(final_h), 0x0004 | 0x0010)   # NOZORDER, NOACTIVATE
             except Exception as exc:  # noqa: BLE001
                 logger.warning("set_window_size (win32) failed: %s", exc)
 
@@ -910,6 +943,14 @@ def open_window(session):
             event_bus.emit(SPECTRUM_WANTED, {"kind": str(kind)})
             return True
         _window.expose(want_spectrum)
+
+        # A play started: the dan of each song of a marathon and, if the live view
+        # shows it, the level of the part played
+        def want_levels(part=True) -> bool:
+            from events import LEVELS_WANTED
+            event_bus.emit(LEVELS_WANTED, {"part": bool(part)})
+            return True
+        _window.expose(want_levels)
 
         def get_map_picture(width=1920, height=1080) -> str:
             return bridge.map_picture(width, height)
@@ -947,7 +988,7 @@ def open_window(session):
 
         # Toggle whether the overlay stays pinned above osu.
         # Unlike click-through, the window remains fully interactive in both states.
-        _overlay_pin_state = {"active": False}
+        _overlay_pin_state = {"active": pinned}
 
         def toggle_overlay_pin() -> bool:
             """Toggle whether the overlay stays pinned above other windows.

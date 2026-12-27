@@ -244,6 +244,8 @@
         if (links && !wide && o[0] === sizes[0][0]) box.appendChild(links);
         var key = o[0], hint = o[7] && o[7].hint || (own && LookOptions.where(key, skin) === "wide" ? "Seen in the wide layout (L)" : "");
         var value = look[key] === undefined ? o[5] : look[key];
+        // a switch of an older version that has more choices now
+        if (o[7] && o[7].choices && typeof value === "boolean") value = value ? o[5] : "off";
         var row = el("label", "om-row");
         row.appendChild(el("span", "", o[1]));
         if (hint) row.title = hint;

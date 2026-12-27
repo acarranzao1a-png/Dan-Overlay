@@ -226,13 +226,12 @@ _SCORE_V2 = 1 << 29        # osu!stable's ScoreV2 mod
 
 
 def _counts_as_v2(is_lazer: bool, mods_num) -> bool:
-    """Whether the accuracy the game shows is ScoreV2's.
+    """Whether the end of a hold note is judged too, as ScoreV2 does: osu!stable with
+    that mod, and osu!lazer always (ManiaScoreProcessor).
 
-    osu!mania has two.  ScoreV1, osu!stable's: a rainbow 300 is worth a 300.
-    ScoreV2: it is worth 305 and everything is measured against 305, so the same play
-    reads some tenths lower; and the end of a hold note is judged too.  osu!stable
-    uses it with its ScoreV2 mod; osu!lazer always, also with its Classic mod, which
-    changes the timing windows and not the accuracy (ManiaScoreProcessor)."""
+    It is about how many judgements a play has.  The accuracy shown is ScoreV1's in
+    both games (_accuracy_of): the dans are graded with it, and ScoreV2, where a rainbow
+    300 is worth 305, reads the same play some tenths lower."""
     try:
         return bool(is_lazer or int(mods_num or 0) & _SCORE_V2)
     except (TypeError, ValueError):
@@ -298,14 +297,12 @@ def _hit_counts(src) -> dict | None:
 _WEIGHTS = {"300": 300, "katu": 200, "100": 100, "50": 50, "0": 0}
 
 
-def _accuracy_of(hits: dict | None, v2: bool) -> float | None:
-    """The accuracy of a score, from its judgements: for a tosu that could not
-    read the number itself.  A rainbow 300 is worth 305 in ScoreV2 and lazer."""
+def _accuracy_of(hits: dict | None) -> float | None:
+    """The accuracy of a play as ScoreV1 counts it, from its judgements."""
     total = sum((hits or {}).values())
     if total <= 0:
         return None
-    top = 305 if v2 else 300
-    return 100.0 * (top * hits["geki"] + sum(w * hits[k] for k, w in _WEIGHTS.items())) / (top * total)
+    return 100.0 * (300 * hits["geki"] + sum(w * hits[k] for k, w in _WEIGHTS.items())) / (300 * total)
 
 
 class _PauseWatch:
@@ -593,13 +590,18 @@ def _extract_and_emit(data, event_bus, state):
         if raw_acc is not None:
             results_acc = float(raw_acc)
         hits = _hit_counts(results.get("hits") if isinstance(results.get("hits"), dict) else results)
+        if hits and not any(hits.values()):
+            hits = None                 # not read yet: a play with no judgements would look like a new one
 
-    # ScoreV1 or V2: how much each judgement is worth (on the results screen, the
-    # mods are the score's own)
+    # (on the results screen, the mods are the score's own)
     score_v2 = _counts_as_v2(is_lazer, ((results.get("mods") or {}).get("num")
                                         if game_state == 7 and isinstance(results.get("mods"), dict) else mods_num))
-    if game_state == 7 and not results_acc:
-        results_acc = _accuracy_of(hits, score_v2)
+    own_acc = _accuracy_of(hits)
+    if own_acc is not None:
+        if game_state == 7:
+            results_acc = own_acc
+        else:
+            gameplay_acc = own_acc
 
     state["last_music"] = {
         "ms": current_ms,

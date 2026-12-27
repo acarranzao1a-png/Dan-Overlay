@@ -10,6 +10,11 @@
 # "marathon" and the rule finds at least two stages (the 16 known marathons
 # all give exactly four).
 #
+# Edited copies of a Reform pack ("~ EXTRA-BETA ~ (Nerfed)") may leave the word
+# out, keep one timing for all the songs and lose some breaks.  For a Reform
+# title, or one of its "feng" remakes, the songs are told apart by the rest between them instead (_songs).
+# One lost break in a marathon is made up for by the new tempo (_lost_breaks).
+#
 # Times are song time (the .osu's own milliseconds); the page scales by the
 # rate for DT/HT.  Judgement counts per stage are given both ways: osu!stable
 # judges a long note once, osu!lazer judges its head and its tail.
@@ -17,6 +22,7 @@
 import logging
 import math
 import os
+import re
 import threading
 import time
 
@@ -28,13 +34,18 @@ logger = logging.getLogger(__name__)
 STEP_MS = 100          # density sample spacing
 WINDOW_MS = 1000       # notes counted in a 1 s window centred on each sample
 SMOOTH_SIGMA = 1.5     # gaussian smoothing of the samples, in samples
+REST_MS = 3500         # _songs: the shortest rest between two songs
+SONG_MS = 45000        # ... the shortest song
+SONG_NOTES = 300       # ... and its fewest notes
+# Reform, and its remakes named after a dan: Epsifeng, Deltafeng, SiFeng
+_COURSE = re.compile(r"reform|feng\b", re.IGNORECASE)
 _CACHE_MAX = 8
 
 
 def parse_osu(path: str) -> dict | None:
     """Notes, breaks and uninherited timing points of a .osu, or None."""
     section = ""
-    version = ""
+    version = title = ""
     notes: list[tuple[int, int]] = []
     breaks: list[tuple[int, int]] = []
     reds: list[float] = []
@@ -52,6 +63,8 @@ def parse_osu(path: str) -> dict | None:
                 if section == "Metadata":
                     if line.startswith("Version:"):
                         version = line.split(":", 1)[1].strip()
+                    elif line.startswith("Title:"):
+                        title = line.split(":", 1)[1].strip()
                 elif section == "Events":
                     p = line.split(",")
                     if p[0] in ("2", "Break") and len(p) >= 3:
@@ -86,7 +99,7 @@ def parse_osu(path: str) -> dict | None:
     reds.sort()
     grid.sort()
     effects.sort(key=lambda e: e[0])
-    return {"version": version, "notes": notes, "breaks": breaks, "reds": reds,
+    return {"version": version, "title": title, "notes": notes, "breaks": breaks, "reds": reds,
             "grid": grid, "effects": effects}
 
 
@@ -171,7 +184,7 @@ def _drops(starts, grid, stages, last_ms) -> list[int]:
     return sorted(int(round(t)) for t in out)
 
 
-def _stages(notes, breaks, reds) -> list[dict]:
+def _stages(notes, breaks, reds, grid=()) -> list[dict]:
     starts = [n[0] for n in notes]
     cuts = []
     for bs, be in breaks:
@@ -180,6 +193,54 @@ def _stages(notes, breaks, reds) -> list[dict]:
             continue
         if any(bs <= r <= nxt + 5 for r in reds):
             cuts.append((bs, nxt))
+    if cuts:
+        cuts = _lost_breaks(notes, cuts, grid)
+    return _split(notes, cuts)
+
+
+def _lost_breaks(notes, cuts, grid) -> list[tuple[int, int]]:
+    """A reupload can lose the break between two songs (Zeta Sample Dan v2): in
+    a marathon, a rest whose next note comes with another tempo ends a song too."""
+    tempo = [(t, beat) for k, (t, beat, _m) in enumerate(grid)
+             if k and abs(beat - grid[k - 1][1]) > 0.01 * beat]
+    out, end = list(cuts), notes[0][1]
+    for t, e in notes[1:]:
+        if t - end >= REST_MS and any(abs(t - r) <= 5 for r, _beat in tempo) \
+                and not any(bs < t and end < nxt for bs, nxt in out):
+            more = sorted(out + [(t, t)])
+            parts = _split(notes, more)
+            if len(parts) == len(more) + 1 and all(
+                    p["end"] - p["start"] >= SONG_MS and p["n"] >= SONG_NOTES
+                    for p in parts if p["end"] == end or p["start"] == t):
+                out = more
+        end = max(end, e)
+    return out
+
+
+def _songs(notes, breaks, reds) -> list[dict]:
+    """The four songs of a Reform course by the rests between them, or [].
+
+    A rest between songs lasts about 5 s and nearly always has a break or a new
+    timing; a rest inside a song has at most one of the three."""
+    rests, end = [], notes[0][1]
+    for t, e in notes[1:]:
+        if t - end >= REST_MS:
+            signs = (any(end <= (b0 + b1) / 2 <= t for b0, b1 in breaks)
+                     + any(end <= r <= t + 2500 for r in reds)
+                     + (abs(t - end - 5000) <= 250))
+            if signs:
+                rests.append((-signs, end, t))
+        end = max(end, e)
+    cuts, first = [], notes[0][0]
+    for _signs, a, b in sorted(rests):
+        if len(cuts) < 3 and a - first >= SONG_MS and end - b >= SONG_MS \
+                and all(a - d >= SONG_MS or c - b >= SONG_MS for c, d in cuts):
+            cuts.append((a, b))
+    songs = _split(notes, [(b, b) for _a, b in sorted(cuts)])
+    return songs if len(songs) == 4 and min(s["n"] for s in songs) >= SONG_NOTES else []
+
+
+def _split(notes, cuts) -> list[dict]:
     out, i = [], 0
     bounds = cuts + [(None, None)]
     for bs, nxt in bounds:
@@ -226,8 +287,12 @@ def _density(starts: list[int], last_ms: int) -> list[int]:
 
 def build_course(info: dict) -> dict:
     notes, breaks, reds = info["notes"], info["breaks"], info["reds"]
-    stages = _stages(notes, breaks, reds)
+    stages = _stages(notes, breaks, reds, info.get("grid", []))
     marathon = "marathon" in info["version"].lower() and len(stages) >= 2
+    if not marathon and _COURSE.search(info.get("title", "") + " " + info["version"]):
+        songs = _songs(notes, breaks, reds)
+        if songs:
+            stages, marathon = songs, True
     if not marathon:
         lns = sum(1 for s, e in notes if e > s)
         stages = [{"start": notes[0][0], "end": max(e for _s, e in notes),
