@@ -197,6 +197,8 @@
       var r = typeof _lockedBaseWidth === "number" && _lockedBaseHeight > 0 ? _lockedBaseWidth / _lockedBaseHeight : 0;
       return desk(function (d) { d.setMode(String(mode), r); });
     };
+    api.window_size_of = function (skin) { return call("window_size_of", [String(skin)]); };
+    api.keep_window_size = function (skin, w, h, zoom) { return call("keep_window_size", [String(skin), w || 0, h || 0, zoom || 1]); };
     api.report_action = function (name) { return call("report_action", [String(name)]); };
     api.reset_window_size = function () { return desk(function (d) { d.setMode("free", 0); d.resize(700, 320); }); };
     api.toggle_overlay_pin = function () {

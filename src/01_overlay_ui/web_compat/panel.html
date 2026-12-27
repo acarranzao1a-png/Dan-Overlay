@@ -217,6 +217,12 @@ h2 { font-family: var(--fd); font-stretch: 122%; font-size: clamp(1.35rem, 1.1re
 .report button { margin: 8px 20px 0 0; font-weight: 700; color: var(--a); }
 .upd-banner { border-left-color: var(--ok); background: linear-gradient(90deg, color-mix(in oklab, var(--ok) 12%, var(--base)), color-mix(in oklab, var(--base) 92%, transparent)); }
 .upd-notes-box { margin: 14px 0 0; padding: 12px 14px; max-height: 180px; overflow-y: auto; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in oklab, var(--down) 75%, transparent); font-size: .875rem; line-height: 1.5; white-space: pre-wrap; color: var(--dim); }
+.upd-notes-box .upd-h { margin: 14px 0 4px; font-weight: 800; color: var(--ink, #fff); }
+.upd-notes-box .upd-h:first-child { margin-top: 0; }
+.upd-notes-box .upd-p { margin: 0 0 7px; }
+.upd-notes-box .upd-li { position: relative; margin: 0 0 5px; padding-left: 16px; }
+.upd-notes-box .upd-li::before { content: ""; position: absolute; left: 3px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--a); }
+.upd-notes-box b { font-weight: 700; color: var(--ink, #fff); }
 .upd-progress { margin-top: 14px; height: 8px; border-radius: 99px; background: var(--up2); overflow: hidden; }
 .upd-progress > i { display: block; height: 100%; width: 0%; border-radius: 99px; background: var(--g); transition: width 160ms linear; }
 .upd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
@@ -870,6 +876,24 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
   var updBannerDismissed = "";
   var updState = null;
 
+  // The notes of a release, already taken apart by updater.py (note_blocks)
+  function drawNotes(el, u) {
+    var blocks = u.release_blocks || [], key = JSON.stringify(blocks) || u.release_notes;
+    if (el.dataset.notes === key) return;
+    el.dataset.notes = key;
+    el.textContent = blocks.length ? "" : u.release_notes;
+    blocks.forEach(function (b) {
+      var line = document.createElement("div");
+      line.className = "upd-" + b[0];
+      b[1].forEach(function (r) {
+        var part = document.createElement(r[1] ? "b" : "span");
+        part.textContent = r[0];
+        line.appendChild(part);
+      });
+      el.appendChild(line);
+    });
+  }
+
   function fmtBytes(n) {
     n = Number(n) || 0;
     if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB";
@@ -905,7 +929,7 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
 
     var notes = $("updNotes");
     if (u.update_available && u.release_notes) {
-      notes.textContent = u.release_notes;
+      drawNotes(notes, u);
       notes.hidden = false;
     } else {
       notes.hidden = true;

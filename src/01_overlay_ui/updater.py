@@ -332,8 +332,54 @@ def parse_sha256_for_asset(text: str, asset_name: str) -> str | None:
     return None
 
 
+def note_blocks(body: str, most: int = 60) -> list[list]:
+    """The notes of a release (Markdown, and the HTML of its logo) as what the pages draw:
+    ["h" | "p" | "li", [[text, bold], ...]].  Without the pictures, the tables and what is
+    of no use to who updates from inside: its title and the section with the downloads."""
+    text = re.sub(r"<!--.*?-->|<(picture|table|details)\b.*?</\1>", "", (body or "").replace("\r\n", "\n"), flags=re.S | re.I)
+    text = re.sub(r"</?[a-zA-Z][^<>]*>", "", text)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)                      # a link: its words
+    out, skip, code = [], False, False
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line.startswith("```"):
+            code = not code
+            continue
+        if not line:
+            if out and out[-1]:
+                out.append([])                                           # a paragraph ends here
+            continue
+        if code or line.startswith("|") or re.fullmatch(r"[-*_=\s]{3,}", line):
+            continue
+        head = re.match(r"(#{1,6})\s+(.*)", line)
+        if head:
+            skip = len(head[1]) <= 2 and re.match(r"downloads?\b", head[2], re.I) is not None
+            if not skip and len(head[1]) > 1:
+                out.append(["h", head[2].strip("# ")])
+            continue
+        if skip:
+            continue
+        item = re.match(r"(?:[-*+]|\d+[.)])\s+(.*)", line)
+        if item:
+            out.append(["li", item[1]])
+        elif out and out[-1] and out[-1][0] != "h":
+            out[-1][1] += " " + line.lstrip("> ")
+        else:
+            out.append(["p", line.lstrip("> ")])
+    done = []
+    for kind, words in [b for b in out if b][:most]:
+        words = re.sub(r"`([^`]*)`", r"\1", words)
+        runs = [[re.sub(r"(?<![\w*])(?:\*([^*]+)\*|_([^_]+)_)(?![\w*])", lambda m: m[1] or m[2], part), i % 2 == 1]
+                for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", words)) if part]
+        if runs:
+            done.append([kind, runs])
+    return done
+
+
 def _summarize_notes(body: str, max_chars: int = 900) -> str:
-    text = (body or "").replace("\r\n", "\n").strip()
+    """The same as plain text, for what cannot draw it."""
+    text = "\n".join(("• " if kind == "li" else "") + "".join(t for t, _bold in runs) for kind, runs in note_blocks(body))
     if len(text) <= max_chars:
         return text
     cut = text[:max_chars].rsplit("\n", 1)[0].strip()
@@ -618,6 +664,7 @@ class UpdateManager:
             "latest_version": None,
             "release_name": "",
             "release_notes": "",
+            "release_blocks": [],
             "release_url": f"https://github.com/{github_repo()}/releases",
             "published_at": "",
             "prerelease": False,
@@ -849,6 +896,7 @@ class UpdateManager:
                 "latest_version": latest_ver,
                 "release_name": str(rel.get("name") or f"DanOverlay {latest_ver}"),
                 "release_notes": _summarize_notes(str(rel.get("body") or "")),
+                "release_blocks": note_blocks(str(rel.get("body") or "")),
                 "release_url": str(rel.get("html_url") or f"https://github.com/{github_repo()}/releases"),
                 "published_at": str(rel.get("published_at") or ""),
                 "prerelease": bool(rel.get("prerelease", False)),

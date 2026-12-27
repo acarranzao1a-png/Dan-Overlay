@@ -759,15 +759,57 @@ function _windowSize(skin, layout, fallbackW, fallbackH) {
 // The page measures itself in its own pixels and the window is made of the screen's:
 // with Windows' scale at 125 % there are 1.25 of those in each.  Without that number
 // the window opened too small for its skin, and lost a fifth more each time the
-// settings closed.  Its smallest size goes with it: half the skin's own.
-const _LEAST = 0.5;
+// settings closed.  Its smallest size goes with it: half the skin's own.  Skins 13, 14 and
+// 15 are kept in a corner of the game, and can be as small as they were in 4.0: 250 x 100
+// with the frame (the tall layouts of 13 and 14, no lower than what can still be read).
+const _LEAST = 0.5, _TINY = { w: 234, h: 61, part: 0.35 };
 function _leastSize() {
   const info = _getCanonicalSkinInfo();
+  if (_CURRENT_SKIN === "15") return [_TINY.w, _TINY.h];
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return [_TINY.w, Math.max(_TINY.h, Math.round(info.baseH * _TINY.part))];
   return [Math.round(info.baseW * _LEAST), Math.max(36, Math.round(info.baseH * _LEAST))];
 }
 function _sizeWindow(w, h, wholeOnScreen = false) {
   window.pywebview?.api?.set_window_size?.(w, h, window.devicePixelRatio || 1, wholeOnScreen, ..._leastSize());
 }
+
+// The window opens at the size it was left in each skin.  Only in the layout a skin opens
+// with, and only the desktop window: OBS and tosu have a size of their own.  Back at the
+// skin's own size (Reset) there is nothing to remember.
+const _SIZE_KEEP = { on: false, timer: 0, last: "" };
+async function _openAtItsSize(w, h) {
+  _SIZE_KEEP.on = false;
+  let size = null;
+  try {
+    const mine = window.pywebview?.api?.window_size_of;
+    size = mine ? await mine(_CURRENT_SKIN) : null;
+  } catch (_) { }
+  if (Array.isArray(size) && size.length === 3) {
+    const [lw, lh] = _leastSize(), zoom = _getCanonicalSkinInfo().canonicalZoom;
+    // it was made larger in Locked: the skin as large as it was
+    if (_CURRENT_SKIN !== "15" && size[2] > zoom + 0.01) _freeZoom = size[2];
+    _sizeWindow(Math.max(lw, Math.min(size[0], screen.availWidth || size[0])), Math.max(lh, Math.min(size[1], screen.availHeight || size[1])));
+    _SIZE_KEEP.last = `${size[0]}x${size[1]}`;
+  } else {
+    _SIZE_KEEP.last = `${w}x${h}`;
+    _sizeWindow(w, h);
+  }
+  setTimeout(() => { _SIZE_KEEP.on = true; }, 1500);
+}
+function _keepSize() {
+  clearTimeout(_SIZE_KEEP.timer);
+  if (!_SIZE_KEEP.on || !window.pywebview?.api?.keep_window_size) return;
+  _SIZE_KEEP.timer = setTimeout(() => {
+    const info = _getCanonicalSkinInfo(), w = window.innerWidth, h = window.innerHeight, key = `${w}x${h}`;
+    if (_cfgIsOpen() || document.hidden || w < 30 || h < 30 || key === _SIZE_KEEP.last) return;
+    if (/^(expanded|simplified|compact)$/.test(info.layoutKey)) return;
+    if (window.outerWidth >= screen.availWidth && window.outerHeight >= screen.availHeight) return;      // maximised
+    _SIZE_KEEP.last = key;
+    const own = Math.abs(w - info.baseW) < 2 && Math.abs(h - info.baseH) < 2;
+    window.pywebview.api.keep_window_size(_CURRENT_SKIN, own ? 0 : w, own ? 0 : h, _currentZoomFactor());
+  }, 600);
+}
+window.addEventListener("resize", _keepSize);
 
 async function _loadSettings() {
   let raw = null;
@@ -4128,9 +4170,7 @@ function applyFromPythonBridge(payload) {
           _lockedBaseWidth = sw;
           _lockedBaseHeight = sh;
           _lockedBaseZoom = skinZoom;
-          if (window.pywebview?.api?.set_window_size) {
-            _sizeWindow(sw, sh);
-          }
+          if (window.pywebview?.api?.set_window_size) void _openAtItsSize(sw, sh);
         });
       }
       return;
@@ -4725,6 +4765,20 @@ function _formatBytes(bytes) {
   return n + " B";
 }
 
+// The notes of a release, already taken apart by updater.py (note_blocks)
+function _drawNotes(el, u) {
+  const blocks = Array.isArray(u.release_blocks) ? u.release_blocks : [], key = JSON.stringify(blocks) || u.release_notes;
+  if (el.dataset.notes === key) return;                     // still the same: where it was scrolled to stays
+  el.dataset.notes = key;
+  if (!blocks.length) { el.textContent = u.release_notes; return; }
+  el.replaceChildren(...blocks.map(([kind, runs]) => {
+    const line = document.createElement("div");
+    line.className = `upd-${kind}`;
+    for (const [text, bold] of runs) line.append(bold ? Object.assign(document.createElement("b"), { textContent: text }) : text);
+    return line;
+  }));
+}
+
 function _ensureUpdaterStyles() {
   if (document.getElementById("danUpdaterStyles")) return;
   const st = document.createElement("style");
@@ -4737,6 +4791,12 @@ function _ensureUpdaterStyles() {
     .upd-status-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
     .upd-meta { font-size: 11px; color: rgba(232,236,248,0.68); margin-top: 3px; }
     .upd-notes { margin-top: 7px; padding: 7px 9px; max-height: 92px; overflow-y: auto; border-radius: 6px; background: rgba(0,0,0,0.28); font-size: 11px; white-space: pre-wrap; color: rgba(232,236,248,0.82); }
+    .upd-notes .upd-h { margin: 9px 0 3px; font-weight: 800; color: #fff; }
+    .upd-notes .upd-h:first-child { margin-top: 0; }
+    .upd-notes .upd-p { margin: 0 0 5px; }
+    .upd-notes .upd-li { position: relative; margin: 0 0 4px; padding-left: 13px; }
+    .upd-notes .upd-li::before { content: ""; position: absolute; left: 2px; top: 0.56em; width: 4px; height: 4px; border-radius: 50%; background: #ff6a3d; }
+    .upd-notes b { color: #fff; font-weight: 700; }
     .upd-bar-wrap { margin-top: 8px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
     .upd-bar-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #19bdf0, #ff6a3d); transition: width 150ms linear; }
     .upd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
@@ -5037,7 +5097,7 @@ function _renderUpdateCfgSection(u) {
   }
   if (notesEl) {
     if (u.update_available && u.release_notes && (st === "available" || st === "downloading")) {
-      notesEl.textContent = u.release_notes;
+      _drawNotes(notesEl, u);
       notesEl.style.display = "block";
     } else {
       notesEl.style.display = "none";
@@ -5130,7 +5190,7 @@ function _renderUpdatePrompt(u) {
   }
   if (notesEl) {
     if (u.release_notes && st === "available") {
-      notesEl.textContent = u.release_notes;
+      _drawNotes(notesEl, u);
       notesEl.style.display = "block";
     } else {
       notesEl.style.display = "none";
@@ -6303,7 +6363,7 @@ function adaptZoom() {
     // scales proportionally from that exact window/zoom state on future resizes.
     const widthRatio = physicalW / _lockedBaseWidth;
     const heightRatio = physicalH / _lockedBaseHeight;
-    const zoomFactor = Math.max(0.4, _lockedBaseZoom * Math.min(widthRatio, heightRatio));
+    const zoomFactor = Math.max(_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" ? 0.3 : 0.4, _lockedBaseZoom * Math.min(widthRatio, heightRatio));
     if (Math.abs(zoomFactor - curZoom) > 0.005) {
       _applyZoom(zoomFactor);
     }

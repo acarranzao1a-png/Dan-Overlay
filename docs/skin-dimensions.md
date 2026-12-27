@@ -18,7 +18,9 @@ takes 1.25 pixels of the screen, and the host makes the window that much larger.
 The window can be made smaller. In the machine-readable table, `fit` is the part of the
 viewport a layout gets by with before anything is cut (1 when it is not there). Under
 that size all of the skin shrinks with the window, down to half its normal size, which
-is the smallest the window gets. Skin 15 draws itself at any size.
+is the smallest the window gets. Skin 15 draws itself at any size. Skins 13, 14 and 15
+can be smaller: down to 250 × 100 with the frame (the tall layouts of 13 and 14, to 35 %
+of their height).
 
 The machine-readable version of this table lives in
 `config/skin_dimensions.json` and is what the overlay actually reads.

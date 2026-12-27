@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0.1"
+APP_VERSION = "4.0.2"
 # 4.0's main skin: Course.  A new install starts with it; an older one moves
 # to it once (platform_compat.first_start_40), and can pick another after.
 DEFAULT_SKIN = "14"
@@ -146,6 +146,7 @@ _PREF_DEFAULTS = {
     "obs": {},               # what the /obs page shows: {skin, layout, background, scale, show}
     "tosu": {},              # the same for /tosu, the page the tosu overlay shows
     "stage_sizes": {},       # per-skin interactive browser/Interact dimensions: {skin: {mode, w, h}}
+    "window_sizes": {},      # the size the window was left at in each skin: {skin: [w, h, zoom]}
     "update_auto_check": True,           # check GitHub Releases silently on startup
     "update_include_prereleases": False, # also check GitHub prereleases (Preview / Beta)
     "update_skipped_version": "",        # version tag the user chose to skip
@@ -174,6 +175,8 @@ def load_prefs() -> dict:
         prefs["start"] = _PREF_DEFAULTS["start"]
     if not isinstance(prefs.get("stage_sizes"), dict):
         prefs["stage_sizes"] = {}
+    if not isinstance(prefs.get("window_sizes"), dict):
+        prefs["window_sizes"] = {}
     for profile in MENU_PROFILES:
         if not isinstance(prefs.get(profile), dict):
             prefs[profile] = {}
@@ -221,6 +224,29 @@ def save_prefs(**changes) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
     return prefs
+
+
+def window_size(skin) -> list:
+    """The size the window was left at in a skin, in the page's pixels, and its zoom; [] if none."""
+    size = load_prefs()["window_sizes"].get(str(skin))
+    try:
+        w, h, zoom = (float(v) for v in size)
+        return [round(w), round(h), zoom] if 30 <= w <= 20000 and 30 <= h <= 20000 and 0.1 <= zoom <= 20 else []
+    except (TypeError, ValueError):
+        return []
+
+
+def keep_window_size(skin, w=0, h=0, zoom=1) -> bool:
+    """Remembers it for the next start; without a size, the skin opens at its own again."""
+    sizes = dict(load_prefs()["window_sizes"])
+    before = dict(sizes)
+    if w and h:
+        sizes[str(skin)] = [round(float(w)), round(float(h)), round(float(zoom), 4)]
+    else:
+        sizes.pop(str(skin), None)
+    if sizes != before:
+        save_prefs(window_sizes=sizes)
+    return True
 
 
 def first_start_40() -> bool:

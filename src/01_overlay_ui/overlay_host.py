@@ -936,6 +936,16 @@ def open_window(session):
         _window.expose(set_window_size)
         _window.expose(get_skin_dimensions)
 
+        # The size each skin was left at (compat.json, not the settings: those also tell
+        # every OBS and tosu page, and this changes each time the window is dragged)
+        def window_size_of(skin="") -> list:
+            return _platform_compat.window_size(skin)
+
+        def keep_window_size(skin="", w=0, h=0, zoom=1) -> bool:
+            return _platform_compat.keep_window_size(skin, w, h, zoom)
+        _window.expose(window_size_of)
+        _window.expose(keep_window_size)
+
         # Heartbeat of a skin that draws the 128-band spectrum (Pulse), or only
         # the bars ("bands")
         def want_spectrum(kind="spectrum") -> bool:
