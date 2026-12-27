@@ -677,6 +677,7 @@ class UpdateManager:
             "error": "",
             "error_code": "",
             "last_checked": 0.0,
+            "started": time.time(),          # the OBS / tosu pages tell it once per start
         }
 
     def busy(self) -> bool:

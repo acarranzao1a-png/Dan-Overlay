@@ -166,6 +166,12 @@
         }
       },
       each(fn, now) {
+        // one that the page took for itself meanwhile (LEFT, when a play starts): it is written
+        // again and again, and each time was a new number to count up to, without an end
+        if (skip && on.some((q) => skip(q.el))) {
+          for (const q of on) if (skip(q.el)) { if (q.el.textContent === q.wrote) q.el.textContent = q.text; q.el.style.opacity = ""; }
+          on = on.filter((q) => !skip(q.el));
+        }
         for (const q of on) {
           const t = q.el.textContent;
           if (t !== q.wrote) { const r = readAs(q.el, t); q.text = t; q.goal = r && /\d/.test(t) ? r.v : null; q.at = now; if (r) q.say = r.say; }      // the page's new one

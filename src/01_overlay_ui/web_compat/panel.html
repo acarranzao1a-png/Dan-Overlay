@@ -828,6 +828,7 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
     return Promise.all([fetch("/api/status", { cache: "no-store" }).then(function (r) { return r.json(); }), call("status")]).then(function (res) {
       var st = res[0], info = res[1] || {};
       if (build && st.build !== build) { location.reload(); return; }        // updated meanwhile
+      if (alive === false) { updWaits = 12; pollUpdate(); }                // opened again
       build = st.build; alive = true; pages = st.pages || pages;
       if (info.mode && modeNow !== null && info.mode !== modeNow) { showMode(info.mode); say("modeMsg", ""); }
       showNow(info); showLinks();
@@ -875,6 +876,9 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
   var updPollTimer = null;
   var updBannerDismissed = "";
   var updState = null;
+  // The one search at the start ends a moment after this page opens: wait for
+  // its answer (a few seconds at most), so the notice comes up right then
+  var updWaits = 12, updWait = null;
 
   // The notes of a release, already taken apart by updater.py (note_blocks)
   function drawNotes(el, u) {
@@ -1009,6 +1013,9 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
     } else if (!busy && updPollTimer) {
       clearInterval(updPollTimer);
       updPollTimer = null;
+    }
+    if (st === "idle" && u.auto_check !== false && !u.last_checked && !updWait && updWaits-- > 0) {
+      updWait = setTimeout(function () { updWait = null; pollUpdate(); }, 1000);
     }
   }
 

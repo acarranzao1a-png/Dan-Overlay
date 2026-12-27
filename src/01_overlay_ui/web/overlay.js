@@ -5217,9 +5217,58 @@ function _renderUpdatePrompt(u) {
   if (cancelBtn) cancelBtn.style.display = st === "downloading" ? "inline-block" : "none";
 }
 
+// OBS and tosu: nobody can press a button there, so the same screen in any skin
+// says it for 5 s, once each time DanOverlay starts, and goes away by itself.
+const _UPD_NOTICE_CSS = `
+  .upd-now { position: fixed; inset: 0; z-index: 99999; container-type: size; overflow: hidden; pointer-events: none; border-radius: 14px; background: #060b19; color: #f6f7fb; font-family: Archivo, 'Segoe UI', 'Noto Sans', system-ui, sans-serif; text-shadow: none; box-shadow: inset 0 0 0 2px #ff6a3d; animation: updNowIn .2s ease-out both, updNowOut .5s ease-in 4.5s both; }
+  .upd-now::before { content: ""; position: absolute; inset: auto 0 0; height: max(4px, 3cqh); background: linear-gradient(90deg, #19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78); transform-origin: left; animation: updNowLine 4.5s linear both; }
+  .upd-now::after { content: ""; position: absolute; inset: 0; background: #ff6a3d; animation: updNowWipe .7s cubic-bezier(.7,0,.2,1) .15s both; }
+  .upd-now-in { box-sizing: border-box; height: 100%; padding: 4px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(3px, 5.5cqh, 18px); text-align: center; }
+  .upd-now-in > * { animation: updNowUp .5s cubic-bezier(.16,1,.3,1) .4s both; }
+  .upd-now-t { font-size: clamp(13px, min(9.6cqw, 27cqh), 64px); line-height: 1; font-weight: 900; letter-spacing: -.025em; white-space: nowrap; }
+  .upd-now-v { display: flex; align-items: center; gap: .55em; font-size: clamp(9px, min(3.4cqw, 10cqh), 22px); line-height: 1; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .upd-now-v b { padding: .32em .6em; border-radius: .35em; background: #ff6a3d; color: #160c08; font-weight: 900; }
+  .upd-now-s { font-size: clamp(9px, min(2.8cqw, 8cqh), 18px); line-height: 1.3; color: #c9d0e0; }
+  .upd-now-s b { color: #fff; font-weight: 700; }
+  @container (max-aspect-ratio: 1.2) { .upd-now-t { font-size: clamp(16px, 16cqw, 72px); white-space: normal; } .upd-now-v { font-size: clamp(11px, 6cqw, 24px); } .upd-now-s { font-size: clamp(10px, 5cqw, 18px); } }
+  @container (max-height: 84px) { .upd-now-s { display: none; } }
+  @container (max-height: 60px) { .upd-now-in { flex-direction: row; gap: 14px; } .upd-now-t { font-size: clamp(12px, min(5cqw, 52cqh), 26px); } .upd-now-v { font-size: clamp(9px, 30cqh, 14px); } }
+  .reduce-motion .upd-now::after { display: none; } .reduce-motion .upd-now-in > * { animation: none; }
+  @keyframes updNowIn { from { opacity: 0; } } @keyframes updNowOut { to { opacity: 0; } }
+  @keyframes updNowLine { to { transform: scaleX(0); } } @keyframes updNowWipe { to { transform: translateX(101%); } }
+  @keyframes updNowUp { from { opacity: 0; transform: translateY(8px); } }
+`;
+
+async function _showUpdateNotice(u) {
+  if (document.querySelector(".upd-now") || u.state !== "available" || u.latest_version === u.skipped_version) return;
+  if (new URLSearchParams(location.search).get("preview") === "1") return;    // the panel says it itself
+  const key = `${u.started} ${u.latest_version}`;
+  try {
+    if (sessionStorage.getItem("danUpdateTold") === key) return;
+    sessionStorage.setItem("danUpdateTold", key);
+  } catch (_) { }
+  if (!document.querySelector('link[href*="family=Archivo"]')) {
+    document.head.appendChild(Object.assign(document.createElement("link"), { rel: "stylesheet",
+      href: "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..900&display=swap" }));
+  }
+  document.head.appendChild(Object.assign(document.createElement("style"), { textContent: _UPD_NOTICE_CSS }));
+  const el = document.createElement("div");
+  el.className = "upd-now";
+  el.innerHTML = '<div class="upd-now-in"><div class="upd-now-t">Update available</div>' +
+    '<div class="upd-now-v"><span></span><span>&rarr;</span><b></b></div>' +
+    '<div class="upd-now-s">Open the <b>DanOverlay panel</b> to download it</div></div>';
+  el.querySelector(".upd-now-v span").textContent = u.current_version || "";
+  el.querySelector(".upd-now-v b").textContent = u.latest_version;
+  document.documentElement.appendChild(el);
+  const t0 = performance.now();
+  const iv = setInterval(() => {                    // a play that starts meanwhile comes first
+    if (performance.now() - t0 > 5050 || _updInPlay()) { clearInterval(iv); el.remove(); }
+  }, 100);
+}
+
 function _showUpdatePrompt(u) {
-  // Never pop up over OBS/tosu browser sources on stream.
-  if (window.pywebview?.__compat || !u || !u.update_available) return;
+  if (!u || !u.update_available) return;
+  if (window.pywebview?.__compat) { void _showUpdateNotice(u); return; }
   try {
     if (sessionStorage.getItem("danUpdateDismissed") === String(u.latest_version || "")) return;
   } catch (_) { }
@@ -5295,7 +5344,8 @@ function _onUpdatePayload(u, shouldPrompt) {
   }
 }
 
-const _updInPlay = () => prog_wasPlaying || prog_isPaused;
+const _updInPlay = () => prog_wasPlaying || prog_isPaused || (!!window.pywebview?.__compat &&
+  (_PLAY_STATES.has(_showState) || document.hidden || document.documentElement.classList.contains("dan-away")));    // nor over its result
 setInterval(() => {
   if (!_updWaiting || _updInPlay()) return;
   const u = _updWaiting;
@@ -7884,12 +7934,14 @@ function _updateDensityProgress(currentMs) {
   boot();
   // If an update was already detected before this page finished loading (e.g. fast check
   // or reload), show the general Yes/No update screen unless skipped/dismissed.
-  if (!window.pywebview?.__compat) {
+  // An OBS or tosu page may open much later: it tells it then.
+  {
     setTimeout(async () => {
       try {
         const api = await _waitForPywebviewMethod("get_update_state", 1500);
         if (!api) return;
         const u = await api();
+        if (window.pywebview?.__compat && u?.auto_check === false) return;
         if (u && u.update_available && u.latest_version && u.latest_version !== (u.skipped_version || "")) {
           _onUpdatePayload(u, true);
         }

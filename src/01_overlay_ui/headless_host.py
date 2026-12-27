@@ -338,8 +338,8 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
             if event_type == "update_status":
                 bridge._send({"type": "update_status", "update": snap})
             elif event_type == "update_available":
-                # The question appears only in the desktop window, never on a stream.
-                bridge._send_window({"type": "update_available", "update": snap})
+                # The window asks; the pages of OBS and tosu only tell it, for 5 s.
+                bridge._send({"type": "update_available", "update": snap})
         except Exception:  # noqa: BLE001
             pass
 
