@@ -4,7 +4,8 @@
   HOW IT IS READ
   - DanOverlay shows the first part inside the program ("Update available"). It leaves out lines that start with "# ",
     tables and everything inside <details>, so the causes and the code go there and never fill that window.
-  - GitHub already lists the files to download: no table with them, no title with the version.
+  - GitHub already lists the files to download: no table with them.
+  - The logo and the title stay at the top. The program leaves them out by itself.
 
   HOW TO WRITE IT
   - First part: one line for each change, what the player notices, no names of files or functions. 10 lines at most.
@@ -19,6 +20,16 @@
   - Do not write <details>, <table> or <picture> inside a <details>.
   - Never the names of the people who reported something.
 -->
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/acarranzao1a-png/Dan-Overlay/main/docs/assets/danoverlay-wordmark-light.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/acarranzao1a-png/Dan-Overlay/main/docs/assets/danoverlay-wordmark-dark.png">
+    <img alt="DanOverlay" src="https://raw.githubusercontent.com/acarranzao1a-png/Dan-Overlay/main/docs/assets/danoverlay-wordmark-dark.png" width="380">
+  </picture>
+</p>
+
+# DanOverlay X.Y.Z
 
 One or two sentences: what this version is about, and whether the dan of the maps changes.
 
