@@ -296,17 +296,49 @@ let prog_resultId = "";     // the score on the results screen: another one show
 // arrived, _danWanted: those of the map selected now.  Never another map's dan.
 const _RESULT_WAIT_MS = 1200;
 let _danRate = "", _danWanted = "", _danFailed = false;
-let _resultWaiting = null, _resultTimer = 0, _resultOpen = null;
+let _resultWaiting = null, _resultTimer = 0, _resultOpen = null, _resultLast = null;
 const _danState = () => (_danFailed ? "none" : _danRate === _danWanted ? "ready" : "waiting");
 function _showSkinResult(r) {
   clearTimeout(_resultTimer);
   _resultWaiting = null;
+  _resultLast = r;
   if (!r) return;
   if (_danState() === "waiting" && _settings.resultPerf !== false && _settings.resultFx !== false) {
     _resultWaiting = r;
     _resultTimer = setTimeout(() => _openSkinResult(_resultWaiting), _RESULT_WAIT_MS);
   } else _openSkinResult(r);
 }
+// Etterna: the game sends its grade ("AA", or "AA:" with midgrades) and the judge; the
+// same cut-offs for all the judges, it is the percentage that changes with them
+const _GRADE_COLORS = { AAAAA: "#ffffff", AAAA: "#00f0ff", AAA: "#ffd700", AA: "#22c55e", A: "#ef4444", B: "#3b82f6", C: "#a855f7", D: "#b45309" };
+function _etternaGrade(payload, acc) {
+  const text = acc > 0 ? String(payload.grade || "") : "", judge = Number(payload.judge) || 0;
+  return { text: text || "Pass!", color: _GRADE_COLORS[text.replace(/[.:]$/, "")] || "#22c55e", judge: judge >= 4 && judge <= 9 ? judge : 0 };
+}
+// The judge was changed on the results screen: the same result, counted again; shown
+// again if it had already gone
+function _regrade(payload) {
+  const v = Number(payload.results_accuracy), acc = v > 0 && v <= 1 ? v * 100 : v;
+  if (!(acc > 0) || !payload.grade) return;
+  const grade = _etternaGrade(payload, acc), even = Number(payload.osu_accuracy) || 0;
+  const key = `${acc.toFixed(4)} ${grade.text} ${grade.judge} ${even.toFixed(4)}`;
+  if (key === _regraded || payload.game_state !== 7) return;
+  const first = !_regraded;
+  _regraded = key;
+  if (_resultWaiting?.grade) { Object.assign(_resultWaiting, { acc, grade, even }); return; }
+  if (window.__danSkinResult) {
+    if (!window.__danSkinRegrade?.({ acc, grade, even }) && !first && _resultLast?.grade) _showSkinResult({ ..._resultLast, acc, grade, even });
+    return;
+  }
+  if (_settings.resultFx === false || ui.progressResult.classList.contains("failed")) return;
+  ui.progressResult.innerText = `${grade.text}  ${acc.toFixed(2)}%${grade.judge ? ` · J${grade.judge}` : ""}`;
+  ui.progressResult.style.color = grade.color;
+  if (first) return;
+  ui.progressWrap.classList.add("finished", "showing");
+  clearTimeout(prog_finishTimeout);
+  prog_finishTimeout = setTimeout(() => ui.progressWrap.classList.remove("showing"), 4000);
+}
+let _regraded = "";                      // the result that is told: "" before the first report of it
 function _openSkinResult(r) {
   _resultWaiting = null;
   const dan = _danState();
@@ -1929,6 +1961,69 @@ function _paintExtras(payload, before) {
   if (typeof window.__danSkinExtras === "function") {
     try { window.__danSkinExtras({ chartType: _chartType(payload.skillsets), msd: now, pending: !!payload.display_pending }); } catch (err) { console.error(err); }
   }
+}
+
+// ── A map without a dan ─────────────────────────────────────────────────
+// 6K, osu!taiko (map_format.py), or one the engine turned down: the same screen
+// in every skin, as big and as round as its card.  It used to say "1st Dan, DP 0".
+const _NO_DAN_CSS = `
+  .no-dan { position: fixed; z-index: 14; box-sizing: border-box; container-type: size; overflow: hidden; pointer-events: none; background: #0a0d15; color: #f6f7fb; font-family: Archivo, 'Segoe UI', 'Noto Sans', system-ui, sans-serif; text-shadow: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); animation: noDanIn .22s ease-out both; }
+  .no-dan-in { box-sizing: border-box; height: 100%; padding: 4px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(3px, 6cqh, 16px); text-align: center; }
+  .no-dan-k { padding: .3em .7em; border-radius: .4em; box-shadow: inset 0 0 0 1.5px #ff6a3d; color: #ff8a62; font-size: clamp(9px, min(3.6cqw, 11cqh), 22px); line-height: 1; font-weight: 800; white-space: nowrap; }
+  .no-dan-k:empty { display: none; }
+  .no-dan-t { font-size: clamp(12px, min(7.4cqw, 22cqh), 48px); line-height: 1; font-weight: 900; letter-spacing: -.02em; white-space: nowrap; }
+  .no-dan-s { font-size: clamp(9px, min(2.9cqw, 9cqh), 18px); line-height: 1.3; font-weight: 500; color: #aeb6c8; }
+  @container (max-aspect-ratio: 1.2) { .no-dan-t { font-size: clamp(14px, 11cqw, 48px); white-space: normal; } .no-dan-k { font-size: clamp(11px, 7cqw, 24px); } .no-dan-s { font-size: clamp(10px, 5.4cqw, 18px); } }
+  @container (max-height: 84px) { .no-dan-s { display: none; } }
+  @container (max-height: 60px) { .no-dan-in { flex-direction: row; gap: 12px; } .no-dan-t { font-size: clamp(11px, min(4.6cqw, 48cqh), 24px); } }
+  .reduce-motion .no-dan { animation: none; }
+  .in-intro .no-dan { display: none; }
+  html:not(.in-intro) .has-no-dan :is(.proposal-hud, #danPanel) { visibility: hidden; }
+  @keyframes noDanIn { from { opacity: 0; } }
+`;
+let _noDanEl = null, _noDanWatch = null;
+
+function _placeNoDan() {
+  if (!_noDanEl) return;
+  const box = (el) => { const r = el?.getBoundingClientRect(); return r && r.width > innerWidth * 0.5 && r.height > innerHeight * 0.3 ? r : null; };
+  const card = [document.querySelector(".proposal-hud"), document.getElementById("danPanel"), document.getElementById("overlay")].find(box);
+  const r = card ? box(card) : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  _noDanEl.style.width = "100px";
+  const z = _noDanEl.getBoundingClientRect().width / 100 || 1;        // the zoom some skins put on the page
+  const px = (v) => `${v / z}px`;
+  Object.assign(_noDanEl.style, { left: px(r.left), top: px(r.top), width: px(r.width), height: px(r.height),
+    borderRadius: card ? getComputedStyle(card).borderRadius : "12px" });
+}
+
+// what: "6K", "osu!taiko"; "" for a 4K or 7K map that could not be rated; null: this one has a dan
+function _showNoDan(what) {
+  document.body.classList.toggle("has-no-dan", what !== null);
+  if (what === null) {
+    _noDanWatch?.disconnect();
+    _noDanEl?.remove();
+    _noDanEl = _noDanWatch = null;
+    return;
+  }
+  finishMapTransition();
+  _stopProposalsComputingAnimation();
+  ui.panel.classList.remove("is-loading");
+  setChartButtonReady(false);
+  if (!_noDanEl) {
+    if (!document.getElementById("noDanStyle")) {
+      document.head.appendChild(Object.assign(document.createElement("style"), { id: "noDanStyle", textContent: _NO_DAN_CSS }));
+    }
+    _noDanEl = document.createElement("div");
+    _noDanEl.className = "no-dan";
+    _noDanEl.innerHTML = '<div class="no-dan-in"><div class="no-dan-k"></div><div class="no-dan-t"></div><div class="no-dan-s"></div></div>';
+    document.documentElement.appendChild(_noDanEl);          // (out of the body, which some skins zoom)
+    _noDanWatch = new ResizeObserver(_placeNoDan);
+    [document.documentElement, ui.panel, document.querySelector(".proposal-hud")].forEach((el) => el && _noDanWatch.observe(el));
+  }
+  const say = (part, text) => { _noDanEl.querySelector(`.no-dan-${part}`).textContent = text; };
+  say("k", what);
+  say("t", what ? "Format not supported" : "No dan for this map");
+  say("s", what ? "Only 4K and 7K maps have a dan" : "It could not be rated");
+  _placeNoDan();
 }
 
 function _renderAnalysisPayload(payload) {
@@ -3875,12 +3970,13 @@ function applyProgressData(payload) {
       prog_resultShown = false;
       prog_lastAcc = 0;                                              // the next score opened is another one's
     }
-    if (state !== 7) { prog_resultId = ""; _showSkinResult(null); }
+    if (state !== 7) { prog_resultId = ""; _regraded = ""; _showSkinResult(null); }
     else {
       if (payload.results_ready === false) return;                   // tosu is still reading the score
       const id = String(payload.result_id || "");
       if (id && prog_resultId && id !== prog_resultId) prog_resultShown = false;
       if (id) prog_resultId = id;
+      if (isEtternaMode && prog_resultShown) _regrade(payload);
       // a score opened before its accuracy could be read: with it, not with a guess
       if (!prog_wasPlaying && !(prog_lastAcc > 0)) return;
     }
@@ -3924,39 +4020,11 @@ function applyProgressData(payload) {
             || document.body.classList.contains("game-etterna");
 
           if (isEtternaMode) {
-            // Authentic Etterna Wife% Grades & Slang
-            if (acc >= 99.9935) {
-              resultText = "AAAAA";
-              resultColor = "#ffffff";
-            } else if (acc >= 99.970) {
-              resultText = "AAAA";
-              resultColor = "#00f0ff";
-            } else if (acc >= 99.80) {
-              resultText = "AAA";
-              resultColor = "#ffd700";
-            } else if (acc >= 96.50) {
-              resultText = "AA";
-              resultColor = "#22c55e";
-            } else if (acc >= 85.00) {
-              resultText = "A";
-              resultColor = "#ef4444";
-            } else if (acc >= 70.00) {
-              resultText = "B";
-              resultColor = "#3b82f6";
-            } else if (acc >= 60.00) {
-              resultText = "C";
-              resultColor = "#a855f7";
-            } else if (acc > 0) {
-              resultText = "D";
-              resultColor = "#b45309";
-            } else {
-              resultText = "Pass!";
-              resultColor = "#22c55e";
-            }
-
-            finalGrade = { text: resultText, color: resultColor };
+            // the grade the game gives, and the judge it was counted with
+            finalGrade = _etternaGrade(payload, acc);
+            ({ text: resultText, color: resultColor } = finalGrade);
             if (acc > 0) {
-              resultText += `  ${acc.toFixed(2)}%`;
+              resultText += `  ${acc.toFixed(2)}%${finalGrade.judge ? ` · J${finalGrade.judge}` : ""}`;
             }
           } else {
             // osu!mania cleartypes standard
@@ -3982,7 +4050,7 @@ function applyProgressData(payload) {
         prog_resultShown = true;
         // Skins 13 and 14 draw their own result splash (web/result/)
         if (typeof window.__danSkinResult === "function") {
-          _showSkinResult({ id: prog_resultId, acc: finalAcc, failed: isFailed, grade: finalGrade, pauses: prog_pauses ?? undefined });
+          _showSkinResult({ id: prog_resultId, acc: finalAcc, failed: isFailed, grade: finalGrade, even: Number(payload.osu_accuracy) || 0, pauses: prog_pauses ?? undefined });
           return;
         }
 
@@ -4303,6 +4371,8 @@ function applyFromPythonBridge(payload) {
       const state = payload.state || "";
       const msg = payload.message || "";
       const isEtternaState = (payload.game === "etterna") || _etternaRunning;
+      if (state === "waiting_tosu" && !isEtternaState) _showNoDan(null);
+      else if (_lastMapPayload?.unsupported) return;      // there is nothing to wait for
       if (state === "analyzing") {
         if (isMapTransitioning) {
           setAnimatedText(ui.loadingText, msg || "Computing");
@@ -4400,6 +4470,8 @@ function applyFromPythonBridge(payload) {
       }
       // (going through the song list, it comes when the player stops at a map: map_picture)
       if (!payload.picture_due) _showMapPicture(payload, mapKey);
+      _showNoDan(payload.unsupported || null);
+      if (payload.unsupported) _danArrived(true);
       return;
     }
 
@@ -4430,6 +4502,8 @@ function applyFromPythonBridge(payload) {
       if (introStage === "connecting" || introStage === "connected") {
         setIntroStage("done");
       }
+      // Turned down by the engine: nothing to draw
+      if (payload.state === "error") { _showNoDan(""); _danArrived(true); return; }
       // LN auto-override: activate/deactivate based on pipeline ln_route.
       // When _lnModePinned is true the user pressed Ctrl+5 to prefer LN Course;
       // still respect whether the map actually has LN Course data — if the
@@ -4453,7 +4527,7 @@ function applyFromPythonBridge(payload) {
       }
       _lastAnalysisPayload = payload;
       _renderAnalysisPayload(payload);
-      _danArrived(payload.state === "error");
+      _danArrived();
       setChartButtonReady(true);
       // ── Density graph (ui-3 skin) ───────────────────────────────────
       const durationMs = (payload.duration_s || 0) * 1000;
@@ -4707,7 +4781,7 @@ function scheduleReconnect() {
 let toastTimer = null;
 
 // Errors of this page go to the app's report (src/error_report.py): a text file
-// in a folder on the desktop.
+// next to the settings.
 let _jsErrorsSent = 0;
 function _reportJsError(text) {
   if (_jsErrorsSent >= 5 || /ResizeObserver loop|-extension:\/\//.test(text)) return;
@@ -4732,7 +4806,7 @@ function _showErrorReport(p) {
     "font:600 12px/1.35 Archivo,'Segoe UI',sans-serif;color:#f6f7fb;text-align:left;text-shadow:none";
   const text = document.createElement("span");
   text.style.cssText = "flex:1 1 180px";
-  text.textContent = "Something failed. A report was saved in \"DanOverlay error logs\", on your desktop.";
+  text.textContent = "Something failed. A report was saved.";
   text.title = p.file || "";
   box.appendChild(text);
   const button = (label, fn) => {
@@ -4808,40 +4882,38 @@ function _ensureUpdaterStyles() {
     .upd-btn-ghost { background: transparent; border-color: transparent; color: rgba(232,236,248,0.72); }
     .upd-btn-ghost:hover:not(:disabled) { color: #ffffff; background: rgba(255,255,255,0.07); }
     /* The update screen fills the window as it is, in any skin and size: the
-       window never changes (it may be captured by OBS).  Less room, less said. */
-    .upd-prompt-backdrop { position: fixed; inset: 0; z-index: 99999; container-type: size; background: #060b19; font-family: Archivo, 'Segoe UI', 'Noto Sans', system-ui, sans-serif; color: #f6f7fb; text-shadow: none; }
+       window never changes (it may be captured by OBS).  Everything is measured
+       from the window, the same screen as the notice of OBS and tosu; what is new
+       is only shown where there is room for it. */
+    .upd-prompt-backdrop { position: fixed; inset: 0; z-index: 99999; container-type: size; color-scheme: dark; background: #060b19; font-family: Archivo, 'Segoe UI', 'Noto Sans', system-ui, sans-serif; color: #f6f7fb; text-shadow: none; }
     .upd-prompt-backdrop::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, #19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78); }
-    .upd-prompt-card { box-sizing: border-box; width: 100%; height: 100%; padding: 16px 24px; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; overflow: hidden auto; text-align: center; animation: updIn .35s cubic-bezier(.16,1,.3,1) both; }
+    .upd-prompt-card { box-sizing: border-box; width: 100%; height: 100%; padding: 6px 14px 4px; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: clamp(4px, 5.5cqh, 16px); overflow: hidden auto; scrollbar-width: thin; text-align: center; animation: updIn .35s cubic-bezier(.16,1,.3,1) both; }
     @keyframes updIn { from { opacity: 0; transform: translateY(8px); } }
-    .upd-prompt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 12px; min-width: 0; }
-    .upd-prompt-title { font-size: 22px; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; }
-    .upd-prompt-badge { font-size: 12px; font-weight: 700; color: #ff8a5e; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .upd-prompt-sub { max-width: 52ch; font-size: 13px; line-height: 1.4; color: #b4bdd2; }
-    .upd-prompt-card .upd-notes { box-sizing: border-box; width: min(520px, 100%); max-height: 30cqh; margin: 0; padding: 9px 12px; text-align: left; font-size: 12px; }
+    .upd-prompt-head { display: flex; flex-direction: column; align-items: center; gap: clamp(3px, 3.6cqh, 11px); min-width: 0; }
+    .upd-prompt-title { font-size: clamp(13px, min(6.6cqw, 17cqh), 36px); line-height: 1.05; font-weight: 900; letter-spacing: -.025em; white-space: nowrap; }
+    .upd-prompt-badge { display: flex; align-items: center; gap: .5em; font-size: clamp(10px, min(2.9cqw, 8cqh), 17px); line-height: 1; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .upd-prompt-badge b { padding: .28em .55em; border-radius: .35em; background: #ff6a3d; color: #160c08; font-weight: 900; }
+    .upd-prompt-sub { max-width: 52ch; font-size: clamp(10px, min(2.6cqw, 7.4cqh), 13px); line-height: 1.35; color: #c9d0e0; }
+    .upd-prompt-sub:empty { display: none; }
+    .upd-prompt-card .upd-notes { box-sizing: border-box; width: min(520px, 100%); max-height: 34cqh; margin: 0; padding: 9px 12px; text-align: left; font-size: 12px; scrollbar-width: thin; }
     .upd-prompt-card .upd-bar-wrap { flex: none; width: min(420px, 100%); margin: 0; }
-    .upd-prompt-card .upd-actions { margin: 0; justify-content: center; }
-    .upd-prompt-card .upd-btn { padding: 9px 16px; font-size: 13px; white-space: nowrap; }
-    @container (max-height: 290px) { .upd-prompt-card .upd-notes { display: none !important; } }
-    @container (max-height: 200px) {
-      .upd-prompt-card { gap: 9px; padding: 12px 18px; }
-      .upd-prompt-title { font-size: 18px; } .upd-prompt-sub { font-size: 12px; }
-      .upd-prompt-card .upd-btn { padding: 6px 13px; font-size: 12px; }
+    .upd-prompt-card .upd-actions { flex-wrap: nowrap; gap: clamp(4px, 1.4cqw, 8px); margin: 0; justify-content: center; }
+    .upd-prompt-card .upd-btn { padding: .62em 1.15em; font-size: clamp(10px, min(2.5cqw, 7.6cqh), 13px); white-space: nowrap; }
+    @container (max-height: 299px) or (max-width: 419px) { .upd-prompt-card .upd-notes { display: none !important; } }
+    @container (max-aspect-ratio: 1.25) and (min-height: 150px) {
+      .upd-prompt-title { font-size: clamp(14px, 10.4cqw, 36px); } .upd-prompt-badge { font-size: clamp(11px, 5.6cqw, 17px); }
+      .upd-prompt-sub { font-size: clamp(10px, 4.6cqw, 13px); }
+      .upd-prompt-card .upd-actions { flex-direction: column; align-items: stretch; width: min(260px, 86%); }
+      .upd-prompt-card .upd-btn { font-size: clamp(10px, min(5cqw, 6cqh), 14px); }
     }
-    @container (max-height: 135px) { .upd-prompt-card.is-asking .upd-prompt-sub { display: none; } }
-    @container (max-height: 88px) {
-      .upd-prompt-card { flex-direction: row; justify-content: space-between; gap: 12px; padding: 3px 12px 0; overflow: hidden; }
-      .upd-prompt-head { flex-wrap: nowrap; gap: 8px; } .upd-prompt-title { font-size: 14px; } .upd-prompt-badge { font-size: 11px; }
-      .upd-prompt-sub { display: none; } .upd-prompt-card:not(.is-asking) .upd-prompt-sub { display: block; flex: 1; font-size: 11px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .upd-prompt-card .upd-actions { flex-wrap: nowrap; gap: 6px; } .upd-prompt-card .upd-btn { padding: 4px 10px; font-size: 11px; }
+    @container (max-height: 92px) {
+      .upd-prompt-card { flex-direction: row; justify-content: space-between; gap: 8px; padding: 3px 10px 0; overflow: hidden; }
+      .upd-prompt-head { align-items: flex-start; gap: 3px; } .upd-prompt-title { font-size: clamp(11px, min(4.6cqw, 23cqh), 18px); } .upd-prompt-badge { font-size: clamp(9px, min(3.2cqw, 16cqh), 12px); }
+      .upd-prompt-sub { display: none; } .upd-prompt-card:not(.is-asking) .upd-prompt-sub { display: block; flex: 1; font-size: 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .upd-prompt-card .upd-btn { padding: .5em .8em; font-size: clamp(10px, 3.4cqw, 12px); }
       .upd-prompt-card .upd-bar-wrap { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 3px; border-radius: 0; }
-      .upd-prompt-card [data-act='skip'] { display: none !important; }
     }
-    @container (max-width: 400px) {
-      .upd-prompt-card { padding-inline: 10px; } .upd-prompt-title { font-size: 15px; }
-      .upd-prompt-card .upd-btn { padding: 6px 10px; font-size: 11px; }
-    }
-    @container (max-width: 400px) and (max-height: 120px) { .upd-prompt-card [data-act='skip'] { display: none !important; } }
-    @container (max-width: 400px) and (max-height: 88px) { .upd-prompt-badge { display: none; } }
+    @container ((max-height: 92px) and (max-width: 520px)) or ((max-width: 330px) and (max-height: 210px)) { .upd-prompt-card [data-act='skip'] { display: none !important; } }
     @media (prefers-reduced-motion: reduce) { .upd-prompt-card { animation: none; } }
   `;
   document.head.appendChild(st);
@@ -5147,7 +5219,16 @@ async function _refreshUpdateState() {
   } catch (_) { }
 }
 
+// The skin's own zoom does not count here.  It changes with the size of the window, also
+// while this screen is up: worked out only once, the text could end 1.7 times larger
+function _fitUpdatePrompt() {
+  const root = document.getElementById("danUpdatePrompt"), zoom = parseFloat(document.documentElement.style.zoom) || 1;
+  if (root) root.style.zoom = Math.abs(zoom - 1) > 0.01 ? (1 / zoom).toFixed(4) : "";
+}
+const _updZoomWatch = new MutationObserver(_fitUpdatePrompt);
+
 function _closeUpdatePrompt() {
+  _updZoomWatch.disconnect();
   document.getElementById("danUpdatePrompt")?.remove();
 }
 
@@ -5171,8 +5252,12 @@ function _renderUpdatePrompt(u) {
   const sizeTxt = u.asset_size ? ` (${_formatBytes(u.asset_size)})` : "";
 
   root.querySelector(".upd-prompt-card")?.classList.toggle("is-asking", st === "available");
-  if (titleEl) titleEl.textContent = `DanOverlay ${ver}`;
-  if (badgeEl) badgeEl.textContent = `${u.prerelease ? "preview · " : ""}you have ${u.current_version || ""}`;
+  if (titleEl) titleEl.textContent = "Update available";
+  if (badgeEl && badgeEl.dataset.v !== `${u.current_version}|${ver}`) {
+    badgeEl.dataset.v = `${u.current_version}|${ver}`;
+    const part = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });    // (their gap is the row's)
+    badgeEl.replaceChildren(...[["span", u.current_version || ""], ["span", "→"], ["b", ver], ["span", "preview"]].slice(0, u.prerelease ? 4 : 3).map((x) => part(...x)));
+  }
   if (subEl) {
     if (st === "downloading" && u.total_bytes > 0) {
       subEl.textContent = `Downloading update… ${Math.round(u.progress || 0)}% (${_formatBytes(u.downloaded_bytes)} / ${_formatBytes(u.total_bytes)})`;
@@ -5183,9 +5268,7 @@ function _renderUpdatePrompt(u) {
     } else if (st === "error") {
       subEl.textContent = u.error || "Update failed.";
     } else {
-      subEl.textContent = u.can_self_update
-        ? `A new version is out${sizeTxt}. It downloads here and DanOverlay opens again by itself, with your settings.`
-        : `A new version is out${sizeTxt}. Get it from the download page.`;
+      subEl.textContent = u.can_self_update ? "" : `Get it from the download page${sizeTxt}.`;
     }
   }
   if (notesEl) {
@@ -5206,7 +5289,8 @@ function _renderUpdatePrompt(u) {
   if (primaryBtn) {
     primaryBtn.style.display = (!busy && u.can_self_update && u.error_code !== "not_writable" && u.error_code !== "dev_mode")
       ? "inline-block" : "none";
-    primaryBtn.textContent = st === "error" ? "Try again" : "Download and update";
+    primaryBtn.textContent = st === "error" ? "Try again" : "Update";
+    primaryBtn.title = `Downloads it${sizeTxt} and opens DanOverlay again, with your settings`;
   }
   if (openBtn) {
     openBtn.style.display = (!u.can_self_update || u.error_code === "not_writable" || u.error_code === "dev_mode")
@@ -5275,15 +5359,11 @@ function _showUpdatePrompt(u) {
   _ensureUpdaterStyles();
   let root = document.getElementById("danUpdatePrompt");
   if (!root) {
-    const rawZoom = parseFloat(document.documentElement.style.zoom || "1") || 1;
     root = document.createElement("div");
     root.id = "danUpdatePrompt";
     root.className = "upd-prompt-backdrop";
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-modal", "true");
-    if (rawZoom > 0 && Math.abs(rawZoom - 1) > 0.01) {
-      root.style.zoom = (1 / rawZoom).toFixed(4);
-    }
     root.innerHTML =
       '<div class="upd-prompt-card">' +
         '<div class="upd-prompt-head">' +
@@ -5294,7 +5374,7 @@ function _showUpdatePrompt(u) {
         '<div class="upd-notes" style="display:none"></div>' +
         '<div class="upd-bar-wrap" style="display:none"><div class="upd-bar-fill"></div></div>' +
         '<div class="upd-actions">' +
-          '<button class="upd-btn upd-btn-primary" type="button" data-act="install">Download and update</button>' +
+          '<button class="upd-btn upd-btn-primary" type="button" data-act="install">Update</button>' +
           '<button class="upd-btn upd-btn-primary" type="button" data-act="open" style="display:none">Download page</button>' +
           '<button class="upd-btn" type="button" data-act="cancel" style="display:none">Cancel</button>' +
           '<button class="upd-btn" type="button" data-act="later">Not now</button>' +
@@ -5328,6 +5408,8 @@ function _showUpdatePrompt(u) {
       showToast("Update skipped", 1800);
     });
     document.body.appendChild(root);
+    _fitUpdatePrompt();
+    _updZoomWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   }
   _renderUpdatePrompt(u);
 }
@@ -5602,6 +5684,7 @@ function setIntroStage(stage) {
     if (hintSEl) { hintSEl.classList.add("hidden"); hintSEl.classList.remove("fading"); }
   }
   introStage = stage;
+  document.documentElement.classList.toggle("in-intro", /^(splash|tutorial|whats|hint)/.test(stage));
 
   switch (stage) {
     case "splash": {

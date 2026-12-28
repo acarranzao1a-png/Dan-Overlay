@@ -489,6 +489,10 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
           <button id="menuEntry" type="button" class="btn btn-g btn-s"><span>Add DanOverlay to the applications menu</span></button>
           <div class="msg" id="menuMsg" aria-live="polite"></div>
         </div>
+        <div style="margin-top:26px">
+          <button id="errLogs" type="button" class="btn btn-g btn-s"><span>Open error logs</span></button>
+          <div class="msg" id="errLogsMsg" aria-live="polite"></div>
+        </div>
       </div>
       <div id="updates">
         <h2>Updates</h2>
@@ -605,6 +609,9 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
   menus.obs = ObsMenu.mount($("obsMenu"), { panel: true });
   menus.startup = ObsMenu.mount($("windowMenu"), { profile: "window", panel: true });
   ErrorReport.watch($("report"));
+  $("errLogs").onclick = function () {
+    call("open_error_logs").then(function (m) { say("errLogsMsg", m || ""); }).catch(function (e) { say("errLogsMsg", String(e.message || e), "err"); });
+  };
 
   // ── Links to copy ─────────────────────────────────────────────────────────
   function copyButton(button, field, after) {

@@ -1,10 +1,13 @@
-# error_report.py -- when something fails, a text file in a folder on the desktop.
+# error_report.py -- when something fails, a text file in the program's own folder.
 #
 # What counts as an error: an exception nobody caught (any thread), anything our
 # own code logs as an error, and JavaScript errors of the skins.  The first one
-# of a session writes "DanOverlay error <date>.txt" in the folder "DanOverlay
-# error logs" on the desktop; the next different ones are added to the same file.  The user is told once, with
-# buttons to send it.
+# of a session writes "DanOverlay error <date>.txt" in the folder "error logs", next
+# to the settings (the control panel opens it); the next different ones are added to
+# the same file.  The user is told once, with buttons to send it.
+#
+# An error that is already in one of the files kept is not written again, nor told:
+# something that fails at every start made a new file each time.  The last ten stay.
 #
 # Nothing leaves the computer by itself: the file is sent by the user, on
 # Discord.  (A webhook inside a public program could be read by anyone and used
@@ -17,19 +20,25 @@ from __future__ import annotations
 
 import collections
 import datetime
+import hashlib
+import json
 import logging
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import traceback
 from pathlib import Path
 
 CONTACT = "agent_ale"                                  # who to send it to, on Discord
 DISCORD_URL = "https://discord.com/channels/@me"       # the user's own messages
-FOLDER = "DanOverlay error logs"
+FOLDER = "DanOverlay error logs"                        # until 4.0.3 it was on the desktop
+_KEEP = 10                                             # files
+_INDEX = "seen.json"                                   # which error is in which file
 _MAX_ERRORS = 15                                       # per file
 _IGNORED_LOGGERS = ("websocket", "urllib3", "asyncio", "PIL", "matplotlib")
 _IGNORED_JS = ("ResizeObserver loop", "chrome-extension://", "Script error.")
@@ -61,6 +70,50 @@ def desktop_dir() -> Path:
         pass
     desktop = Path.home() / "Desktop"
     return desktop if desktop.is_dir() else Path.home()
+
+
+def reports_dir() -> Path:
+    if os.environ.get("DANOVERLAY_REPORT_DIR"):
+        return desktop_dir() / FOLDER                  # tests
+    import platform_compat
+    return platform_compat.settings_dir() / "error logs"
+
+
+def _files(folder: Path) -> list[Path]:
+    """The reports of a folder, oldest first (their names are their dates)."""
+    try:
+        return sorted(folder.glob("DanOverlay error *.txt"))
+    except OSError:
+        return []
+
+
+def _index(folder: Path) -> dict:
+    """What is already written there: {error: file}, only of the files that are left."""
+    try:
+        known = json.loads((folder / _INDEX).read_text(encoding="utf-8"))
+        return {k: v for k, v in known.items() if (folder / str(v)).is_file()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _move_old_reports() -> None:
+    """The ones that older versions left on the desktop, and their folder if nothing else is in it."""
+    if os.environ.get("DANOVERLAY_REPORT_DIR"):
+        return
+    try:
+        for old in {desktop_dir() / FOLDER, Path.home() / FOLDER}:
+            if not old.is_dir():
+                continue
+            new = reports_dir()
+            new.mkdir(parents=True, exist_ok=True)
+            for path in _files(old):
+                shutil.move(str(path), str(new / path.name))
+            if not any(old.iterdir()):
+                old.rmdir()
+        for path in _files(reports_dir())[:-_KEEP]:
+            path.unlink()
+    except Exception:  # noqa: BLE001 - open somewhere: the next start tries again
+        logger.debug("old reports not moved", exc_info=True)
 
 
 def _scrub(text: str) -> str:
@@ -101,11 +154,16 @@ def record(summary: str, detail: str = "") -> str | None:
             if key in _seen or _state["count"] >= _MAX_ERRORS:
                 return _state["path"]
             _seen.add(key)
+            mark = hashlib.sha1(("%s|%s" % (_state["version"], key)).encode("utf-8", "replace")).hexdigest()[:16]
+            folder = Path(_state["path"]).parent if _state["path"] else reports_dir()
+            known = _index(folder)
+            if mark in known:                          # another day's: it is there, and it was told
+                return str(folder / known[mark])
             first = _state["path"] is None
             if first:
                 name = "DanOverlay error %s.txt" % datetime.datetime.now().strftime("%Y-%m-%d %H-%M-%S")
                 body = _header()
-                for folder in (desktop_dir() / FOLDER, Path.home() / FOLDER):
+                for folder in (folder, Path(tempfile.gettempdir()) / FOLDER):
                     try:
                         folder.mkdir(parents=True, exist_ok=True)
                         path = folder / name
@@ -124,6 +182,13 @@ def record(summary: str, detail: str = "") -> str | None:
                     ("\nLast messages before it:\n" + tail + "\n") if tail else "")))
             _log_tail.clear()
             path = _state["path"]
+            folder = Path(path).parent
+            try:
+                for old in _files(folder)[:-_KEEP]:
+                    old.unlink()
+                (folder / _INDEX).write_text(json.dumps({**_index(folder), mark: os.path.basename(path)}), encoding="utf-8")
+            except OSError:
+                pass
         if first:
             threading.Thread(target=_tell, args=(path, summary), daemon=True, name="error-report").start()
         return path
@@ -150,7 +215,7 @@ def _tell(path: str, summary: str) -> None:
             notify({"type": "error_report", "summary": _scrub(summary)[:160], **(last_report() or {})})
         except Exception:  # noqa: BLE001
             pass
-    _system_notification("DanOverlay had an error", "A report was saved in \"%s\", on your desktop:\n%s" % (FOLDER, os.path.basename(path)))
+    _system_notification("DanOverlay had an error", "A report was saved. The control panel opens it: Settings, Open error logs.")
 
 
 def _system_notification(title: str, text: str) -> None:
@@ -222,6 +287,18 @@ def _open(target: str) -> None:
     platform_compat.open_url(target)
 
 
+def open_folder() -> str:
+    """The control panel's button.  Returns what to write under it."""
+    folder = reports_dir()
+    if not _files(folder):
+        return "No errors saved."
+    if sys.platform == "win32":
+        os.startfile(str(folder))                      # noqa: S606
+    else:
+        _open(str(folder))
+    return ""
+
+
 def action(name: str) -> str:
     """One of the report's buttons.  Returns what to write on it."""
     path = _state["path"]
@@ -272,6 +349,7 @@ def install(version: str = "", mode: str = "", notify=None, context=None) -> Non
     root = logging.getLogger()
     if any(isinstance(h, _Handler) for h in root.handlers):
         return
+    threading.Thread(target=_move_old_reports, daemon=True, name="old-reports").start()
     if not root.handlers and sys.stderr is not None:   # keep warnings on the console
         console = logging.StreamHandler()
         console.setLevel(logging.WARNING)

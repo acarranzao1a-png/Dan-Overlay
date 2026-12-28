@@ -5,6 +5,7 @@ Monitors Etterna's state files in the `Save/` folder:
   - DanOverlayBridge.txt (or DanielBridge.txt as fallback): Selected chart, difficulty, rate, MSD.
   - DanOverlayGameplay.txt (or DanielGameplay.txt): Active playback position during play.
   - DanOverlayMenu.txt: Music preview position in song select.
+  - DanOverlayHits.txt: Judgements of the play in progress, while a page shows them.
 
 Emits:
   - MAP_CHANGED : MapInfo instance when song, difficulty, or rate changes.
@@ -21,9 +22,10 @@ import time
 from pathlib import Path
 
 from events import (
-    MAP_CHANGED, MUSIC_TIME, OVERLAY_STATE,
+    HITS_WANTED, MAP_CHANGED, MUSIC_TIME, OVERLAY_STATE,
 )
 from contracts import MapInfo, STATE_IDLE, STATE_ANALYZING, STATE_WAITING_TOSU
+import map_format
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,10 @@ _BRIDGE_NAMES = ("DanOverlayBridge.txt", "DanielBridge.txt")
 _GAMEPLAY_NAMES = ("DanOverlayGameplay.txt", "DanielGameplay.txt")
 _EVAL_NAMES = ("DanOverlayEval.txt", "DanielEval.txt")
 _MENU_NAME = "DanOverlayMenu.txt"
+_HITS_NAME = "DanOverlayHits.txt"
+_WANTS_NAME = "DanOverlayWants.txt"
+_WANTS_FOR_S = 3 * 3600        # the game stops counting by itself if DanOverlay was killed
+_PLAY_EMIT_S = 0.15            # reports of a play: the pages carry the song forward between them
 
 # A play the game never closed (it was killed): loading for longer than this, or
 # this far past the last note, is not a play any more
@@ -43,7 +49,7 @@ _PREVIEW_EMIT_S = 0.15         # the pages carry the song forward between report
 
 # LRU metadata cache to avoid re-parsing simfiles and re-scanning disk on revisited maps
 _etterna_metadata_cache: dict[tuple, tuple] = {}
-_METADATA_CACHE_MAX = 500
+_METADATA_CACHE_MAX = 150
 
 
 def find_etterna_root(configured_path: str | None = None) -> Path | None:
@@ -142,6 +148,115 @@ def _parse_kv_file(path: Path) -> dict[str, str] | None:
 
 
 _KEYS_OF = {"dance-solo": 6, "kb7-single": 7, "dance-double": 8}
+
+# Etterna's grades.  The game says which one a score has; the cut-offs (its own,
+# Grade.cpp: the same for every judge) are for a theme with an older bridge.
+_GRADES = {"Grade_Tier%02d" % (i + 1): g for i, g in enumerate(
+    ("AAAAA", "AAAA:", "AAAA.", "AAAA", "AAA:", "AAA.", "AAA", "AA:", "AA.", "AA", "A:", "A.", "A", "B", "C", "D"))}
+_CUTS = ((99.9935, "AAAAA"), (99.955, "AAAA"), (99.7, "AAA"), (93.0, "AA"), (80.0, "A"), (70.0, "B"), (60.0, "C"))
+
+
+def _grade_of(percent: float) -> str:
+    return next((g for at, g in _CUTS if percent >= at), "D") if percent > 0 else ""
+
+
+_HIT_KEYS = ("geki", "300", "katu", "100", "50", "0")
+
+
+def _hits_of(numbers) -> dict | None:
+    """Six counts as tosu gives them.  They are the hits of Etterna judged as osu!mania
+    does at OD 8 (dan_overlay_gameplay.lua), so the same play is worth the same dan."""
+    try:
+        counts = [int(n) for n in numbers]
+    except ValueError:
+        return None
+    return dict(zip(_HIT_KEYS, counts)) if len(counts) == 6 and sum(counts) > 0 and min(counts) >= 0 else None
+
+
+def _osu_accuracy(hits: dict | None) -> float | None:
+    if not hits:
+        return None
+    worth = 300 * (hits["geki"] + hits["300"]) + 200 * hits["katu"] + 100 * hits["100"] + 50 * hits["50"]
+    return worth / (3 * sum(hits.values()))
+
+
+class _HitsTail:
+    """The judgements of the play in progress: the last line of a file that the game keeps
+    open and adds to.  Only what is new is read, and only the last line is kept."""
+
+    def __init__(self):
+        self._file = None
+        self._rest = b""
+        self._head = {}
+        self._now = None          # (hits, wife percentage)
+
+    def close(self) -> None:
+        if self._file is not None:
+            self._file.close()
+        self._file, self._rest, self._head, self._now = None, b"", {}, None
+
+    def read(self, path: Path, play: str):
+        """(hits, Etterna's percentage, judge) of that play, or None."""
+        try:
+            if self._file is None:
+                self._file = open(path, "rb", buffering=0)
+            while True:
+                new = self._file.read(16384)
+                if not new:
+                    break
+                *lines, self._rest = (self._rest + new).split(b"\n")
+                if not self._head and lines:
+                    head, lines = lines[0].decode("ascii", "replace").split(), lines[1:]
+                    self._head = dict(p.split("=", 1) for p in head if "=" in p) or {"play": "?"}
+                if lines:
+                    self._line(lines[-1])
+        except OSError:
+            self.close()
+            return None
+        if self._head and self._head.get("play") != play:
+            self.close()                         # still the one of the last play
+            return None
+        return (*self._now, int(self._head.get("judge") or 0)) if self._now else None
+
+    def _line(self, line: bytes) -> None:
+        part = line.split()
+        hits = _hits_of(part[:6])
+        try:
+            self._now = (hits, float(part[6])) if hits else self._now
+        except (IndexError, ValueError):
+            pass
+
+
+class _Wants:
+    """Tells the game whether anybody looks at the live performance: a small file that its
+    bridge reads when a song starts.  Without it the game counts nothing."""
+
+    def __init__(self, event_bus):
+        self.on = False
+        self._told = (None, 0.0)          # (folder, until)
+        event_bus.subscribe(HITS_WANTED, lambda data: setattr(self, "on", bool((data or {}).get("on", True))))
+
+    def tell(self, save_dir: Path | None) -> None:
+        folder, until = self._told
+        now = time.time()
+        if save_dir is None or (folder == save_dir and (until - now > _WANTS_FOR_S / 3 if self.on else not until)):
+            return
+        try:
+            if self.on:
+                until = now + _WANTS_FOR_S
+                (save_dir / _WANTS_NAME).write_text("until=%d\n" % until, encoding="ascii")
+            else:
+                until = 0.0
+                (save_dir / _WANTS_NAME).unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug("etterna_source: %s: %s", _WANTS_NAME, exc)
+        self._told = (save_dir, until)
+
+
+def _eval_id(data: dict) -> str:
+    """Which result it is.  It is written again when the judge is changed on the screen."""
+    at = data.get("timestamp", "")
+    return at and "%s %s" % (at, data.get("writes", ""))
 
 
 def _chart_type(stepstype: str) -> str:
@@ -410,6 +525,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
     last_root_check = 0.0
     save_dir = None
     resolved_key, resolved_step = None, None
+    wants, tail = _Wants(event_bus), _HitsTail()
 
     while not stop_event.is_set():
         try:
@@ -453,12 +569,14 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     for name in _EVAL_NAMES:
                         ev = _read_kv_file(save_dir / name)
                         if ev and ev.get("timestamp"):
-                            last_eval_ts = ev.get("timestamp")
+                            last_eval_ts = _eval_id(ev)
                             break
 
             if save_dir is None:
                 time.sleep(0.5)
                 continue
+
+            wants.tell(save_dir)
 
             # 1. Check Bridge state file
             bridge_data = None
@@ -583,6 +701,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                         total_time_ms=total_time_ms,
                         pack=pack,
                         game="etterna",
+                        unsupported=map_format.of_steps(chart_type),
                     )
                     logger.info("etterna_source: selected chart -> %s - %s [%s] (charter: %s)", artist, title, map_info.version, charter)
                     event_bus.emit(MAP_CHANGED, map_info)
@@ -600,7 +719,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     break
 
             if eval_data and eval_data.get("state") == "7":
-                eval_ts = eval_data.get("timestamp", "")
+                eval_ts = _eval_id(eval_data)
                 if eval_ts and eval_ts != last_eval_ts:
                     last_eval_ts = eval_ts
                     last_playing_state = False
@@ -609,9 +728,15 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                     except ValueError:
                         eval_acc = 0.0
                     eval_failed = (eval_data.get("failed") == "1")
-                    eval_grade = eval_data.get("grade", "")
+                    eval_grade = _GRADES.get(eval_data.get("wife_grade", "")) or _grade_of(eval_acc)
+                    try:
+                        eval_judge = int(eval_data.get("judge") or 0)
+                    except ValueError:
+                        eval_judge = 0
 
-                    logger.info("etterna_source: Evaluation results detected -> acc=%.2f%% failed=%s grade=%s", eval_acc, eval_failed, eval_grade)
+                    eval_hits = _hits_of(eval_data.get("osu", "").split())
+
+                    logger.info("etterna_source: Evaluation results detected -> acc=%.2f%% failed=%s grade=%s judge=%s", eval_acc, eval_failed, eval_grade, eval_judge)
                     event_bus.emit(MUSIC_TIME, {
                         "ms": last_total_time_ms,
                         "total_ms": last_total_time_ms,
@@ -621,6 +746,11 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                         "game_state": 3 if eval_failed else 7,
                         "gameplay_accuracy": eval_acc,
                         "results_accuracy": eval_acc,
+                        "grade": eval_grade,
+                        "judge": eval_judge,
+                        # the same hits as osu! counts them, for the dan they are worth
+                        "hits": eval_hits,
+                        "osu_accuracy": _osu_accuracy(eval_hits),
                         "game": "etterna",
                     })
 
@@ -671,8 +801,10 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                 if is_playing:
                     last_playing_state = True
                     # the pages carry the song forward between reports
-                    if abs(now_wall - last_music_emit_time) >= 0.1:
+                    if abs(now_wall - last_music_emit_time) >= _PLAY_EMIT_S:
                         last_music_emit_time = now_wall
+                        said = tail.read(save_dir / _HITS_NAME, gameplay_data.get("play", "")) if wants.on else None
+                        hits, wife, judge = said or (None, None, 0)
                         event_bus.emit(MUSIC_TIME, {
                             "ms": cur_music_ms,
                             "total_ms": last_end_ms or last_total_time_ms,
@@ -684,9 +816,14 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
                             "speed": rate,
                             "game_state": 2,
                             "game": "etterna",
+                            "hits": hits,
+                            "wife": wife,
+                            "judge": judge,
+                            "grade": _grade_of(wife) if hits else "",
                         })
                 elif last_playing_state:
                     last_playing_state = False
+                    tail.close()
                     event_bus.emit(MUSIC_TIME, {
                         "ms": int(music_s * 1000),
                         "total_ms": last_total_time_ms,
@@ -725,3 +862,7 @@ def run(event_bus, stop_event, configured_root: str | None = None, poll_interval
         except Exception:
             logger.exception("etterna_source: unexpected error in poll loop")
             time.sleep(1.0)
+
+    tail.close()
+    wants.on = False
+    wants.tell(save_dir)

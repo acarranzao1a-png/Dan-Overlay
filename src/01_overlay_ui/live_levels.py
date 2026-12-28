@@ -97,7 +97,7 @@ class LiveLevels:
 
     def _on_wanted(self, data=None):
         info = self._map
-        if info is None or not os.path.isfile(getattr(info, "path", "") or ""):
+        if info is None or getattr(info, "unsupported", "") or not os.path.isfile(getattr(info, "path", "") or ""):
             return
         base = self._key(info)
         key = (*base, bool((data or {}).get("part", True)))

@@ -23,15 +23,17 @@ import sys
 import threading
 import time
 
-from events import ANALYSIS_COMPLETE, ANALYSIS_EXTRAS, ANALYSIS_STARTED, AUDIO_ENVELOPE, MAP_CHANGED
-
 logger = logging.getLogger(__name__)
 
-QUIET_S = 12.0       # since the last map or analysis
-CHECK_S = 3.0
+QUIET_S = 12.0       # since the last map or analysis, for the window's browser
+OWN_QUIET_S = 5.0    # for the program itself: giving it back costs a few milliseconds
+CHECK_S = 2.0
+GROWN_MB = 8.0       # over what it had after the last time: it is given back again
+BUSY_MB, BUSY_EVERY_S = 60.0, 6.0      # going through songs (Windows): the most it may keep
 
 
 _MADV_PAGEOUT = 21       # Linux 5.4+
+_STEP, _PAUSE_S = 2**20, 0.01
 
 
 def _swap_is_quick() -> bool:
@@ -60,9 +62,10 @@ def _swap_is_quick() -> bool:
     return False
 
 
-def _page_out_self(libc) -> bool:
+def _page_out_self(libc, gently=False) -> bool:
     """The Linux counterpart of emptying the working set.  It only moves pages:
-    what is touched again comes back by itself."""
+    what is touched again comes back by itself.  Gently, for a process that is
+    drawing: a little at a time, or the picture stands still for 0.3 s."""
     wish = os.environ.get("DANOVERLAY_PAGE_OUT", "")
     if wish == "0":
         return False
@@ -77,11 +80,15 @@ def _page_out_self(libc) -> bool:
         if name.startswith("[v") or not (data_too or (name.startswith("/") and "w" not in part[1])):
             continue
         start, end = (int(x, 16) for x in part[0].split("-"))
-        done = libc.madvise(start, end - start, _MADV_PAGEOUT) == 0 or done
+        step = _STEP if gently else end - start
+        for at in range(start, end, step):
+            done = libc.madvise(at, min(step, end - at), _MADV_PAGEOUT) == 0 or done
+            if gently and end - start >= 262144:
+                time.sleep(_PAUSE_S)
     return done
 
 
-def trim_process(pid: int | None = None) -> bool:
+def trim_process(pid: int | None = None, gently: bool = False) -> bool:
     """This process, or one of its own (WebView2's), given by its id."""
     try:
         if sys.platform == "win32":
@@ -104,16 +111,65 @@ def trim_process(pid: int | None = None) -> bool:
             libc = ctypes.CDLL(None)
             if hasattr(libc, "malloc_trim"):          # not in musl
                 libc.malloc_trim(0)
-            _page_out_self(libc)
+            _page_out_self(libc, gently)
             return True
     except (OSError, AttributeError, ValueError) as exc:
         logger.debug("memory_saver: not available: %s", exc)
     return False
 
 
+def _reclaim_window() -> bool:
+    """Linux: the window's browser runs in processes that only the kernel can page
+    out.  A program started from the menu has a control group of its own (systemd),
+    and there the kernel takes what is asked for, starting with what was used least.
+    Not all of it: what is being drawn stays.  Nothing when others share the
+    group (a terminal) or without a quick swap."""
+    wish = os.environ.get("DANOVERLAY_PAGE_OUT", "")
+    if wish == "0" or not (wish == "1" or _swap_is_quick()):
+        return False
+    try:
+        with open("/proc/self/cgroup", encoding="ascii") as fh:
+            group = next(line for line in fh.read().splitlines() if line.startswith("0::"))[3:]
+        folder = "/sys/fs/cgroup" + group.rstrip("/")
+        with open(folder + "/cgroup.procs", encoding="ascii") as fh:
+            members = {int(x) for x in fh.read().split()}
+        parents = {}
+        for pid in members:
+            with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as fh:
+                parents[pid] = int(fh.read().rsplit(")", 1)[1].split()[1])
+        # the program, its loader (one-file) and what they started; nobody else's
+        ours, grown = {os.getpid()}, True
+        if getattr(sys, "frozen", False):
+            ours.add(os.getppid())
+        while grown:
+            more = {p for p, parent in parents.items() if parent in ours} - ours
+            grown = bool(more)
+            ours |= more
+        if not members or members - ours:
+            return False
+        with open(folder + "/memory.current", encoding="ascii") as fh:
+            most = int(fh.read()) * 4 // 5
+        gate = os.open(folder + "/memory.reclaim", os.O_WRONLY)
+        try:
+            for _ in range(most // _STEP):          # little by little, as above
+                os.write(gate, b"%d" % _STEP)
+                time.sleep(_PAUSE_S)
+        finally:
+            os.close(gate)
+        return True
+    except BlockingIOError:
+        return True                 # it had no more to give
+    except (OSError, ValueError, IndexError, StopIteration) as exc:
+        logger.debug("memory_saver: the window's group was left alone: %s", exc)
+        return False
+
+
 def trim_webview(window) -> bool:
     """WebView2's own low-memory level: scripts, timers and drawing go on as
     before, its caches are dropped.  Asked again after each busy moment."""
+    if window is not None and hasattr(window, "trim"):       # Linux (app_window.py)
+        window.trim()
+        return _reclaim_window()
     if sys.platform != "win32" or window is None:
         return False
     try:
@@ -139,15 +195,44 @@ def trim_webview(window) -> bool:
         return False
 
 
+def resident_mb() -> float:
+    """What this process holds in RAM now; 0 when the system does not say."""
+    try:
+        if sys.platform == "win32":
+            class Counters(ctypes.Structure):
+                _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32), ("peak", ctypes.c_size_t),
+                            ("now", ctypes.c_size_t), ("rest", ctypes.c_size_t * 6)]
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+            c = Counters(cb=ctypes.sizeof(Counters))
+            ok = k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb)
+            return c.now / 2**20 if ok else 0.0
+        with open("/proc/self/statm", encoding="ascii") as fh:
+            return int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, AttributeError, ValueError, IndexError):
+        return 0.0
+
+
 class MemorySaver:
-    """Trims once after every busy moment: at start, and after the last of a
-    series of maps.  Never in the middle of browsing songs."""
+    """Trims after every busy moment: at start, and after the last of a series
+    of maps.  In the middle of browsing songs, only the program and only when it
+    has grown a lot; never the window's browser.
+
+    What comes back later with no map in between (a play, the setup page, the
+    window being closed) is given back too: it used to stay until the next map.
+    At most once a minute, and half as often each time that it returns."""
 
     def __init__(self, event_bus, stop_event, window=lambda: None):
+        # (here: the Linux window, a process of its own, uses this file without them)
+        from events import ANALYSIS_COMPLETE, ANALYSIS_EXTRAS, ANALYSIS_STARTED, AUDIO_ENVELOPE, MAP_CHANGED
         self._window = window
         self._stop = stop_event
         self._busy_at = time.monotonic()
-        self._due = True
+        self._due = self._web_due = True
+        self._low = 0.0             # what is left after a trim (0: not looked at yet)
+        self._again_at = self._wait = self._busy_trim_at = 0.0
+        self._settled = False       # the modules and the engine are out of gc's way
         for event in (MAP_CHANGED, ANALYSIS_STARTED, ANALYSIS_COMPLETE, ANALYSIS_EXTRAS, AUDIO_ENVELOPE):
             event_bus.subscribe(event, self._on_busy)
 
@@ -157,16 +242,47 @@ class MemorySaver:
 
     def _on_busy(self, _data=None):
         self._busy_at = time.monotonic()
-        self._due = True
+        self._due = self._web_due = True
 
     def start(self):
         threading.Thread(target=self._run, daemon=True, name="memory-saver").start()
 
     def _run(self):
         while not self._stop.wait(CHECK_S):
-            if not self._due or time.monotonic() - self._busy_at < QUIET_S:
-                continue
-            self._due = False
-            gc.collect()
-            trim_webview(self._window())
-            trim_process()
+            quiet = time.monotonic() - self._busy_at
+            if self._due and quiet >= OWN_QUIET_S:
+                self._due = False
+                self._wait = 60.0
+                self._again_at = time.monotonic() + self._wait
+                self._trim()
+            elif not self._due:
+                self._look()
+            elif (sys.platform == "win32" and time.monotonic() - self._busy_trim_at >= BUSY_EVERY_S
+                    and resident_mb() > BUSY_MB):
+                # Song after song it only grew, up to 125 MB.  This takes 5 ms and the next dan
+                # is as fast; not on Linux, where it would be written to the swap each time
+                self._busy_trim_at = time.monotonic()
+                trim_process()
+            if self._web_due and quiet >= QUIET_S:
+                self._web_due = False
+                trim_webview(self._window())
+
+    def _trim(self):
+        gc.collect()
+        if not self._settled:
+            # What is loaded by now stays for good.  Left to gc, each of its rounds
+            # walks through all of it and brings those pages back
+            self._settled = True
+            gc.freeze()
+        trim_process()
+        self._low = 0.0
+
+    def _look(self):
+        """Has it grown since the last trim, with no map in between?"""
+        now = resident_mb()
+        if not self._low:
+            self._low = now         # (seconds after it: what it really uses has come back)
+        elif now > self._low + GROWN_MB and time.monotonic() >= self._again_at:
+            self._wait *= 2
+            self._again_at = time.monotonic() + self._wait
+            self._trim()

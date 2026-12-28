@@ -327,7 +327,8 @@ class CourseData:
 
     def _on_map_changed(self, map_info):
         md5 = getattr(map_info, "md5", "") or ""
-        path = getattr(map_info, "path", "") or ""
+        # nothing is drawn of a map without a dan (map_format.py)
+        path = "" if getattr(map_info, "unsupported", "") else getattr(map_info, "path", "") or ""
         # a simfile holds several charts: which one is selected
         chart = getattr(map_info, "chart_id", "") or getattr(map_info, "version", "") or ""
         with self._lock:

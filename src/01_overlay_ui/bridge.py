@@ -16,6 +16,7 @@ from events import (
 )
 from contracts import STATE_WAITING_TOSU, STATE_IDLE, STATE_ANALYZING, STATE_ERROR
 from map_pace import PACE
+from stage_marks import StageMarks
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class OverlayBridge:
         self._last_map_payload: dict | None = None
         self._last_analysis_payload: dict | None = None
         self._last_course_payload: dict | None = None    # chart timeline (Course skin)
+        self._marks = StageMarks()             # a marathon's counts at the end of each stage
         self._last_envelope_payload: dict | None = None  # the song's low end (Course skin)
         self._bg_path = ""                     # the selected map's picture, for map_picture()
         self._picture = (None, "")
@@ -400,6 +402,7 @@ class OverlayBridge:
             "has_bg": bool(map_info.bg_path),
             "picture_due": hold > 0,        # it comes on its own (map_picture)
             "game": getattr(map_info, "game", "osu"),
+            "unsupported": getattr(map_info, "unsupported", ""),      # "6K": there is no dan
         }
         with self._state_lock:
             self._last_map_payload = payload
@@ -443,6 +446,7 @@ class OverlayBridge:
             # Etterna's menu: the song's preview is here now
             "preview": bool(data.get("preview", False)),
             "hits": data.get("hits"),
+            "marks": self._marks.feed(data),
             "lazer": bool(data.get("lazer", False)),
             "score_v2": bool(data.get("score_v2", data.get("lazer", False))),
             "results_ready": data.get("results_ready", True),
@@ -454,6 +458,12 @@ class OverlayBridge:
             # Etterna: first and last note in the song (osu! has them in "course")
             "first_ms": data.get("first_ms", 0),
             "end_ms": data.get("end_ms", 0),
+            # ... and on its results, the grade the game gives and the judge it was counted with
+            "grade": data.get("grade", ""),
+            "judge": data.get("judge", 0),
+            # Etterna's percentage of the play in progress, and what its hits are worth in osu!
+            "wife": data.get("wife"),
+            "osu_accuracy": data.get("osu_accuracy"),
         })
 
     def _on_course_data(self, data):
@@ -465,6 +475,7 @@ class OverlayBridge:
             if current and data.get("md5") and data.get("md5") != current:
                 return          # stale: another map is selected now
             self._last_course_payload = payload
+        self._marks.course(data)
         self._send(payload)
 
     def _on_live_levels(self, data):

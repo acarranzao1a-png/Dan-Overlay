@@ -75,6 +75,7 @@ class MapInfo:
     pack: str = ""           # pack / songset name
     game: str = "osu"        # "osu" | "etterna"
     chart_id: str = ""       # Etterna: which chart of the simfile (version + type)
+    unsupported: str = ""    # what it is when it has no dan: "6K", "osu!taiko" (map_format.py)
 
     # Live playback info (updated every poll)
     music_time_ms: int = 0

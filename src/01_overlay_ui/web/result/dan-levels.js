@@ -58,7 +58,18 @@
     const a = notes === undefined ? acc : (notes * acc + FEW * CLEAR_ACC) / (notes + FEW);
     return level(dp + accWorth(a));
   }
+  /* The stages of a marathon that the page did not see, from the counts that the
+   * program keeps at the end of each one (stage_marks.py: [judgements, worth] or null). */
+  function fillStages(st, marks) {
+    marks = marks || [];                        // the first stage starts at nothing: always known
+    st.forEach((s, k) => {
+      const a = k ? marks[k - 1] : [0, 0], b = marks[k];
+      if (a && !s.done && (s.partial || s.late)) { [s.n0, s.w0] = a; s.partial = s.late = false; }
+      if (!a || !b || !s.unknown || !(b[0] > a[0])) return;
+      Object.assign(s, { n0: a[0], w0: a[1], n: b[0] - a[0], acc: ((b[1] - a[1]) / (300 * (b[0] - a[0]))) * 100, done: true, unknown: false, partial: false, late: false });
+    });
+  }
   const image = (i) => `../ui-13/emblems/${FILE(i)}.png`;
 
-  root.DanLevels = { DAN, LOOK, QUINT, CLEAR_ACC, level, lvName, courseName, accWorth, playedAt, image };
+  root.DanLevels = { DAN, LOOK, QUINT, CLEAR_ACC, level, lvName, courseName, accWorth, playedAt, fillStages, image };
 })(window);

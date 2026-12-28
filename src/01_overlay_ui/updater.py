@@ -559,32 +559,97 @@ def _launch(target_path: Path, args: list[str]) -> None:
     raise OSError("the new version closed right after starting (code %s)" % code)
 
 
+# "DanOverlay 4.0.1.exe", "DanOverlay.4.0.1.exe" (from GitHub), "DanOverlay-4.0.1-linux-x64"
+_VERSION_IN_NAME = re.compile(
+    r"^(?P<name>DanOverlay[ ._-]v?)(?P<version>\d+(?:\.\d+)+(?:[ ._-]?(?:alpha|beta|preview|pre|rc|dev)[ ._-]?\d*)?)"
+    r"(?P<system>[ ._-](?:linux|windows)[ ._-]x64)?(?: ?\(\d+\))?(?P<exe>\.exe)?$", re.IGNORECASE)
+
+
+def _same_version(a: str, b: str) -> bool:
+    return a == b or (parse_version(a) is not None and parse_version(b) is not None
+                      and not is_newer_version(a, b) and not is_newer_version(b, a))
+
+
+def path_of_version(path: Path, version: str) -> Path:
+    """The program's file with this version in its name, where it says another one:
+    "DanOverlay 4.0.1.exe" -> "DanOverlay 4.0.4.exe".  A name without a version, or that
+    somebody chose, stays as it is; another copy that is already there is not touched."""
+    m = _VERSION_IN_NAME.match(path.name)
+    version = normalize_version_label(version)
+    if not m or not parse_version(version) or _same_version(m["version"], version):
+        return path
+    base, exe = m["name"] + version + (m["system"] or ""), m["exe"] or ""
+    for copy in ("", *(" (%d)" % i for i in range(1, 10))):
+        new = path.with_name(base + copy + exe)
+        if not new.exists():
+            return new
+    return path
+
+
+def settle_name() -> bool:
+    """Updated by 4.0.3 or older, which left the version of the first download in the
+    name: takes its own and starts again.  True: this copy has to end."""
+    if not is_self_update_supported():
+        return False
+    exe = target_executable()
+    named = path_of_version(exe, platform_compat.APP_VERSION)
+    if named == exe:
+        return False
+    import shortcuts                      # before the file moves: its code is in there
+    try:
+        _rename(exe, named, 5.0)
+    except OSError as exc:
+        logger.warning("update: the file keeps its name: %s", exc)
+        return False
+    try:
+        old = Path(str(exe) + ".old")
+        if old.exists():                  # so the new copy finds it, and cleans it up
+            _rename(old, Path(str(named) + ".old"), 3.0)
+    except OSError:
+        pass
+    try:
+        _launch(named, _preserved_relaunch_args())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("update: not started with its new name: %s", exc)
+        try:
+            _rename(named, exe)
+        except OSError:
+            pass
+        return False
+    shortcuts.follow(exe, named)
+    return True
+
+
 def install_and_relaunch(staged_path: Path, target_path: Path, relaunch_args: list[str],
-                         *, relaunch: bool = True) -> None:
+                         *, version: str = "", relaunch: bool = True) -> None:
     """Put the new program in the place of this one and start it.
 
     A running program can be renamed, on Windows and on Linux, so no helper
     script is needed: this copy steps aside as ``.old``, the new one takes its
-    name.  If anything fails, everything goes back to how it was and this copy
-    keeps running."""
-    backup = Path(str(target_path) + ".old")
+    name (with its own version, if the name says one).  If anything fails, everything
+    goes back to how it was and this copy keeps running."""
+    import shortcuts
+    final_path = path_of_version(target_path, version)
+    backup = Path(str(final_path) + ".old")
     try:
         backup.unlink(missing_ok=True)
     except OSError:
         pass
     _rename(target_path, backup)
     try:
-        _rename(staged_path, target_path)
+        _rename(staged_path, final_path)
         if relaunch:
-            _launch(target_path, relaunch_args)
+            _launch(final_path, relaunch_args)
     except Exception:
         try:
-            if target_path.exists():
-                _rename(target_path, staged_path, 5.0)
+            if final_path.exists():
+                _rename(final_path, staged_path, 5.0)
         except OSError:
             pass
         _rename(backup, target_path)
         raise
+    if final_path != target_path:
+        shortcuts.follow(target_path, final_path)
 
 
 def _extract_linux_binary_from_tarball(tar_path: Path, out_path: Path) -> None:
@@ -1190,7 +1255,8 @@ class UpdateManager:
         try:
             if not platform_compat.IS_WINDOWS:
                 ready = _unpack_linux_program(staged_path, exe_path, asset_name.lower().endswith((".tar.gz", ".tgz")))
-            install_and_relaunch(ready, exe_path, _preserved_relaunch_args(), relaunch=relaunch)
+            install_and_relaunch(ready, exe_path, _preserved_relaunch_args(),
+                                 version=str(meta.get("version") or ""), relaunch=relaunch)
         except Exception as exc:  # noqa: BLE001
             logger.warning("update: could not install: %s", exc)
             self._fail_download(f"Could not install the update, so nothing was changed ({exc}).", "install_failed", ready)

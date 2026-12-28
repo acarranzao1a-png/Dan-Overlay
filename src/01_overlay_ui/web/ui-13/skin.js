@@ -587,6 +587,7 @@
       look: { a: `rgb(${trip(a)})`, stops: parseStops(look.g).map(([o, c]) => `${c} ${Math.round(o * 100)}%`).join(", "), fx: "shine" } };
   }
   window.__danSkinResult = (r) => splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null });
+  window.__danSkinRegrade = splash.regrade;
   window.__danSkinResultDan = (r) => splash.dan({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   function followResult(p) {
     const state = Number(p.game_state) || 0;

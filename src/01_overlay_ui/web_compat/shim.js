@@ -101,6 +101,7 @@
     // the setup page's small preview does not keep the 128-band spectrum busy
     get_map_picture: function (w, h) { return call("get_map_picture", [w, h]); },
     want_spectrum: function (kind) { return params.get("preview") === "1" ? resolved(false) : call("want_spectrum", kind ? [kind] : []); },
+    want_hits: function (on) { return params.get("preview") === "1" ? resolved(false) : call("want_hits", [on !== false]); },
     want_levels: function (part) { return params.get("preview") === "1" ? resolved(false) : call("want_levels", [part !== false]); },
     check_osu_running: function () { return call("check_osu_running"); },
     log_js_error: function (msg) { return call("log_js_error", [String(msg)]); },

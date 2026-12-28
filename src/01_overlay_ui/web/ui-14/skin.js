@@ -54,7 +54,7 @@
   const art = $("cx-art"), scrim = $("cx-scrim"), light = $("cx-light"), csMain = $("cs-main");
 
   // ── dans ─────────────────────────────────────────────────────────────────
-  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
+  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, fillStages } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
   const BRAND = { a: "#ff6a3d", stops: "#19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78", fx: "shine" };
   function clearType(acc) {
     return acc >= 100 ? ["PERFECT", 1, "P"] : acc >= 98 ? ["HARD CLEAR", 1, "HC"] : acc >= 97 ? ["OVER CLEAR", 1, "OC"]
@@ -334,6 +334,7 @@
   function drawMs() {
     if (CLK.state === 2 || preview) return songNow();
     if (courseOn && V.phase === "summary") return 1e12;
+    if (courseOn && leftAt && P) return P.ms;       // it may only be a moment (leaving)
     return -1e9;
   }
   const stages = () => (course && course.stages) || [];
@@ -727,6 +728,7 @@
     ripple();
     course = null; curve = null; hasSong = false; beatGrid.reset(); act.setChart(null);
     askSpectrum();
+    etterna = !!p && p.game === "etterna"; askHits();
     nmGraph.ok = false; csGraph.ok = false;
     if (!sea.on) nmGraph.ctx.clearRect(0, 0, nmGraph.cv.width, nmGraph.cv.height);
     hud.classList.remove("no-chart");
@@ -869,6 +871,23 @@
   // only selected, the calculator stays.  Any other map has it too, as one stage
   // and from its first judged note (Settings > Visual > Live Performance)
   const liveAll = () => root.dataset.livePerf !== "off";
+  // Etterna only counts the judgements of a play for a page that shows them (its bridge,
+  // dan_overlay_gameplay.lua).  They come as osu!mania would judge the same hits, so the dan
+  // is worked out as any other; the percentage, the grade and the judge are Etterna's (P.et)
+  let etterna = false, asksHits = false;
+  function askHits() {
+    if (!etterna || (!liveAll() && !asksHits)) return;
+    const on = asksHits = liveAll();
+    // (the window's API may not be there yet with the first map)
+    if (typeof _waitForPywebviewMethod === "function") _waitForPywebviewMethod("want_hits", 8000).then((ask) => ask && on === asksHits && ask(on), () => { });
+    else window.pywebview?.api?.want_hits?.(on);
+  }
+  const CUTS = [[80, "A"], [93, "AA"], [99.7, "AAA"], [99.955, "AAAA"], [99.9935, "AAAAA"]];
+  function setGrade(et) {
+    const v = $("cs-verdict"), next = CUTS.find(([at]) => et.wife < at);
+    put(v, et.grade || "D"); dress(v, `cs-verdict ${et.wife >= 93 ? "cx-grad" : ""}`);
+    put($("cs-vsub"), [et.judge ? `JUDGE ${et.judge}` : "", next ? `${Math.max(0.01, next[0] - et.wife).toFixed(2)} TO ${next[1]}` : ""].filter(Boolean).join(" · "));
+  }
   const single = () => !!course && !course.marathon;
   function maybeEnterCourse() {
     if (courseOn || CLK.state !== 2 || !D.ready || !course || !course.available || calc.busy) return;
@@ -1022,7 +1041,8 @@
     let c = 0;
     return stages().map((s) => (c += (P && P.v2 ? s.n_lazer : s.n)));
   }
-  function onHits(h, v2, ms, ended) {
+  // marks: the counts at the end of each stage, kept by the program (stage_marks.py)
+  function onHits(h, v2, ms, ended, marks) {
     const n = (k) => Number(h[k]) || 0;
     const N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
     const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
@@ -1051,8 +1071,16 @@
         s.acc = acc(W - s.w0, s.n);
       }
       if (P.st[k + 1]) { P.st[k + 1].n0 = N; P.st[k + 1].w0 = W; P.st[k + 1].partial = N - B[k] > 40; }
+      if (s.unknown) fillStages(P.st, marks);
       stageDone(k);
       k++;
+    }
+    if (P.st.some((s) => s.unknown || s.partial)) fillStages(P.st, marks);
+    // the results are here and some note was never counted: the last stage ends with what there is
+    if (ended && k === B.length - 1 && !P.st[k].done && N > P.st[k].n0) {
+      const s = P.st[k];
+      s.done = true; s.n = N - s.n0; s.acc = acc(W - s.w0, s.n);
+      stageDone(k);
     }
     tick();
   }
@@ -1111,6 +1139,7 @@
     if (courseOn) exitCourse();                    // one map: the result is this one
     splash.show({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   };
+  window.__danSkinRegrade = splash.regrade;
   window.__danSkinResultDan = (r) => splash.dan({ ...r, map: r.dan === "ready" ? specOf(given) : null });
   function followResult(p) {
     const state = Number(p.game_state) || 0;
@@ -1191,6 +1220,21 @@
     if (lenEl.textContent !== text) lenEl.textContent = text;
   }
 
+  // Neither a play nor its results: the menu.  A marathon waits a moment first, for its
+  // results or because the game only said so by mistake
+  let leaveTimer = 0;
+  function leaving() {
+    clearTimeout(leaveTimer);
+    if (!leftAt || !(P || courseOn)) return;
+    const wait = !P || P.results ? 0 : V.phase === "summary" ? 4000 : courseOn && !single() ? 900 : 0;
+    const rest = wait - (performance.now() - leftAt);
+    if (rest > 0) { leaveTimer = setTimeout(leaving, rest + 5); return; }
+    const marked = P && P.pauses.length;
+    P = null; hideFinal();
+    if (courseOn) exitCourse();
+    if (marked) nmGraph.draw(drawMs(), true);      // its pauses go with it
+  }
+
   window.__danSkinPlay = (p) => {
     if (!p) return;
     const state = Number(p.game_state) || 0;
@@ -1201,24 +1245,23 @@
 
     if (state === 2) {
       leftAt = 0;
-      if (p.hits) onHits(p.hits, p.score_v2, Number(p.ms) || 0);
+      if (p.hits) {
+        const wife = Number(p.wife), et = p.wife != null && Number.isFinite(wife) ? { wife, grade: p.grade, judge: Number(p.judge) || 0 } : null;
+        if (P) P.et = et;
+        onHits(p.hits, p.score_v2, Number(p.ms) || 0, false, p.marks);
+        P.et = et;
+      }
       else if (!P) newPlay(p.score_v2);
       askLevels();
       maybeEnterCourse();
     } else if (state === 7) {
+      leftAt = 0;
       if (courseOn && single()) exitCourse();
-      if (P && p.hits) onHits(p.hits, p.score_v2, P.ms, true);
+      if (P && p.hits) onHits(p.hits, p.score_v2, P.ms, true, p.marks);
       if (P) { P.results = true; if (V.phase === "summary") showFinal(); }
     } else if (P || courseOn) {
-      // back in the menus: the calculator again.  A finished course whose results
-      // screen has not come yet gets a moment first
       if (!leftAt) leftAt = performance.now();
-      if (!P || P.results || V.phase !== "summary" || performance.now() - leftAt > 4000) {
-        const marked = P && P.pauses.length;
-        P = null; hideFinal();
-        if (courseOn) exitCourse();
-        if (marked) nmGraph.draw(drawMs(), true);      // its pauses go with it
-      }
+      leaving();
     }
     followPauses(p);
     tick();
@@ -1261,9 +1304,9 @@
     if (!courseOn || !P) return;
     if (V.phase !== "live" && V.phase !== "ready") return;
     const k = curStage(), a = stageAcc();
-    V.accTarget = a.acc;
+    V.accTarget = P.et && single() ? P.et.wife : a.acc;
     if (a.n === 0) { V.accShown = 0; return; }
-    if (V.accStage !== k) { V.accShown = a.acc; V.accStage = k; }
+    if (V.accStage !== k) { V.accShown = V.accTarget; V.accStage = k; }
     if (!D.reform || ground(k, P.ms) === null) return;
     // far under 90 % the level would say nothing: the map's own stays (as on the results)
     const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.acc, a.n, k, P.ms), now = performance.now();
@@ -1272,7 +1315,7 @@
       if (!V.candSince) V.candSince = now;
       else if (now - V.candSince > 700) {
         V.perfKey = lv.key; V.candSince = 0;
-        setEmblem(pfEmb, reformSpec(low ? courseLevel() : lv)); $("cs-perf").textContent = low ? "UNDER 90%" : lvName(lv); pop(pfWrap);
+        setEmblem(pfEmb, reformSpec(low ? courseLevel() : lv)); $("cs-perf").textContent = low ? (P.et ? "TOO LOW TO TELL" : "UNDER 90%") : lvName(lv); pop(pfWrap);
         if (Ai.on && !still()) { Ai.noise(pfEmb, 0, 1); Ai.noise(pfEmb, 1, 300); }
       }
     } else V.candSince = 0;
@@ -1304,7 +1347,8 @@
       V.accShown += (V.accTarget - V.accShown) * 0.18;
       if (a.n === 0) V.accShown = 0;
       put($("cs-acc"), `${two(V.accShown)}<small>%</small>`);
-      if (a.n) setVerdict(V.accShown, missing(V.accShown));
+      if (a.n && P.et && single()) setGrade(P.et);
+      else if (a.n) setVerdict(V.accShown, missing(V.accShown));
       else { const v = $("cs-verdict"); dress(v, "cs-verdict none"); put(v, "—"); put($("cs-vsub"), single() ? "READY" : `STAGE ${k + 1} · READY`); }
     }
     csGraph.draw(ms);
@@ -1479,6 +1523,7 @@
   // Settings changed (overlay.js _applySettings)
   window.__danSkinVizRefresh = () => {
     if (!beatOn() && !bgOn()) queue.length = 0;
+    askHits();
     if (courseOn && single() && !liveAll()) exitCourse(); else maybeEnterCourse();
     if (curve && !courseOn) buildNormalGraph(false);
     applyPulse();

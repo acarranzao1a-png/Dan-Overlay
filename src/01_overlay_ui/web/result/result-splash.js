@@ -9,7 +9,7 @@
  * failed map and anything under MIN_ACC show the result alone.
  *
  *   const splash = ResultSplash.create(hud)
- *   splash.show({ acc, failed, grade, map, dan, pauses, mod, id })   grade: { text, color } (Etterna)
+ *   splash.show({ acc, failed, grade, map, dan, pauses, mod, id })   grade: { text, color, judge } (Etterna)
  *     id: which score this is, while the results screen can open another
  *     dan: "ready"; "waiting": still being worked out, the result opens alone and says
  *     so; "none": this map has none
@@ -103,7 +103,7 @@
           { duration: 760 + Math.random() * 260, easing: "ease-out", fill: "both" });
       }
     }
-    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%</small>`; };
+    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%${cur && cur.grade && cur.grade.judge ? ` · J${cur.grade.judge}` : ""}</small>`; };
     function countAcc(to, id) {
       if (!canAnimateNow()) { writeAcc(to); return; }
       const t0 = performance.now(), from = Math.max(0, to - 12);
@@ -117,7 +117,9 @@
       requestAnimationFrame(tick);
     }
     const perf = () => document.documentElement.dataset.resultPerf !== "off";      // Settings > Estimated Performance
-    const levelOf = (r) => (perf() && r.map && r.map.reform && r.map.dp > 0 && !r.failed && !r.grade && r.acc >= MIN_ACC ? L.playedAt(r.map.dp, r.acc) : null);
+    // (Etterna: what the same hits are worth in osu!, r.even; its own percentage is stricter)
+    const worth = (r) => (r.grade ? r.even || 0 : r.acc);
+    const levelOf = (r) => (perf() && r.map && r.map.reform && r.map.dp > 0 && !r.failed && worth(r) >= MIN_ACC ? L.playedAt(r.map.dp, worth(r)) : null);
     const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS.find((t) => r.acc >= t[0]));
     function writeWord(r) {
       const t = tierOf(r);
@@ -218,6 +220,18 @@
       if (lv && !had) travel(cur, lv, run);
       else if (lv && !you.classList.contains("moving")) paint(you, reform(lv.i, lv.q));
     }
+    // Etterna: the judge was changed on the results screen
+    function regrade(r) {
+      if (!cur || !cur.grade || cur.failed) return false;        // nothing of it is on screen
+      if (r.acc === cur.acc && r.grade.text === cur.grade.text && r.grade.judge === cur.grade.judge && r.even === cur.even) return true;
+      Object.assign(cur, r);
+      writeWord(cur);
+      accEl.hidden = false;
+      if (performance.now() - shownAt > 1000) { writeAcc(r.acc); hideIn(HOLD_MS); }
+      const lv = levelOf(cur);                                   // its hits came a moment after it
+      if (lv && you.hidden) { you.hidden = false; el.classList.remove("solo"); travel(cur, lv, run); }
+      return true;
+    }
     function hide() {
       timers.forEach(clearTimeout);
       timers = [];
@@ -234,7 +248,7 @@
       leaving = run;
       hideIn(Math.max(0, shownAt + LEAVE_MS - performance.now()));
     }
-    return { show, dan, update, leave, hide };
+    return { show, dan, update, regrade, leave, hide };
   }
   // tosu and the bridges send the accuracy as 0-1 or as 0-100
   const percent = (a) => { const v = Number(a); return Number.isFinite(v) && v > 0 ? (v <= 1 ? v * 100 : Math.min(100, v)) : 0; };

@@ -71,7 +71,7 @@ def _write_crash_log(exc_type=None, exc_value=None, exc_tb=None, extra_msg=""):
 
 
 def _report(exc_type, exc, tb, where=""):
-    """Saves a fatal error in the reports' folder on the desktop, or next to the
+    """Saves a fatal error in the reports' folder, or next to the
     program if that cannot be done.  Returns the report's path, or None."""
     path = None
     try:
@@ -92,7 +92,7 @@ def _crash_dialog(error, path):
     text = "DanOverlay closed because of an error.\n\n%s\n\n" % error
     if not path:
         return _show_error_dialog("DanOverlay", text + "Details: %s" % _CRASH_LOG)
-    text += "A report was saved in a folder on your desktop:\n%s\n\n" % path
+    text += "A report was saved here:\n%s\n\n" % path
     if sys.platform != "win32":
         return _show_error_dialog("DanOverlay", text + "Please send it to the developer on Discord.")
     import ctypes
@@ -373,6 +373,8 @@ def main():
         try:
             import updater
             after_update = updater.wait_for_previous_copy()
+            if after_update and updater.settle_name():
+                _exit_clean(0)                          # goes on with its own version in the name
         except Exception:  # noqa: BLE001
             updater = None
         if not _acquire_single_instance(args, after_update):

@@ -174,6 +174,13 @@ class AnalysisCoordinator:
             self._seq += 1
             self._current_token = token
 
+        # Not 4K nor 7K: there is no dan to compute, and the pages say so by themselves
+        if getattr(map_info, "unsupported", ""):
+            if self._debounce_timer is not None:
+                self._debounce_timer.cancel()
+            self._pending_map = self._pending_token = self._pending_key = None
+            return
+
         # Passing over maps in the song list: only the one the player stops at
         hold = 0.0 if force else min(self._PASSING_MAX_S, PACE.hold(map_info))
 

@@ -341,6 +341,8 @@ class LiveSession:
             self.bridge.detach_window(self._window)
             self.runtime.pop("switch_skin", None)
             self._window = None
+        if self._saver is not None:
+            self._saver.again()               # what opening and closing it took
         with self._mode_lock:
             hidden, self._hiding = self._hiding, False
         if not hidden:

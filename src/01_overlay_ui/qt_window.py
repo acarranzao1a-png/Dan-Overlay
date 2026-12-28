@@ -12,7 +12,7 @@
 # title bar then; a small bar with the same uses shows when the mouse is on it.
 #
 # Talks to the program over its pipes: "ready" / "closed" on the output, "show"
-# on the input; the end of the input means the program is gone, and it closes.
+# and "trim" (memory_saver.py) on the input; the end of the input means the program is gone, and it closes.
 
 from __future__ import annotations
 
@@ -406,6 +406,12 @@ def main(argv: list[str]) -> int:
     def obey(word):
         if word == "show":
             window.bring()
+        elif word == "trim":
+            try:
+                from memory_saver import trim_process
+                threading.Thread(target=trim_process, kwargs={"gently": True}, daemon=True, name="trim").start()
+            except ImportError as exc:
+                print("trim: %s" % exc, file=sys.stderr)
         elif word == "end":
             window.remember()
             window.told_to_go = True

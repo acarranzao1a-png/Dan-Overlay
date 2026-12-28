@@ -22,6 +22,7 @@ ANALYSIS_EXTRAS = "analysis_extras"      # {"md5", "mod_speed", "values"}  MSD a
 STAR_RATING = "star_rating"              # {"md5", "mod_speed", "sr"}  Etterna has no stars of its own: Sunny's
 AUDIO_ENVELOPE = "audio_envelope"        # {"md5", "step_ms", "low": list[int]}  loudness of the low end, whole song
 COURSE_DATA = "course_data"              # {"md5": str, "available": bool, ...}  chart timeline (Course skin)
+HITS_WANTED = "hits_wanted"              # {"on": bool}  a page shows the live performance of Etterna (etterna_source.py)
 LEVELS_WANTED = "levels_wanted"          # {"part": with the level of the part played}  a play started (live_levels.py)
 LIVE_LEVELS = "live_levels"              # {"md5", "mod_speed", "stages": [[[ms, dan], ...], ...], "own": [dan, ...] of each song of a marathon, "done"}
 NOTIFICATION = "notification"            # {"message": str}

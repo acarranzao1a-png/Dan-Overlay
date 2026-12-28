@@ -92,13 +92,19 @@ class AppWindow:
         self.own = own                    # ours (Qt), not a browser's
         self.x = self.y = None
 
-    def bring(self) -> None:
+    def _tell(self, word: str) -> None:
         if self.own and self.proc.stdin:
             try:
-                self.proc.stdin.write("show\n")
+                self.proc.stdin.write(word + "\n")
                 self.proc.stdin.flush()
             except (OSError, ValueError):
                 pass
+
+    def bring(self) -> None:
+        self._tell("show")
+
+    def trim(self) -> None:
+        self._tell("trim")                # memory_saver.py
 
     def destroy(self):
         if self.proc.poll() is not None:

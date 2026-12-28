@@ -313,6 +313,16 @@ def _inject_lines_into_default_lua(default_lua: Path, actor_lines: list[str]) ->
         return False
 
 
+def _put(path: Path, content: str) -> None:
+    """Writes one of our scripts, if it is not there as it is."""
+    try:
+        if path.read_text(encoding="utf-8") == content:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass
+    path.write_text(content, encoding="utf-8")
+
+
 def install_theme_bridges(etterna_root: Path) -> int:
     """Scans all themes and installs the bridges for SelectMusic, Gameplay, and Evaluation."""
     themes_dir = etterna_root / "Themes"
@@ -345,7 +355,7 @@ def install_theme_bridges(etterna_root: Path) -> int:
             for sdir in select_music_dirs:
                 if sdir.is_dir():
                     try:
-                        (sdir / "dan_overlay_bridge.lua").write_text(bridge_content, encoding="utf-8")
+                        _put(sdir / "dan_overlay_bridge.lua", bridge_content)
                     except Exception as exc:
                         logger.warning("etterna_installer: failed copying bridge to %s: %s", sdir, exc)
 
@@ -368,7 +378,7 @@ def install_theme_bridges(etterna_root: Path) -> int:
             for gdir in gameplay_dirs:
                 if gdir.is_dir():
                     try:
-                        (gdir / "dan_overlay_gameplay.lua").write_text(gameplay_content, encoding="utf-8")
+                        _put(gdir / "dan_overlay_gameplay.lua", gameplay_content)
                     except Exception as exc:
                         logger.warning("etterna_installer: failed copying gameplay bridge to %s: %s", gdir, exc)
 
@@ -391,7 +401,7 @@ def install_theme_bridges(etterna_root: Path) -> int:
             for edir in eval_dirs:
                 if edir.is_dir():
                     try:
-                        (edir / "dan_overlay_eval.lua").write_text(eval_content, encoding="utf-8")
+                        _put(edir / "dan_overlay_eval.lua", eval_content)
                     except Exception as exc:
                         logger.warning("etterna_installer: failed copying eval bridge to %s: %s", edir, exc)
 

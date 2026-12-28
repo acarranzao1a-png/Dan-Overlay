@@ -61,7 +61,8 @@
       shown = target = worth(W, N);
       if (phase === 2) { turn++; clear(); phase = 0; enter(); }                          // played again from the results
     }
-    function count(h, v2, ms, ended) {
+    // marks: the counts at the end of each song, kept by the program (stage_marks.py)
+    function count(h, v2, ms, ended, marks) {
       const n = (k) => Number(h[k]) || 0, N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
       const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
       // a retry starts the counts again, and the song with them; an empty score on the way to the results is the same play
@@ -76,6 +77,7 @@
         if (s.late || (N - B[k] > 40 && next)) s.unknown = true; else s.acc = worth(W - s.w0, N - s.n0);
         if (next) { next.n0 = N; next.w0 = W; next.late = N - B[k] > 40; }
       }
+      if (P.st.some((s) => s.unknown || s.late)) L.fillStages(P.st, marks);
       target = worth(W, N);
     }
     function over() {                                       // the last note was played, or the game shows the results
@@ -307,6 +309,16 @@
       }, () => { });
     }
 
+    // Neither a play nor its results: the menu.  It waits a moment first, for the results
+    // or because the game only said so by mistake
+    let leaveTimer = 0;
+    function leaving() {
+      clearTimeout(leaveTimer);
+      if (!leftAt || !(P || phase)) return;
+      const rest = (!P || P.results ? 0 : P.over ? 4000 : 900) - (performance.now() - leftAt);
+      if (rest > 0) leaveTimer = setTimeout(leaving, rest + 5); else { P = null; leave(); }
+    }
+
     return {
       get on() { return phase > 0; }, get phase() { return phase; }, get grow() { return grow; }, get play() { return P; },
       leave,
@@ -323,22 +335,22 @@
         if (!course || !course.marathon) { P = null; if (phase) leave(); return; }
         if (state === 2) {
           leftAt = 0;
-          if (p.hits) count(p.hits, p.score_v2, Number(p.ms) || 0); else if (!P) newPlay(p.score_v2);
+          if (p.hits) count(p.hits, p.score_v2, Number(p.ms) || 0, false, p.marks); else if (!P) newPlay(p.score_v2);
           if (asked !== course) { asked = course; o.askSongs(); }
           enter(); void toSong();
           if (P.st.length && P.st[P.st.length - 1].done) over();
         } else if (state === 7) {
+          leftAt = 0;
           if (!P) return;
-          if (p.hits) count(p.hits, p.score_v2, P.ms, true);
+          if (p.hits) count(p.hits, p.score_v2, P.ms, true, p.marks);
           P.results = true;
           if (p.results_ready !== false) P.game = root.ResultSplash ? root.ResultSplash.percent(p.results_accuracy) : (Number(p.results_accuracy) || 0) * (Number(p.results_accuracy) <= 1 ? 100 : 1);
           const s = P.st.find((x) => !x.done); if (s) s.last = true;
           over();
           if (phase === 2 && still !== said()) setTotal();
         } else if (P || phase) {
-          // a course that ended and whose results have not come yet gets a moment
           if (!leftAt) leftAt = performance.now();
-          if (!P || P.results || !P.over || performance.now() - leftAt > 4000) { P = null; leave(); }
+          leaving();
         }
         if (phase && quick()) this.step(performance.now());
       },

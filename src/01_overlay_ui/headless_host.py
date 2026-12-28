@@ -105,6 +105,12 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         event_bus.emit(LEVELS_WANTED, {"part": bool(part)})
         return True
 
+    def want_hits(on=True):
+        # The live performance is shown (or no longer): Etterna counts the judgements for it
+        from events import HITS_WANTED
+        event_bus.emit(HITS_WANTED, {"on": bool(on)})
+        return True
+
     def get_skin_dimensions():
         try:
             return json.loads(_resolve("config/skin_dimensions.json").read_text(encoding="utf-8"))
@@ -381,6 +387,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "get_skin_dimensions": get_skin_dimensions,
         "want_spectrum": want_spectrum,
         "want_levels": want_levels,
+        "want_hits": want_hits,
         "window_size_of": platform_compat.window_size,
         "keep_window_size": platform_compat.keep_window_size,
         "get_map_picture": lambda width=1920, height=1080: bridge.map_picture(width, height),
@@ -389,6 +396,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
         "on_generate_chart": on_generate_chart,
         "log_js_error": log_js_error,
         "last_report": last_report,
+        "open_error_logs": lambda: __import__("error_report").open_folder(),
         "report_action": report_action,
         "get_update_state": get_update_state,
         "check_for_updates": check_for_updates,
@@ -408,7 +416,7 @@ def build_api(bridge, event_bus, chart_state, state_lock, get_coordinator,
 
 
 def start_error_reports(mode: str, chart_state: dict, state_lock, notify):
-    """Errors of this session go to a file in a folder on the desktop (error_report.py)."""
+    """Errors of this session go to a file next to the settings (error_report.py)."""
     import error_report
 
     def context():

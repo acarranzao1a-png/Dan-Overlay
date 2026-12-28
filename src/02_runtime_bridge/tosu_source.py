@@ -18,6 +18,7 @@ from events import (
 )
 from contracts import MapInfo, STATE_WAITING_TOSU, STATE_IDLE
 from osu_clients import FirstOpened
+import map_format
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +277,20 @@ def _score_mods(results, key, is_lazer, state) -> tuple[float, str, list] | None
     return _bitmask_mods(mods.get("num"))
 
 
+def _ended_play(state, is_lazer, game_state, md5) -> dict | None:
+    """The play that has just ended, while its results are on screen and tosu does
+    not know it: osu!lazer's "Use new results screen" (since 2026.1223) is the main
+    menu for tosu up to 4.27.0.  A play left halfway goes to song select instead.
+
+    None: there is no such thing, or tosu says it itself."""
+    play = state.get("last_play")
+    if is_lazer and game_state == 0 and play and play["ended"] and play["md5"] == md5:
+        return play
+    if game_state != 2:
+        state["last_play"] = None
+    return None
+
+
 # ── Shared data extraction ─────────────────────────────────────────────────────
 
 _HIT_KEYS = ("geki", "300", "katu", "100", "50", "0")
@@ -486,11 +501,17 @@ def _extract_and_emit(data, event_bus, state):
 
     # Game state + time
     game_state = menu.get("state", 0)
+    ended = _ended_play(state, is_lazer, game_state, md5)
+    if ended:
+        game_state = 7
 
     # Results screen: the dan is the one of the score, with the mods it was
     # played with (HT, DT, a lazer rate), whatever the menu says now.
     results_ready, result_key = True, None
-    if game_state == 7:
+    if ended:
+        mod_speed, mod_label, active_mods = ended["mods"]
+        result_key = ("play", ended["id"])
+    elif game_state == 7:
         now = time.monotonic()
         results = data.get("resultsScreen") or {}
         result_key = _result_key(results)
@@ -566,6 +587,7 @@ def _extract_and_emit(data, event_bus, state):
             total_time_ms=total_ms,
             game_state=game_state,
         )
+        map_info.unsupported = map_format.of_osu(map_info.path)
         event_bus.emit(MAP_CHANGED, map_info)
         state["last_md5"] = md5
         state["last_mod_speed"] = mod_speed
@@ -585,6 +607,17 @@ def _extract_and_emit(data, event_bus, state):
         if raw_acc is not None:
             gameplay_acc = float(raw_acc)
         hits = _hit_counts(gameplay.get("hits"))
+        if is_lazer:
+            last = state.get("last_play")
+            judged = sum((hits or {}).values())
+            if not last or last["md5"] != md5 or current_ms < last["ms"] - 1000:        # started, or a retry
+                last = state["last_play"] = {"md5": md5, "id": time.time_ns(), "hits": None}
+            if judged:                  # (an empty score on the way out of the play is not its last one)
+                last.update(hits=hits, mods=(mod_speed, mod_label, list(active_mods)))
+            end = time_info.get("full") or raw_total_ms
+            last.update(ms=current_ms, ended=bool(last["hits"]) and end > 0 and current_ms >= end - 200)
+    elif ended:
+        hits = ended["hits"]
     elif game_state == 7:
         raw_acc = results.get("accuracy", None)
         if raw_acc is not None:

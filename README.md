@@ -89,7 +89,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Etterna scoring</h4>
-      Live Wife%, the evaluation screen and Etterna's own grades, <code>F</code> to <code>AAAAA</code>.
+      Live Wife%, your judge and the game's own grades, <code>D</code> to <code>AAAAA</code>. The dan you play at is the one the same hits are worth in osu!.
     </td>
     <td width="33%" valign="top">
       <h4>Small and light</h4>
@@ -940,7 +940,7 @@ Exhaustive technical documentation, 7 Verification Gates, data provenance, and b
 #### `main.py`
 Entry point. Sets up:
 - **Global exception hook** — saves a report with the full traceback in
-  `DanOverlay error logs`, a folder on the desktop (`error_report.py`)
+  `error logs`, next to the settings (`error_report.py`)
 - **PyInstaller CLR fix** — sets `PYTHONNET_PYDLL` and DLL search paths for
   frozen builds
 - **Error dialog** — native Windows MessageBox when the overlay crashes before

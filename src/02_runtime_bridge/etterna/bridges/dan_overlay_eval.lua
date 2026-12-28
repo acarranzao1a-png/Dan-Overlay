@@ -6,17 +6,29 @@
 local PRIMARY_FILE = "Save/DanOverlayEval.txt"
 local COMPAT_FILE = "Save/DanielEval.txt"
 
+-- The judge of the score on screen: the player's own (Options), or judge 4 with
+-- the "normalized score" preference, as the themes do.  1 to 3 count as 4.
+local function ownJudge()
+    local judge = 4
+    pcall(function()
+        if PREFSMAN ~= nil and PREFSMAN:GetPreference("SortBySSRNormPercent") then return end
+        if GetTimingDifficulty ~= nil then judge = GetTimingDifficulty() end
+    end)
+    return math.max(4, math.min(9, judge or 4))
+end
+
+local judge = nil           -- the one shown now: it can be changed on this screen
+local wanted = 0            -- Rebirth: the way of the key just pressed
+local writes = 0
+
 local function writeEvalState()
     local percent = 0.0
     local grade = ""
+    local wifeGrade = ""
+    local osu = ""
     local failed = 0
-    local judge = 4
-
-    pcall(function()
-        if GetTimingDifficulty ~= nil then
-            judge = GetTimingDifficulty()
-        end
-    end)
+    judge = judge or ownJudge()
+    writes = writes + 1
 
     -- 1. Try to get score from SCOREMAN (the official Etterna HighScore object)
     local score = nil
@@ -109,6 +121,19 @@ local function writeEvalState()
                     totalTaps = totalTaps
                 }
 
+                -- the same hits as osu!mania judges them at OD 8 (see dan_overlay_gameplay.lua)
+                local n = {0, 0, 0, 0, 0, 0}
+                for i = 1, #dvt do
+                    local ms = math.abs(dvt[i])
+                    local k = ms <= 16 and 1 or ms <= 40 and 2 or ms <= 73 and 3 or ms <= 103 and 4 or ms <= 127 and 5 or 6
+                    n[k] = n[k] + 1
+                end
+                for _ = 1, holdsMissed do
+                    local k = n[1] > 0 and 1 or 2
+                    if n[k] > 0 then n[k], n[5] = n[k] - 1, n[5] + 1 end
+                end
+                osu = table.concat(n, " ")
+
                 local rescored = getRescoredWife3Judge(3, judge, rst)
                 if rescored ~= nil and rescored > 0 then
                     percent = rescored
@@ -159,6 +184,15 @@ local function writeEvalState()
         end)
     end
 
+    -- the grade the game gives to this percentage, with the player's midgrades if they use them
+    pcall(function()
+        if failed == 1 then
+            wifeGrade = "Grade_Failed"
+        elseif percent > 0.0 and GetGradeFromPercent ~= nil then
+            wifeGrade = tostring(GetGradeFromPercent(percent / 100.0) or "")
+        end
+    end)
+
     local song = nil
     local title = ""
     local artist = ""
@@ -183,11 +217,14 @@ local function writeEvalState()
         "accuracy=" .. string.format("%.4f", percent) .. "\n" ..
         "failed=" .. tostring(failed) .. "\n" ..
         "grade=" .. grade .. "\n" ..
+        "wife_grade=" .. wifeGrade .. "\n" ..
         "judge=" .. tostring(judge) .. "\n" ..
+        "osu=" .. osu .. "\n" ..
         "title=" .. title .. "\n" ..
         "artist=" .. artist .. "\n" ..
         "rate=" .. tostring(rate) .. "\n" ..
-        "timestamp=" .. tostring(os.time()) .. "\n"
+        "timestamp=" .. tostring(os.time()) .. "\n" ..
+        "writes=" .. tostring(writes) .. "\n"
 
     pcall(function()
         File.Write(PRIMARY_FILE, output)
@@ -201,6 +238,31 @@ return Def.ActorFrame {
     end,
     OnCommand = function(self)
         writeEvalState()
+        -- Rebirth tells that the judge changed, but not to which
+        pcall(function()
+            SCREENMAN:GetTopScreen():AddInputCallback(function(event)
+                if event.type ~= "InputEventType_FirstPress" then return end
+                if event.GameButton == "EffectUp" then wanted = 1
+                elseif event.GameButton == "EffectDown" then wanted = -1 end
+            end)
+        end)
+    end,
+    JudgeWindowChangedMessageCommand = function(self)
+        self:queuecommand("Rejudge")            -- once the key is known
+    end,
+    RejudgeCommand = function(self)
+        if wanted == 0 then return end
+        judge = math.max(4, math.min(9, (judge or ownJudge()) + wanted))
+        wanted = 0
+        writeEvalState()
+    end,
+    -- Til Death says which one
+    RecalculateGraphsMessageCommand = function(self, params)
+        local to = params and tonumber(params.judge)
+        if to and to >= 4 and to <= 9 and to ~= judge then
+            judge = to
+            writeEvalState()
+        end
     end,
     InitCommand = function(self)
         self:queuecommand("DelayedWrite")

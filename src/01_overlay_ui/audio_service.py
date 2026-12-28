@@ -84,6 +84,7 @@ class AudioService:
         with self._lock:
             self._state["game"] = getattr(map_info, "game", "osu")
             self._state["music_md5"] = map_info.md5
+            self._state["unsupported"] = bool(getattr(map_info, "unsupported", ""))
             self._state["music_playing"] = map_info.music_playing
             self._state["mod_speed_actual"] = map_info.mod_speed
             self._state["audio_path"] = getattr(map_info, "audio_path", "")
@@ -133,7 +134,7 @@ class AudioService:
         second.  An Etterna song, moreover, in a play or once the preview of the
         selected song sounds (going through the song wheel costs nothing)."""
         md5 = state.get("music_md5", "")
-        wanted = time.monotonic() < self._audio_until
+        wanted = time.monotonic() < self._audio_until and not state.get("unsupported")
         etterna = state.get("game") == "etterna"
         if not wanted or (etterna and md5 != viz._loaded_md5):
             if viz._samples is not None:

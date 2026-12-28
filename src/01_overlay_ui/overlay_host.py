@@ -962,6 +962,13 @@ def open_window(session):
             return True
         _window.expose(want_levels)
 
+        # The live performance is shown (or no longer): Etterna counts the judgements for it
+        def want_hits(on=True) -> bool:
+            from events import HITS_WANTED
+            event_bus.emit(HITS_WANTED, {"on": bool(on)})
+            return True
+        _window.expose(want_hits)
+
         def get_map_picture(width=1920, height=1080) -> str:
             return bridge.map_picture(width, height)
         _window.expose(get_map_picture)
