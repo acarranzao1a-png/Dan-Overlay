@@ -53,7 +53,6 @@
     <span class="mod-badge" id="modBadge" style="display:none;"></span>
     <span class="dp-tooltip" id="dpTooltip" style="display:none;"></span>
     <img class="c2-greek-bg" id="danGreekBg" src="" alt="" aria-hidden="true" style="display:none;">
-    <img id="danImage" class="signicial-icon" style="display:none;" src="" alt="" />
     <span id="mapOd" style="display:none;"></span>
     <div id="intensityBar" style="display:none;">
       <div id="intensityFill"></div>
@@ -108,17 +107,29 @@
           <span class="cs-time" id="cs-time"></span>
         </div>
         <div class="cs-b" id="cs-main">
-          <div class="cx-embwrap" id="pf-wrap">
-            <div class="cx-glow"></div><div class="cx-ring"></div><div class="cx-ring"></div>
-            <div class="cx-emb" id="pf-emb"></div>
+          <!-- the map | the accuracy | the dan it is worth: the same order as the results -->
+          <div class="cs-side cs-map">
+            <span class="cs-lb" id="cs-mapk">MAP</span>
+            <div class="cx-embwrap" id="mp-wrap">
+              <div class="cx-glow"></div><div class="cx-ring"></div><div class="cx-ring"></div>
+              <div class="cx-emb" id="mp-emb"></div>
+            </div>
+            <div class="cs-lv" id="cs-mapn">—</div>
+            <div class="cs-diff" id="cs-mapd"></div>
           </div>
-          <div class="cs-mid">
-            <div class="cs-acc" id="cs-acc">0.00<small>%</small></div>
-            <div class="cs-perf" id="cs-perf">—</div>
-          </div>
-          <div class="cs-right">
+          <div class="cs-mid"><div class="cs-acc" id="cs-acc">0.00<small>%</small></div></div>
+          <div class="cs-verd">
             <div class="cs-verdict none" id="cs-verdict">—</div>
             <div class="cx-k" id="cs-vsub">READY</div>
+          </div>
+          <div class="cs-side cs-you">
+            <span class="cs-lb">PERFORMANCE</span>
+            <div class="cx-embwrap" id="pf-wrap">
+              <div class="cx-glow"></div><div class="cx-ring"></div><div class="cx-ring"></div>
+              <div class="cx-emb" id="pf-emb"></div>
+            </div>
+            <div class="cs-lv" id="cs-perf">—</div>
+            <div class="cs-diff" id="cs-diff"></div>
           </div>
         </div>
         <div class="cs-graph"><canvas id="cs-graph"></canvas></div>
@@ -385,9 +396,6 @@
   <script src="../calc/calc.js"></script>
   <script src="skin.js"></script>
 
-  <div id="exportChartContainer" style="display:none;position:absolute;left:-9999px;top:-9999px;">
-    <canvas id="exportCanvas" width="1800" height="980"></canvas>
-  </div>
 
 </body>
 </html>

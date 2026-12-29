@@ -117,19 +117,6 @@ def _ln_confidence_band(ln_ratio):
     return "out_of_domain"
 
 
-def confidence_multiplier(ln_confidence):
-    """Returns a 0-1 multiplier associated with the LN band.
-
-    Used to scale the confidence of the final rating.
-    """
-    return {
-        "high": 1.0,
-        "degraded": 0.75,
-        "gray": 0.45,
-        "out_of_domain": 0.15,
-    }.get(ln_confidence, 0.0)
-
-
 def _ln_route(ln_ratio):
     """Decide if this map should auto-route to LN Course mode.
 

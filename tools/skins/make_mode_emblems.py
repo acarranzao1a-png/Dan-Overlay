@@ -5,7 +5,7 @@ Modern and Classic.  Skins 13, 14 and 15 show the emblem large and in colour, so
 the same seven shapes are drawn here as geometry, in the colours of their tier
 (CELESTIAL_PALETTES in web/overlay.js) and with the outlines of the dan numerals
 (make_dan_emblems.py).  The Signicial stages I-X take the numeral of their icon
-without the title under it, in the colours of the icon; from XI up the icon is
+(tools/skins/signicial) without the title under it, in its colours; from XI up the icon is
 used as it is (web/signicial_images).
 
     python tools/skins/make_mode_emblems.py [--check | 1/4]
@@ -22,7 +22,6 @@ the twenty of ui-15/emblems, the seven tiers, the stages I-X and the sixteen of
 the LN courses (make_ln_emblems.py), 240 px each, in 8 columns and 7 rows
 (calc.js, SETS).
 """
-import math
 import os
 import sys
 
@@ -144,7 +143,7 @@ def celestial(name):
 
 def stage(i, font):
     """Stage I-X: the numeral, with the colours of its icon from top to bottom."""
-    icon = np.asarray(Image.open(os.path.join(WEB, "signicial_images", f"Stage{i + 1}icon.png")).convert("RGBA"), np.float32)
+    icon = np.asarray(Image.open(os.path.join(HERE, "signicial", f"Stage{i + 1}icon.png")).convert("RGBA"), np.float32)
     top = icon[: int(icon.shape[0] * (0.52 if i < 9 else 0.60))]
     ink = (top[..., 3] > 235) & (top[..., :3].max(-1) > 78)
     rows = [y for y in range(top.shape[0]) if ink[y].sum() > 5]
@@ -178,7 +177,10 @@ def sheet():
         [os.path.join(OUT, n + ".webp") for n in list(CELESTIAL) + [f"sig-{i}" for i in range(1, 11)] + [f"ln-{i}" for i in range(1, 17)]]
     out = Image.new("RGBA", (cell * cols, cell * rows), (0, 0, 0, 0))
     for i, f in enumerate(files):
-        out.paste(Image.open(f).convert("RGBA").resize((cell, cell), Image.LANCZOS), (i % cols * cell, i // cols * cell))
+        im = Image.open(f).convert("RGBA")                  # the names of the LN courses are wider than tall
+        k = cell / max(im.size)
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        out.paste(im, (i % cols * cell + (cell - im.width) // 2, i // cols * cell + (cell - im.height) // 2))
     path = os.path.join(WEB, "calc", "ghosts.webp")
     out.save(path, quality=80, method=6)
     print(f"sheet of {len(files)}, {os.path.getsize(path) // 1024} KB")

@@ -61,8 +61,9 @@
     ["Iota", "ι", "iota", "#ff3d3d", "#4d0606", "#0e0405", "#ff3a30, #8a0a0a"],
     ["Kappa", "κ", "kappa", "#eef6f6", "#8d9aa0", "#0d0e10", "#ffffff, #b9fbfd 40%, #9aa0a6 70%, #fcfdd7"],
   ].map(([name, l, file, a, a2, base, g]) => ({ name, l, file, a, a2, base, g }));
+  // the Zeta of [GB]Thaumiel, on a map of theirs (DanLevels.redZeta)
+  const RED_ZETA = { name: "Zeta", l: "ζ", file: "zeta-red", a: "#ff5468", a2: "#8f0c20", base: "#19080c", g: "#ff7a88, #b01028" };
   const GREEK_BY_NAME = Object.fromEntries(GREEK.map((d) => [d.name.toLowerCase(), d]));
-  const EMBLEMS = [...Array.from({ length: 10 }, (_, i) => `emblems/d${i + 1}.png`), ...GREEK.map((g) => `emblems/${g.file}.png`)];
 
   const hexRgb = (h) => { const n = parseInt(h.slice(1, 7), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
   const strRgb = (s) => { const m = String(s).match(/(\d+)\D+(\d+)\D+(\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
@@ -121,10 +122,18 @@
     }
     embImg.hidden = true;
     embTxt.hidden = false;
+    embShape(1);
   }
   const shade = $("px-shade");                     // its shadow (skin.css)
   embImg.addEventListener("load", () => window.Calc.filtered(shade, embImg, "brightness(0) blur(6.4px)", 1.5));
+  let ar = 1;
+  function embShape(v) {
+    if (v === ar) return;
+    ar = v; hud.style.setProperty("--ar", v); hud.classList.toggle("wide-emb", v > 1);
+    if (geoD) measureDrum();                         // its place moved with the text
+  }
   function setEmblemImage(src) {
+    embShape(window.Calc.shape(src));
     if (embImg.getAttribute("src") !== src) embImg.src = src;
     embImg.hidden = false;
     embTxt.hidden = true;
@@ -232,7 +241,7 @@
   let geoD = null, drumMask = null;
   function measureDrum() {
     const cell = drum.parentElement, w = cell.clientWidth, h = cell.clientHeight;
-    geoD = w && h ? { w, h, e: emb.offsetWidth, x: emb.offsetLeft + emb.offsetWidth / 2, y: emb.offsetTop + emb.offsetHeight / 2 } : null;
+    geoD = w && h ? { w, h, e: parseFloat(getComputedStyle(hud).getPropertyValue("--emb")) || emb.offsetHeight, x: emb.offsetLeft + emb.offsetWidth / 2, y: emb.offsetTop + emb.offsetHeight / 2 } : null;
     drumMask = dctx.createLinearGradient(0, 0, 0, h || 1);
     for (const [at, o] of [[0, 0], [0.2, 1], [0.8, 1], [1, 0]]) drumMask.addColorStop(at, `rgba(0,0,0,${o})`);
   }
@@ -491,7 +500,7 @@
     marks.querySelectorAll(".px-m").forEach((m, i) => m.animate(
       [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 320 + i * 130, easing: "ease-out", fill: "backwards" }));
     const cell = emb.parentElement;
-    drops.pop(cell.offsetLeft + cell.offsetWidth / 2, cell.offsetTop + cell.offsetHeight / 2, emb.offsetWidth * 0.72);
+    drops.pop(cell.offsetLeft + cell.offsetWidth / 2, cell.offsetTop + cell.offsetHeight / 2, Math.min(emb.offsetWidth, emb.offsetHeight * 1.3) * 0.72);
   }
 
   // ── a dan made with AI (../ai/ai-dan.js) ─────────────────────────────────
@@ -535,7 +544,7 @@
     const mode = label ? "reform" : /7K/.test(cat) ? "7k" : /LN/.test(cat) ? "ln" : "other";
     hud.dataset.mode = mode;
     geo = null;
-    const greek = GREEK_BY_NAME[label.toLowerCase()];
+    const greek = label === "Zeta" && window.DanLevels.isRed(15) ? RED_ZETA : GREEK_BY_NAME[label.toLowerCase()];
     const num = label.match(/^(\d+)/);
     if (label && Ai.on) {
       applyLook(Ai.LOOK);
@@ -592,7 +601,7 @@
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id); }
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy); }
     else splash.leave();
   }
 

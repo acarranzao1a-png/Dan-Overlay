@@ -18,7 +18,8 @@
  * judged note): the accuracy, computed from the judgement counts as ScoreV1 does, in
  * osu!stable and in osu!lazer; the level it is
  * played at (DanLevels.playedAt: what the accuracy is worth over or under the map's dan,
- * pulled toward 96 % for the first ~150 notes, shown once it has held for 0.7 s); how it
+ * looking at what is still to come of the map, and pulled toward 96 % for the first notes;
+ * shown once it has held for 0.7 s); how it
  * would end (CLEAR ...) and what is missing for the next one.  The density is the ground
  * of the card and the only progress there is.  In a marathon it is cut in its stages,
  * each with its result, the accuracy is the one of the stage being played (cut exactly
@@ -50,11 +51,11 @@
   const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 
   const nmWrap = $("nm-wrap"), nmEmb = $("nm-emb"), nmDan = $("nm-dan"), nmSub = $("nm-sub"), nmKick = $("nm-kick");
-  const pfWrap = $("pf-wrap"), pfEmb = $("pf-emb"), finWrap = $("fin-wrap"), finEmb = $("fin-emb"), fin = $("cx-fin");
+  const pfWrap = $("pf-wrap"), pfEmb = $("pf-emb"), mpWrap = $("mp-wrap"), mpEmb = $("mp-emb"), finWrap = $("fin-wrap"), finEmb = $("fin-emb"), fin = $("cx-fin");
   const art = $("cx-art"), scrim = $("cx-scrim"), light = $("cx-light"), csMain = $("cs-main");
 
   // ── dans ─────────────────────────────────────────────────────────────────
-  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, fillStages } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
+  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, playedOut, accOf, shown: asShown, fillStages } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
   const BRAND = { a: "#ff6a3d", stops: "#19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78", fx: "shine" };
   function clearType(acc) {
     return acc >= 100 ? ["PERFECT", 1, "P"] : acc >= 98 ? ["HARD CLEAR", 1, "HC"] : acc >= 97 ? ["OVER CLEAR", 1, "OC"]
@@ -84,6 +85,10 @@
   function setEmblem(el, spec) {
     const host = el.parentElement && el.parentElement.classList.contains("cx-embwrap") ? el.parentElement : el;
     paint(host, spec.look);
+    if (host.parentElement.classList.contains("cs-side")) paint(host.parentElement, spec.look);        // its name, in its own colour
+    const ar = window.Calc.shape(spec.img);
+    host.style.setProperty("--ar", ar);
+    if (host === nmWrap) nmLayer.classList.toggle("wide-emb", ar > 1);
     el.dataset.fx = spec.fx || "shine";
     let body;
     if (spec.img) body = `<img src="${spec.img}" alt="">`;
@@ -315,8 +320,8 @@
   const act = window.DropAct.create({
     kind: "lap", hud, under: $("cx-nm"), clock: CLK, now: songNow, offsetMs: () => offsetMs(), kick: () => kick, picture: () => picture,
     look: () => { const im = (courseOn ? pfWrap : nmWrap).querySelector(".cx-emb img"); return { cols: stopsOf((D.look || BRAND).stops).map((s) => [s.o, s.c]), dark: getComputedStyle(root).getPropertyValue("--navy").trim(), img: im }; },
-    parts: () => [...hud.querySelectorAll(courseOn ? ".cs-a, #pf-wrap, .cs-mid, .cs-right, .cs-graph, .cs-stages" : "#nm-wrap, #nm-kick, #nm-dan, .nm-sub, .nm-title, .nm-meta, .nm-stats, #nm-graph")]
-      .map((el) => ({ el, emb: el === nmWrap || el === pfWrap, name: el.id === "nm-dan", ground: el.classList.contains("cs-graph") })),
+    parts: () => [...hud.querySelectorAll(courseOn ? ".cs-a, .cs-map, .cs-mid, .cs-verd, .cs-you, .cs-graph, .cs-stages" : "#nm-wrap, #nm-kick, #nm-dan, .nm-sub, .nm-title, .nm-meta, .nm-stats, #nm-graph")]
+      .map((el) => ({ el, emb: el === nmWrap || el.matches(".cs-map, .cs-you"), name: el.id === "nm-dan", ground: el.classList.contains("cs-graph") })),
   });
   const drops = window.Drops.create({ before: $("cx-nm"), wake: () => wake(), look: () => stopsOf((D.look || BRAND).stops).map((s) => s.c) });
   let P = null;   // the play in progress (marathon bookkeeping)
@@ -372,9 +377,9 @@
   function snapshot() {                             // the emblem of the page;  null: it is text, or not loaded
     const im = nmEmb.querySelector("img"), n = 256;
     if (!im || !im.complete || !im.naturalWidth) return null;
-    const cv = document.createElement("canvas"), r = Math.min(n / im.naturalWidth, n / im.naturalHeight), w = im.naturalWidth * r, h = im.naturalHeight * r;
-    cv.width = cv.height = n;
-    try { cv.getContext("2d").drawImage(im, (n - w) / 2, (n - h) / 2, w, h); } catch (_) { return null; }
+    const cv = document.createElement("canvas"), W = Math.round(n * window.Calc.shape(im.src)), r = Math.min(W / im.naturalWidth, n / im.naturalHeight), w = im.naturalWidth * r, h = im.naturalHeight * r;
+    cv.width = W; cv.height = n;
+    try { cv.getContext("2d").drawImage(im, (W - w) / 2, (n - h) / 2, w, h); } catch (_) { return null; }
     return cv;
   }
   function emblemOf(i) {                            // of the lap i: the coloured one it starts from, grey ones, and the result's
@@ -386,15 +391,16 @@
     const seen = b === null || b < 0;
     face.style.visibility = seen ? "visible" : "hidden";
     if (!seen || !M.fw) return;
-    const d = fits(face, M.fw, M.fh), n = face.width, g = fctx, i = Math.floor(run.p), T = Math.PI * 2, a0 = -Math.PI / 2, a1 = a0 + along(run.p) * T;
+    const d = fits(face, M.fw, M.fh), N = face.width, n = face.height, g = fctx, i = Math.floor(run.p), T = Math.PI * 2, a0 = -Math.PI / 2, a1 = a0 + along(run.p) * T;
     const put = (im, from, to) => {
       if (!im) return;
       const grey = im !== first && im !== final, k = grey && (!lastData || /^reform/i.test(lastData.category || "")) ? 1.087 : 1;       // (the cells of the sheet have a margin)
-      g.save(); g.beginPath(); g.moveTo(n / 2, n / 2); g.arc(n / 2, n / 2, n, from, to); g.closePath(); g.clip();
-      g.globalAlpha = grey ? 0.9 : 1; g.drawImage(im, n / 2 - (n * k) / 2, n / 2 - (n * k) / 2, n * k, n * k);
+      const ar = im.width / im.height, w = Math.min(n * ar, N) * k, h = w / ar;                         // one that is wide, as the page has it
+      g.save(); g.beginPath(); g.moveTo(N / 2, n / 2); g.arc(N / 2, n / 2, Math.max(n, N), from, to); g.closePath(); g.clip();
+      g.globalAlpha = grey ? 0.9 : 1; g.drawImage(im, N / 2 - w / 2, n / 2 - h / 2, w, h);
       g.restore();
     };
-    g.clearRect(0, 0, n, n); g.imageSmoothingQuality = "medium";
+    g.clearRect(0, 0, N, n); g.imageSmoothingQuality = "medium";
     if (a1 < a0 + T - 0.001) put(emblemOf(i), a1, a0 + T);
     if (a1 > a0 + 0.001) put(emblemOf(i + 1) || emblemOf(i), a0, a1);
   }
@@ -612,11 +618,11 @@
   // wide: a name longer than its room is made smaller, never cut
   let danFit = "";
   function fitDan() {
-    const key = `${wide()}|${nmDan.textContent}`;
+    const tight = nmLayer.classList.contains("wide-emb"), key = `${wide()}|${tight}|${nmDan.textContent}`;
     if (key === danFit) return;
     danFit = key;
     nmDan.style.fontSize = "";
-    if (!wide()) return;
+    if (!wide() && !tight) return;
     const room = nmDan.clientWidth, need = nmDan.scrollWidth;
     if (need > room + 1) nmDan.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(nmDan).fontSize) * room / need * 2) / 2}px`;
   }
@@ -898,13 +904,43 @@
   function refreshCourseLook() {
     const lv = courseLevel();
     $("cs-name").textContent = !lv ? (D.title || "COURSE") : single() ? lvName(lv) : courseName(lv.i);
+    nameMap();
+  }
+  // The left side: the dan of what is being played, whatever the performance is.  The map;
+  // in a marathon the song (k), and the course at its end (k = -1)
+  let mapShown = "";
+  const side = (el, name, sub = "") => {
+    const html = sub ? `${name}<small>${sub}</small>` : name, key = `${wide()}|${html}`;
+    if (el.fitted === key) return;
+    el.fitted = key; put(el, html); el.style.fontSize = "";
+    const room = el.parentElement.clientWidth, need = el.scrollWidth;       // "TRANSCENDENCE II MID" is longer than its side
+    if (room && need > room) el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * room / need).toFixed(2)}px`;
+  };
+  function nameMap(k = V.phase === "break" ? V.card : V.phase === "summary" ? -1 : curStage()) {
+    const own = k < 0 ? D.dp : ownDan(k) || D.dp, lv = D.reform ? level(own) : null;
+    put($("cs-mapk"), single() ? "MAP" : k < 0 ? "COURSE" : `STAGE ${k + 1}`);
+    const key = lv ? `${lv.key}` : `${D.title}|${D.spec ? D.spec.img || D.spec.text : ""}`;
+    if (key !== mapShown) {
+      mapShown = key;
+      setEmblem(mpEmb, lv ? { ...reformSpec(lv), q: -1 } : { ...(D.spec || { text: "?", look: D.look }), q: -1 });
+    }
+    if (lv) side($("cs-mapn"), DAN[lv.i].toUpperCase(), lv.sub); else side($("cs-mapn"), D.title || "—", nmSub.textContent);
+    put($("cs-mapd"), D.dp ? `DP ${own.toFixed(2)}` : "");
+  }
+  // The right side: the dan that the accuracy is worth, and how far it is from the map's
+  function namePerf(lv, own, none) {
+    const el = $("cs-diff"), d = lv ? Math.round((lv.dp - own) * 10) / 10 : 0;
+    pfWrap.parentElement.classList.toggle("off", !lv);
+    if (lv) side($("cs-perf"), DAN[lv.i].toUpperCase(), lv.sub); else side($("cs-perf"), none);
+    dress(el, `cs-diff ${!lv ? "" : d > 0 ? "up" : d < 0 ? "down" : ""}`);
+    put(el, !lv ? "" : d ? `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(1)} DAN` : "SAME DAN");
   }
   function enterCourse() {
     act.stop(); clearTimeout(aiTimer); Ai.stop();
     courseOn = true;
     if (Ai.waiting) aiTurn();
     const one = single();
-    hud.classList.toggle("one", one);
+    hud.classList.toggle("one", one); hud.classList.toggle("no-perf", !D.reform); mapShown = "";
     root.dataset.course = "on";
     hud.dataset.view = "course";
     $("cx-cs").removeAttribute("aria-hidden");
@@ -916,9 +952,9 @@
     if (one) { const sub = $("cs-sub"); sub.textContent = hud.querySelector("[data-bind=map-title]").textContent; sub.shownHtml = null; }
     resetCourseView();
     rise(Array.from($("cx-cs").children), 180);
-    setTimeout(() => land(pfWrap), 420);
+    setTimeout(() => { land(mpWrap); if (D.reform) land(pfWrap); }, 420);
     // a dan made with AI: its eyes draw the road that is ahead
-    if (Ai.on) { const my = G; setTimeout(() => { if (courseOn && my === G && !Ai.playing) aiEngrave(pfWrap, D.dp, [[$("cs-name"), 0, 320], [$("cs-graph"), 380, one ? 700 : 950]]); }, 980); }
+    if (Ai.on) { const my = G; setTimeout(() => { if (courseOn && my === G && !Ai.playing) aiEngrave(mpWrap, D.dp, [[$(one ? "cs-mapn" : "cs-name"), 0, 320], [$("cs-graph"), 380, one ? 700 : 950]]); }, 980); }
     wake();
   }
   function exitCourse() {
@@ -932,8 +968,9 @@
   // the course's own level on the emblem, no stage played yet
   function resetPerf() {
     const lv = D.reform ? level(ownDan(curStage()) || D.dp) : null;       // in a marathon, the song that comes
-    if (lv) { setEmblem(pfEmb, reformSpec(lv)); $("cs-perf").textContent = lvName(lv); }
-    else { setEmblem(pfEmb, D.spec || { text: "?", look: D.look, q: -1 }); $("cs-perf").textContent = single() ? nmSub.textContent : "—"; }
+    hud.classList.toggle("no-perf", !lv);
+    nameMap();
+    if (lv) { setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); namePerf(null, 0, "—"); }
     V.perfKey = lv ? lv.key : null; V.candSince = 0;
   }
   // what the marathon view shows (P keeps the play's numbers)
@@ -991,7 +1028,24 @@
     const [t0, a] = L[i - 1], [t1, b] = L[i];
     return (a + (b - a) * ((ms - t0) / Math.max(1, t1 - t0))) * fix;
   }
-  const perfLevel = (acc, n, k = -1, ms) => playedAt(ground(k, ms) ?? D.dp, acc, n);
+  // what is still to come of a stage (DanLevels.road), from the strain of the chart and its
+  // density;  null: not known, and the accuracy so far is taken for the end's
+  let ways = { key: "", list: [] };
+  function wayOf(k) {
+    const s = stages()[k], a = typeof _lastAnalysisPayload === "undefined" ? null : _lastAnalysisPayload, g = a && a.strain_graph;
+    if (!s || !curve || !g || a.md5 !== mapMd5 || Math.abs((Number(a.mod_speed) || 1) - mapRate) > 0.002) return null;
+    const key = `${mapMd5}|${mapRate}|${curve.length}|${stages().length}`;
+    if (ways.key !== key) ways = { key, list: [] };
+    if (ways.list[k] === undefined) ways.list[k] = window.DanLevels.road(nps, g, s.start, s.end, mapRate);
+    return ways.list[k] && { share: ways.list[k], total: notesOf(s) };
+  }
+  const notesOf = (s) => (P && P.v2 ? s.n_lazer : s.n);
+  // k: the stage (none: all of them);  ms: it is being played, and there is more of it to come
+  function perfLevel(acc, n, k = -1, ms) {
+    const dp = ground(k, ms) ?? D.dp, st = stages();
+    if (ms !== undefined) return playedAt(dp, acc, n, byPart() ? null : wayOf(k));
+    return playedOut(dp, acc, n, k < 0 ? st.reduce((a, s) => a + notesOf(s), 0) : st[k] ? notesOf(st[k]) : Infinity);
+  }
   // These run in every frame of a play: what is already there is not written again
   // (the page worked its layout out sixty times a second for the same text)
   const put = (el, html) => { if (el.shownHtml !== html) { el.shownHtml = html; el.innerHTML = html; } };
@@ -1021,17 +1075,19 @@
   // be told apart — they stay unknown ("—") instead of showing made-up
   // numbers; the stage in progress is measured from now; the overall result
   // (all counts from the start) stays exact.
-  const acc = (w, n) => (n > 0 ? (w / (300 * n)) * 100 : 0);
-  const two = (v) => v.toFixed(2);
-  function newPlay(v2, N = 0, W = 0) {
+  // An accuracy is the game's own (`how`: what a rainbow 300 is worth in it, and whether it
+  // cuts the decimals); the dan it is worth goes by ScoreV1's (v1), the same in any game
+  let how = { best: 300, cut: false };
+  const acc = (w, n, g) => accOf(w, n, g, how.best), two = (v) => asShown(v, how.cut);
+  function newPlay(v2, N = 0, W = 0, R = 0) {
     const st = stages();
-    P = { v2: !!v2, N, W, ms: 0, st: st.map(() => ({ n0: 0, w0: 0, done: false, acc: 0, n: 0, unknown: false })),
+    P = { v2: !!v2, N, W, R, ms: 0, st: st.map(() => ({ n0: 0, w0: 0, g0: 0, done: false, acc: 0, v1: 0, n: 0, unknown: false })),
       finShown: false, results: false, pauses: [], paused: false };
     if (N > 0 && st.length && !single()) {              // (one stage: all the counts are its own)
       const B = bounds();
       let k = 0;
       while (k < B.length - 1 && N >= B[k]) { P.st[k].done = true; P.st[k].unknown = true; k++; }
-      P.st[k].n0 = N; P.st[k].w0 = W;
+      P.st[k].n0 = N; P.st[k].w0 = W; P.st[k].g0 = R;
       P.st[k].partial = N - (k ? B[k - 1] : 0) > 40;
     }
     if (courseOn) resetCourseView();
@@ -1045,8 +1101,8 @@
   function onHits(h, v2, ms, ended, marks) {
     const n = (k) => Number(h[k]) || 0;
     const N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
-    const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
-    if (!P) newPlay(v2, N, W);
+    const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50"), R = n("geki");
+    if (!P) newPlay(v2, N, W, R);
     else if (N < P.N) {
       // A retry starts the counts again, and the song with them.  On its way to the
       // results the game has an empty score for a moment: that is the same play
@@ -1054,7 +1110,7 @@
       newPlay(v2);
     }
     P.v2 = !!v2;
-    P.N = N; P.W = W; P.ms = ms;
+    P.N = N; P.W = W; P.R = R; P.ms = ms;
     if (!courseOn) return;
     if (single()) { if (N) tick(); else exitCourse(); return; }      // it ends on the game's results screen; a retry waits for its first note
     const B = bounds();
@@ -1068,27 +1124,27 @@
         s.unknown = true;
       } else {
         s.n = N - s.n0;
-        s.acc = acc(W - s.w0, s.n);
+        s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n);
       }
-      if (P.st[k + 1]) { P.st[k + 1].n0 = N; P.st[k + 1].w0 = W; P.st[k + 1].partial = N - B[k] > 40; }
-      if (s.unknown) fillStages(P.st, marks);
+      if (P.st[k + 1]) { P.st[k + 1].n0 = N; P.st[k + 1].w0 = W; P.st[k + 1].g0 = R; P.st[k + 1].partial = N - B[k] > 40; }
+      if (s.unknown) fillStages(P.st, marks, how.best);
       stageDone(k);
       k++;
     }
-    if (P.st.some((s) => s.unknown || s.partial)) fillStages(P.st, marks);
+    if (P.st.some((s) => s.unknown || s.partial)) fillStages(P.st, marks, how.best);
     // the results are here and some note was never counted: the last stage ends with what there is
     if (ended && k === B.length - 1 && !P.st[k].done && N > P.st[k].n0) {
       const s = P.st[k];
-      s.done = true; s.n = N - s.n0; s.acc = acc(W - s.w0, s.n);
+      s.done = true; s.n = N - s.n0; s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n);
       stageDone(k);
     }
     tick();
   }
   function stageAcc() {
     const k = curStage(), s = P && P.st[k];
-    if (!s || s.done) return { n: 0, acc: 0 };
+    if (!s || s.done) return { n: 0, acc: 0, v1: 0 };
     const n = P.N - s.n0;
-    return { n, acc: acc(P.W - s.w0, n) };
+    return { n, acc: acc(P.W - s.w0, n, P.R - s.g0), v1: accOf(P.W - s.w0, n) };
   }
   function stageDone(k) {
     const s = P.st[k];
@@ -1096,10 +1152,11 @@
     if (k < P.st.length - 1) {
       // the main row shows this stage's result during the rest
       V.phase = "break"; V.card = k; V.resultAcc = s.acc; V.cardUntil = performance.now() + 2600;
-      const lv = D.reform ? perfLevel(s.acc, s.n, k) : null;
+      const lv = D.reform ? perfLevel(s.v1, s.n, k) : null;
       swap(csMain, () => {
         put($("cs-acc"), `${two(s.acc)}<small>%</small>`);
-        if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
+        nameMap();
+        if (lv) { namePerf(lv, ownDan(k) || D.dp); setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); V.perfKey = lv.key; }
         setVerdict(s.acc, `STAGE ${k + 1} RESULT`);
         land(pfWrap);
         if (Ai.on && lv) requestAnimationFrame(() => { if (courseOn && V.phase === "break") aiEngrave(pfWrap, lv.i + 1, [[$("cs-acc"), 260, 420], [$("cs-perf"), 700, 200], [$("cs-verdict"), 920, 260]]); });
@@ -1111,7 +1168,7 @@
   // the whole course: every count since the play started (exact even when the
   // page joined late)
   function overall() {
-    return { n: P.N, acc: acc(P.W, P.N) };
+    return { n: P.N, acc: acc(P.W, P.N, P.R), v1: accOf(P.W, P.N) };
   }
   // the accuracy alone decides; pauses are only counted
   function courseResult(acc) {
@@ -1120,11 +1177,12 @@
   }
   function showSummary() {
     if (!P || !courseOn) return;
-    const o = overall(), r = courseResult(o.acc), lv = D.reform ? perfLevel(o.acc, o.n) : null;
+    const o = overall(), r = courseResult(o.acc), lv = D.reform ? perfLevel(o.v1, o.n) : null;
     V.phase = "summary"; V.card = -1; V.resultAcc = o.acc;
     swap(csMain, () => {
       put($("cs-acc"), `${two(o.acc)}<small>%</small>`);
-      if (lv) { $("cs-perf").textContent = lvName(lv); setEmblem(pfEmb, reformSpec(lv)); V.perfKey = lv.key; }
+      nameMap();
+      if (lv) { namePerf(lv, D.dp); setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); V.perfKey = lv.key; }
       setVerdict(o.acc, r.sub);
       land(pfWrap);
     });
@@ -1144,7 +1202,7 @@
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id); }
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy); }
     else splash.leave();
   }
 
@@ -1154,7 +1212,7 @@
     if (!P || P.finShown || V.phase !== "summary") return;
     P.finShown = true;
     if (root.dataset.resultFx === "off") return;      // the view itself already says how it went
-    const o = overall(), [ct, ok] = clearType(o.acc), lv = D.reform ? perfLevel(o.acc, o.n) : null;
+    const o = overall(), [ct, ok] = clearType(o.acc), lv = D.reform ? perfLevel(o.v1, o.n) : null;
     const r = courseResult(o.acc), nz = pauseCount();
     $("fin-k").innerHTML = `${$("cs-name").textContent} · <span class="${r.cls}">${r.word}</span>`;
     const v = $("fin-v"); v.textContent = ct; v.className = ok ? "cx-grad" : "bad";
@@ -1170,11 +1228,11 @@
         return `<div class="fr" ${delay}><span class="s">${lab}</span><span>—</span><span class="c">NOT TRACKED</span><span class="cx-emb"></span><span class="pl"></span></div>`;
       }
       const [t, okk] = clearType(s.acc);
-      const pl = D.reform ? lvName(perfLevel(s.acc, s.n, k)) : "";
+      const pl = D.reform ? lvName(perfLevel(s.v1, s.n, k)) : "";
       return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${two(s.acc)}%</span>` +
         `<span class="c ${okk ? "ok" : "bad"}">${t}</span><span class="cx-emb" id="fe${k}"></span><span class="pl">${pl}</span></div>`;
     }).join("");
-    P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.acc, s.n, k))); });
+    P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.v1, s.n, k))); });
     fin.classList.remove("show"); void fin.offsetWidth; fin.classList.add("show");
     fin.removeAttribute("aria-hidden");
     setTimeout(() => land(finWrap), 120);
@@ -1238,6 +1296,7 @@
   window.__danSkinPlay = (p) => {
     if (!p) return;
     const state = Number(p.game_state) || 0;
+    if (p.hits) how = { best: Number(p.max_weight) || 300, cut: !!p.lazer };
     followResult(p);
     beatGrid.report(p);
     preview = !!p.preview;
@@ -1309,16 +1368,19 @@
     if (V.accStage !== k) { V.accShown = V.accTarget; V.accStage = k; }
     if (!D.reform || ground(k, P.ms) === null) return;
     // far under 90 % the level would say nothing: the map's own stays (as on the results)
-    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.acc, a.n, k, P.ms), now = performance.now();
+    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.v1, a.n, k, P.ms), now = performance.now();
     if (lv.key !== V.perfKey) {
       // the shown level follows once the estimate has been elsewhere for 0.7 s
       if (!V.candSince) V.candSince = now;
       else if (now - V.candSince > 700) {
         V.perfKey = lv.key; V.candSince = 0;
-        setEmblem(pfEmb, reformSpec(low ? courseLevel() : lv)); $("cs-perf").textContent = low ? (P.et ? "TOO LOW TO TELL" : "UNDER 90%") : lvName(lv); pop(pfWrap);
+        setEmblem(pfEmb, { ...reformSpec(low ? courseLevel() : lv), q: -1 }); pop(pfWrap);
         if (Ai.on && !still()) { Ai.noise(pfEmb, 0, 1); Ai.noise(pfEmb, 1, 300); }
       }
     } else V.candSince = 0;
+    // the name goes with its emblem; how far it is from the map moves with every report
+    if (V.perfKey === "low") namePerf(null, 0, P.et ? "TOO LOW" : "UNDER 90%");
+    else if (lv.key === V.perfKey) namePerf(lv, ownDan(k) || D.dp);
   }
 
   function renderCourse(now, ms) {
@@ -1344,7 +1406,7 @@
     put($("cs-tag"), `${stopped ? `<span class="pz blink">${Ai.on ? "&gt; STOPPED" : "PAUSED"}</span>` : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);
     put($("cs-time"), V.phase === "summary" ? "" : left(ms));
     if (V.phase === "live" || V.phase === "ready") {
-      V.accShown += (V.accTarget - V.accShown) * 0.18;
+      V.accShown = Math.abs(V.accTarget - V.accShown) < 0.004 ? V.accTarget : V.accShown + (V.accTarget - V.accShown) * 0.18;
       if (a.n === 0) V.accShown = 0;
       put($("cs-acc"), `${two(V.accShown)}<small>%</small>`);
       if (a.n && P.et && single()) setGrade(P.et);
@@ -1470,7 +1532,7 @@
     return on;
   }
   function applyPulse() {
-    const k = kick * (canAnimateNow() ? 1 : 0.3), wrap = courseOn ? pfWrap : nmWrap;
+    const k = kick * (canAnimateNow() ? 1 : 0.3), wrap = courseOn ? (hud.classList.contains("no-perf") ? mpWrap : pfWrap) : nmWrap;
     // the tail of a pulse moves hundredths of a pixel and less than one level of
     // colour a frame: drawn again once that adds up to something
     const step = Math.round(k / 0.008), look = `${step}|${courseOn}|${beatOn()}|${window.BeatGrid.bgPower()}`;

@@ -222,8 +222,6 @@
         <!-- Dan name — gradient text driven by --dan-gradient-anim -->
         <div class="rank-name" id="danName">—</div>
 
-        <!-- Signicial mode icon (hidden by default, JS toggles) -->
-        <img id="danImage" class="signicial-icon" style="display:none;" src="" alt="" />
 
         <!-- Sublevel: 5 bars + text label -->
         <div class="sublevel-row">
@@ -251,7 +249,6 @@
         <!-- Intensity bar (off-screen — ring replaces it for this skin) -->
         <div id="intensityBar" style="display:none;">
           <div id="intensityThumb" style="display:none;"></div>
-          <div id="intensityFill2" style="display:none;"></div>
         </div>
 
         <!-- ── Expandable Stats Drawer ─────────────────────────────
@@ -398,10 +395,6 @@
   <script src="../look-options.js"></script>
   <script src="../overlay.js"></script>
 
-  <!-- Export Chart Hidden Canvas (JS compatibility) -->
-  <div id="exportChartContainer" style="display:none;position:absolute;left:-9999px;top:-9999px;">
-    <canvas id="exportCanvas" width="1800" height="980"></canvas>
-  </div>
 
 </body>
 </html>

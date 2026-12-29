@@ -12,19 +12,17 @@ Emits:
   - MUSIC_TIME  : Live playback / preview position for real-time density graphs.
 """
 
-import json
 import logging
 import os
 import re
 import sys
-import threading
 import time
 from pathlib import Path
 
 from events import (
     HITS_WANTED, MAP_CHANGED, MUSIC_TIME, OVERLAY_STATE,
 )
-from contracts import MapInfo, STATE_IDLE, STATE_ANALYZING, STATE_WAITING_TOSU
+from contracts import MapInfo, STATE_WAITING_TOSU
 import map_format
 
 logger = logging.getLogger(__name__)

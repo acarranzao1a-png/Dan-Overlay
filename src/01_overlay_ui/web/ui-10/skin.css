@@ -37,15 +37,6 @@ body {
   overflow: hidden;
 }
 
-/* Modos Chroma OBS */
-body.stage-chroma, body.chroma-mode {
-  background-color: #00ff00 !important;
-}
-body.stage-chroma .p3-island, body.chroma-mode .p3-island {
-  box-shadow: none !important;
-  filter: none !important;
-}
-
 /* OVERLAY CONTAINER */
 #overlay {
   width: 100%;

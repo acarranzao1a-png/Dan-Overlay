@@ -140,9 +140,6 @@ canvas#bg-canvas {
 .sunny-lazer-hud .map-title-track.is-marquee .map-title {
   max-width: none; overflow: visible;
 }
-.map-title .diff-tag {
-  color: var(--star-accent); font-weight: 900; transition: color 0.5s ease;
-}
 
 .mode-badge {
   background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);

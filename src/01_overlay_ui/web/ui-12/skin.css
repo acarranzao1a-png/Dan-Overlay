@@ -37,15 +37,6 @@ body {
   overflow: hidden;
 }
 
-/* Modos Chroma OBS */
-body.stage-chroma, body.chroma-mode {
-  background-color: #00ff00 !important;
-}
-body.stage-chroma .p5-hud, body.chroma-mode .p5-hud {
-  box-shadow: none !important;
-  filter: none !important;
-}
-
 /* OVERLAY CONTAINER */
 #overlay {
   width: 100%;
@@ -136,7 +127,7 @@ body.stage-chroma .p5-hud, body.chroma-mode .p5-hud {
 .p5-sym-huge {
   font-family: 'Montserrat', sans-serif;
   font-size: 42px; font-weight: 900; line-height: 0.9; letter-spacing: -2px;
-  margin-top: 8px;
+  margin-top: 8px; white-space: nowrap;
 }
 
 /* Celda B: Headline del Dan + Barcode Tier */

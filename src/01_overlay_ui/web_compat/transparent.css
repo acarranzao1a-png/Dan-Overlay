@@ -39,14 +39,6 @@ html.compat-transparent .p3-container {
   background: none !important;
 }
 
-/* chroma-key green must never win over transparency */
-html.compat-transparent body.stage-chroma,
-html.compat-transparent body.chroma-mode {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-}
-
 /* ── level 2: text only ───────────────────────────────────────────────────── */
 
 html.compat-transparent-text .p2-bar,          /* 5  Broadcast Bar */
@@ -71,17 +63,7 @@ html.compat-transparent-text .p5-cell-sym,
 html.compat-transparent-text .p5-cell-dan,
 html.compat-transparent-text .p5-cell-dp,
 html.compat-transparent-text .p5-ticker-strip,
-html.compat-transparent-text .p5-tcell,
-html.compat-transparent-text body.stage-chroma .p3-island,
-html.compat-transparent-text body.chroma-mode .p3-island,
-html.compat-transparent-text body.stage-chroma .p3-orb-inner,
-html.compat-transparent-text body.chroma-mode .p3-orb-inner,
-html.compat-transparent-text body.stage-chroma .p4-blade-wrap,
-html.compat-transparent-text body.chroma-mode .p4-blade-wrap,
-html.compat-transparent-text body.stage-chroma .p4-gauge-dial,
-html.compat-transparent-text body.chroma-mode .p4-gauge-dial,
-html.compat-transparent-text body.stage-chroma .p5-hud,
-html.compat-transparent-text body.chroma-mode .p5-hud {
+html.compat-transparent-text .p5-tcell {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;

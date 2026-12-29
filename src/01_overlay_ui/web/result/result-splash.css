@@ -84,7 +84,8 @@
 .rs-glow { position: absolute; inset: -40%; border-radius: 50%; opacity: 0.3; background: radial-gradient(closest-side, color-mix(in srgb, var(--a) 55%, transparent), transparent); }
 .rs-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--a); opacity: 0; }
 .rs-emb { position: absolute; inset: 0; display: grid; place-items: center; }
-.rs-emb img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.5)); }
+.rs-emb { --w: min(calc(var(--e) * var(--ar, 1)), 112px); }          /* a wide LN name sticks out on both sides */
+.rs-emb img { width: var(--w); height: 100%; margin: 0 calc((var(--e) - var(--w)) / 2); object-fit: contain; display: block; filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.5)); }
 .rs-you.moving .rs-emb { filter: blur(1px) brightness(1.2); opacity: 0.85; }
 .rs-you.moving .rs-dan, .rs-you.moving .rs-sub { opacity: 0.45; }
 .rs-dan {
@@ -105,7 +106,7 @@
 .rs-marks {
   position: absolute;
   top: -4%;
-  right: -20%;
+  right: calc(-20% + (var(--e) - var(--w)) / 2);
   display: flex;
   gap: calc(var(--e) * 0.07);
   transform: skewX(-12deg);

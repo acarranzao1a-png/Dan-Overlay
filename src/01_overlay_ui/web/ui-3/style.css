@@ -23,6 +23,8 @@
 }
 
 /* ── Greek letter watermark ──────────────────────────────────── */
+/* LN names of two or three characters: wider than tall */
+#danGreekBg:is([src*="ln-11"], [src*="ln-12"], [src*="ln-16"]) { width: calc(var(--logo-size, 240px) * 1.5); }
 .g3-greek-bg {
   position:       absolute;
   left:           50%;

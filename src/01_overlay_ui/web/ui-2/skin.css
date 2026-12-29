@@ -45,6 +45,11 @@
   z-index:        2;
 }
 
+/* LN names of two or three characters: wider than tall */
+.c2-greek-bg:is([src*="ln-11"], [src*="ln-12"], [src*="ln-16"]) {
+  width: calc(var(--logo-size, 300px) * 1.35);
+}
+
 .c2-greek-bg[src=""] {
   opacity: 0;
 }

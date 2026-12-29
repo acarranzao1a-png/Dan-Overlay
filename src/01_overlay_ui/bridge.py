@@ -449,6 +449,8 @@ class OverlayBridge:
             "marks": self._marks.feed(data),
             "lazer": bool(data.get("lazer", False)),
             "score_v2": bool(data.get("score_v2", data.get("lazer", False))),
+            # what a rainbow 300 is worth in the game's own percentage: 300, or 305 (ScoreV2, lazer)
+            "max_weight": data.get("max_weight", 300),
             "results_ready": data.get("results_ready", True),
             "result_id": data.get("result_id", ""),
             # osu!: the play is paused now, and the song times it was paused at
@@ -461,7 +463,8 @@ class OverlayBridge:
             # ... and on its results, the grade the game gives and the judge it was counted with
             "grade": data.get("grade", ""),
             "judge": data.get("judge", 0),
-            # Etterna's percentage of the play in progress, and what its hits are worth in osu!
+            # Etterna's percentage of the play in progress.  And the play as ScoreV1 reads it,
+            # in any game: the dan it was played at goes by it
             "wife": data.get("wife"),
             "osu_accuracy": data.get("osu_accuracy"),
         })

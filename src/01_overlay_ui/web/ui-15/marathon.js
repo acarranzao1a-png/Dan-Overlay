@@ -48,42 +48,46 @@
     const later = (ms, fn) => { const my = turn; setTimeout(() => { if (my === turn) fn(); }, quick() ? 0 : ms); };
 
     // ── the play: judgements -> accuracy of each song and of all ─────────────
-    const worth = (w, n) => (n > 0 ? (w / (300 * n)) * 100 : 0);
-    const two = (v) => v.toFixed(2);
-    const ends = () => { let c = 0; return stages().map((s) => (c += P.v2 ? s.n_lazer : s.n)); };
-    function newPlay(v2, N = 0, W = 0) {
-      P = { v2: !!v2, N, W, ms: 0, over: false, game: 0, results: false, st: stages().map(() => ({ n0: 0, w0: 0, done: false, unknown: false, acc: 0, at: -1e9 })) };
+    // as the game shows it (`how`: what a rainbow 300 is worth, and whether it cuts the
+    // decimals);  v1: as ScoreV1, for the dan it was played at
+    let how = { best: 300, cut: false };
+    const worth = (w, n, g) => L.accOf(w, n, g, how.best), v1 = (w, n) => L.accOf(w, n);
+    const two = (v) => L.shown(v, how.cut);
+    const notesOf = (s) => (P.v2 ? s.n_lazer : s.n);
+    const ends = () => { let c = 0; return stages().map((s) => (c += notesOf(s))); };
+    function newPlay(v2, N = 0, W = 0, R = 0) {
+      P = { v2: !!v2, N, W, R, ms: 0, over: false, game: 0, results: false, st: stages().map(() => ({ n0: 0, w0: 0, g0: 0, done: false, unknown: false, acc: 0, v1: 0, at: -1e9 })) };
       // joined late: the songs that are over cannot be told apart
       const B = ends();
       let k = 0;
       while (N > 0 && k < B.length - 1 && N >= B[k]) { P.st[k].done = P.st[k].unknown = true; k++; }
-      if (N > 0 && P.st[k]) { P.st[k].n0 = N; P.st[k].w0 = W; P.st[k].late = N - (k ? B[k - 1] : 0) > 40; }
-      shown = target = worth(W, N);
+      if (N > 0 && P.st[k]) { P.st[k].n0 = N; P.st[k].w0 = W; P.st[k].g0 = R; P.st[k].late = N - (k ? B[k - 1] : 0) > 40; }
+      shown = target = worth(W, N, R);
       if (phase === 2) { turn++; clear(); phase = 0; enter(); }                          // played again from the results
     }
     // marks: the counts at the end of each song, kept by the program (stage_marks.py)
     function count(h, v2, ms, ended, marks) {
       const n = (k) => Number(h[k]) || 0, N = n("geki") + n("300") + n("katu") + n("100") + n("50") + n("0");
-      const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50");
+      const W = 300 * (n("geki") + n("300")) + 200 * n("katu") + 100 * n("100") + 50 * n("50"), R = n("geki");
       // a retry starts the counts again, and the song with them; an empty score on the way to the results is the same play
       if (P ? N < P.N && (ended || ms > P.ms - 50) : ended) return;
-      if (!P) newPlay(v2, N, W); else if (N < P.N) newPlay(v2);
-      Object.assign(P, { v2: !!v2, N, W, ms });
+      if (!P) newPlay(v2, N, W, R); else if (N < P.N) newPlay(v2);
+      Object.assign(P, { v2: !!v2, N, W, R, ms });
       const B = ends();
       for (let k = P.st.findIndex((s) => !s.done); k >= 0 && k < B.length && N >= B[k]; k++) {
         const s = P.st[k], next = P.st[k + 1];
         s.done = true; s.at = performance.now(); s.n = N - s.n0;
         if (next && phase === 1) traceRing(k);
-        if (s.late || (N - B[k] > 40 && next)) s.unknown = true; else s.acc = worth(W - s.w0, N - s.n0);
-        if (next) { next.n0 = N; next.w0 = W; next.late = N - B[k] > 40; }
+        if (s.late || (N - B[k] > 40 && next)) s.unknown = true; else { s.acc = worth(W - s.w0, N - s.n0, R - s.g0); s.v1 = v1(W - s.w0, N - s.n0); }
+        if (next) { next.n0 = N; next.w0 = W; next.g0 = R; next.late = N - B[k] > 40; }
       }
-      if (P.st.some((s) => s.unknown || s.late)) L.fillStages(P.st, marks);
-      target = worth(W, N);
+      if (P.st.some((s) => s.unknown || s.late)) L.fillStages(P.st, marks, how.best);
+      target = worth(W, N, R);
     }
     function over() {                                       // the last note was played, or the game shows the results
       if (!P || P.over || phase !== 1) return;
       P.over = true;
-      for (const s of P.st) if (!s.done) { s.done = true; if (P.N > s.n0 && !s.late && s === P.st.find((x) => x.last)) s.acc = worth(P.W - s.w0, P.N - s.n0); else s.unknown = true; }
+      for (const s of P.st) if (!s.done) { s.done = true; if (P.N > s.n0 && !s.late && s === P.st.find((x) => x.last)) { s.acc = worth(P.W - s.w0, P.N - s.n0, P.R - s.g0); s.v1 = v1(P.W - s.w0, P.N - s.n0); } else s.unknown = true; }
       if (document.documentElement.dataset.resultFx !== "off") later(P.results ? 250 : 800, finale);
     }
 
@@ -227,7 +231,7 @@
       if (o.ai() && !quick()) { t0 += 1000; later(940, () => traceRing(-1)); }
       if (my === turn) o.wake();
     }
-    const said = () => two(P.game || worth(P.W, P.N));
+    const said = () => two(P.game || worth(P.W, P.N, P.R));
     function setTotal() {
       if (totalWord) totalWord.el.remove();
       still = said();
@@ -246,13 +250,13 @@
         const at = box("m-row", list), num = flat(String(k + 1), "no"), val = flat(s.unknown ? "—" : two(s.acc)), bad = !s.unknown && s.acc < CLEAR, y = G.Y - half + k * G.step;
         at.style.left = px(G.listX); at.style.top = px(y); at.append(num, val); if (bad) at.classList.add("bad");
         if (!s.unknown && d().course && d().dp) {           // the dan each song was played at, from its own
-          const im = new Image(); im.src = o.icon(L.playedAt(own[k] || d().dp, s.acc, s.n).i); im.className = "m-dan"; at.append(im);
+          const im = new Image(); im.src = o.icon(L.playedOut(own[k] || d().dp, s.v1, s.n, notesOf(stages()[k])).i); im.className = "m-dan"; at.append(im);
         }
         return { num, val, bad, y, at };
       });
       if (d().course && d().dp && P.N) {
-        const e = box("m-at m-lvl", layer), all = P.game || worth(P.W, P.N); e.style.left = px(x); e.style.top = px(G.Y + h / 2 + 5.4 * G.U);
-        e.append(flat(all >= 90 ? `PLAYED AT ${L.lvName(L.playedAt(d().dp, all, P.N))}` : "UNDER 90%"));
+        const e = box("m-at m-lvl", layer), all = P.game || worth(P.W, P.N, P.R); e.style.left = px(x); e.style.top = px(G.Y + h / 2 + 5.4 * G.U);
+        e.append(flat(all >= 90 ? `PLAYED AT ${L.lvName(L.playedOut(d().dp, v1(P.W, P.N), P.N, ends().pop()))}` : "UNDER 90%"));
       }
     }
     function finale() {
@@ -331,6 +335,7 @@
       songs(p) { own = p.own || []; void toSong(); },
       report(p) {
         const state = Number(p.game_state) || 0;
+        if (p.hits) how = { best: Number(p.max_weight) || 300, cut: !!p.lazer };
         if (o.ai()) halt(state === 2 && !!p.paused && phase === 1);
         if (!course || !course.marathon) { P = null; if (phase) leave(); return; }
         if (state === 2) {

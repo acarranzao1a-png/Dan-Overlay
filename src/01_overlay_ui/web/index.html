@@ -327,7 +327,6 @@
             <span class="chart-family" id="chartFamily"></span>
             <div class="dan-identity">
               <span class="dan-name" id="danName">—</span>
-              <img id="danImage" class="signicial-icon" style="display: none;" src="" alt="" />
               <span class="dan-sub" id="danSub">Sublevel</span>
             </div>
             <div class="dan-dp-row" id="danDpRow">
@@ -370,10 +369,6 @@
 
     <div class="toast" id="toast"></div>
 
-    <!-- ── Hidden container for export chart (Canvas-only render) ── -->
-    <div id="exportChartContainer" style="display:none; position:absolute; left:0; top:0; width:1800px; height:980px; overflow:hidden;">
-      <canvas id="exportCanvas" width="1800" height="980" style="position:absolute; left:0; top:0;"></canvas>
-    </div>
 
     <!-- ── Settings / Config panel (right-click to open) ─────── -->
     <div class="cfg-overlay" id="cfgOverlay" aria-hidden="true">
@@ -494,10 +489,6 @@
 
   </main>
 
-  <!-- Hidden off-screen canvas for chart PNG export (G key) -->
-  <div id="exportChartContainer" style="display:none;position:absolute;left:-9999px;top:-9999px;">
-    <canvas id="exportCanvas" width="1800" height="980"></canvas>
-  </div>
 
   <script src="look-options.js"></script>
   <script src="overlay.js"></script>

@@ -5,6 +5,7 @@
  *   passing(category, seed)  which grey emblems of ghosts.webp go by in a mode
  *   set(category)            the same, in order
  *   ghosts()                 that sheet, one grey emblem at a time
+ *   shape(url)               how wide an emblem is, for its height
  *   filtered(canvas, im, f, room)  a picture with a filter, worked out once
  *   timing(o)                when it starts, aims, lands and ends
  *   readout(o)               numbers that count, over the page's own
@@ -33,6 +34,10 @@
     const m = /([a-z]+)(?:-(\d+))?\.webp$/.exec(String(url || ""));
     return !m ? -1 : m[2] ? +m[2] - 1 : TIERS.indexOf(m[1]);
   }
+  // The names of the LN courses with two or three characters are wider than tall, and
+  // the place of the emblem has to be so before its picture is there
+  const WIDE = { "ln-11": 2.827, "ln-12": 2.819, "ln-16": 1.958 };
+  const shape = (url) => WIDE[(/([^/]+)\.webp$/.exec(String(url || "")) || [])[1]] || 1;
   const CELL = 240;                                          // of the sheet, in pixels
   function ghosts() {
     const N = 160, made = new Map();
@@ -79,12 +84,12 @@
   // the blur has where to end.  In the style sheet the same filter is worked out again
   // in every frame that the emblem moves
   function filtered(cv, im, filter, room) {
-    const n = 150, m = n / room;
-    cv.width = cv.height = n;                                // (and empty)
+    const n = 150, m = n / room, wide = im ? shape(im.src) : 1;
+    cv.width = Math.round(n * wide); cv.height = n;                                // (and empty)
     if (!im || !im.complete || !im.naturalWidth) return;
-    const c = cv.getContext("2d", { willReadFrequently: true }), r = Math.min(m / im.naturalWidth, m / im.naturalHeight), w = im.naturalWidth * r, h = im.naturalHeight * r;
+    const c = cv.getContext("2d", { willReadFrequently: true }), r = Math.min((m * wide) / im.naturalWidth, m / im.naturalHeight), w = im.naturalWidth * r, h = im.naturalHeight * r;
     c.filter = filter;
-    try { c.drawImage(im, (n - w) / 2, (n - h) / 2, w, h); } catch (_) { }
+    try { c.drawImage(im, (cv.width - w) / 2, (n - h) / 2, w, h); } catch (_) { }
   }
 
   // ── when ─────────────────────────────────────────────────────────────────
@@ -155,6 +160,9 @@
       if (n[2] === ":") return { v: 0, say: (v) => `${Math.floor(v / 60)}:${String(Math.round(v) % 60).padStart(2, "0")}` };
       return { v: /\d/.test(n[1]) ? parseFloat(n[0]) : 0, say: (v) => a + Math.max(0, v).toFixed(dec) + z };
     }
+    // what the page writes is a new node, even when it is the same number that was passing by:
+    // comparing the texts, that one was taken for ours and the old number came back at the end
+    const ours = (q) => q.el.firstChild === q.wrote;
     const readAs = (el, text) => { const r = read(text), say = form && form(el); return r && say ? { ...r, say } : r; };
     return {
       begin() {
@@ -162,24 +170,25 @@
         for (const el of els) {
           if (!el || !el.offsetParent || (skip && skip(el))) continue;
           const was = old.find((q) => q.el === el), r = readAs(el, el.textContent);
-          if (r) on.push({ el, i: on.length, v0: r.v, say: r.say, goal: null, text: was ? was.text : el.textContent, wrote: el.textContent });
+          if (r) on.push({ el, i: on.length, v0: r.v, say: r.say, goal: null, text: was ? was.text : el.textContent, wrote: el.firstChild });
         }
       },
       each(fn, now) {
         // one that the page took for itself meanwhile (LEFT, when a play starts): it is written
         // again and again, and each time was a new number to count up to, without an end
         if (skip && on.some((q) => skip(q.el))) {
-          for (const q of on) if (skip(q.el)) { if (q.el.textContent === q.wrote) q.el.textContent = q.text; q.el.style.opacity = ""; }
+          for (const q of on) if (skip(q.el)) { if (ours(q)) q.el.textContent = q.text; q.el.style.opacity = ""; }
           on = on.filter((q) => !skip(q.el));
         }
         for (const q of on) {
           const t = q.el.textContent;
-          if (t !== q.wrote) { const r = readAs(q.el, t); q.text = t; q.goal = r && /\d/.test(t) ? r.v : null; q.at = now; if (r) q.say = r.say; }      // the page's new one
-          q.now = fn(q); q.wrote = q.say(q.now);
-          if (t !== q.wrote) q.el.textContent = q.wrote;
+          if (!ours(q)) { const r = readAs(q.el, t); q.text = t; q.goal = r && /\d/.test(t) ? r.v : null; q.at = now; if (r) q.say = r.say; }      // the page's new one
+          q.now = fn(q); const say = q.say(q.now);
+          if (t !== say) q.el.textContent = say;
+          q.wrote = q.el.firstChild;
         }
       },
-      end() { for (const q of on) if (q.el.textContent === q.wrote) q.el.textContent = q.text; on = []; },
+      end() { for (const q of on) if (ours(q)) q.el.textContent = q.text; on = []; },
     };
   }
 
@@ -327,5 +336,5 @@
     };
   }
 
-  root.Calc = { passing, set: setOf, place, ghosts, filtered, timing, readout, letters, lines, card, fns: { clamp, lerp, part, smooth, outExpo, inOut, outBack } };
+  root.Calc = { passing, set: setOf, place, shape, ghosts, filtered, timing, readout, letters, lines, card, fns: { clamp, lerp, part, smooth, outExpo, inOut, outBack } };
 })(window);

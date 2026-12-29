@@ -12,8 +12,6 @@ Supports:
   - 4K dance-single note extraction (1=tap, 2=hold start, 4=roll start).
 """
 
-import math
-import os
 import re
 from pathlib import Path
 
@@ -117,44 +115,6 @@ def _parse_measure_rows(note_data: str) -> list[tuple[float, str]]:
         measure_start_beat += 4.0
 
     return rows
-
-
-def _beat_to_seconds(beat: float, bpms: list[tuple[float, float]],
-                     stops: list[tuple[float, float]],
-                     delays: list[tuple[float, float]],
-                     offset: float) -> float:
-    """Calculate exact timestamp in seconds for a given beat in StepMania timing."""
-    if not bpms:
-        current_time = -offset
-        current_bpm = 120.0
-    else:
-        current_time = -offset
-        current_beat = 0.0
-        current_bpm = bpms[0][1]
-
-        for change_beat, new_bpm in bpms:
-            if change_beat <= 0:
-                current_bpm = new_bpm
-                continue
-            if change_beat >= beat:
-                break
-            beat_delta = change_beat - current_beat
-            current_time += (beat_delta * 60.0 / current_bpm) if current_bpm > 0 else 0.0
-            current_beat = change_beat
-            current_bpm = new_bpm
-
-        remaining_beats = beat - current_beat
-        current_time += (remaining_beats * 60.0 / current_bpm) if current_bpm > 0 else 0.0
-
-    for stop_beat, duration in stops:
-        if stop_beat < beat:
-            current_time += duration
-
-    for delay_beat, duration in delays:
-        if delay_beat <= beat:
-            current_time += duration
-
-    return current_time
 
 
 def _song_clock(bpms: list[tuple[float, float]], stops: list[tuple[float, float]],

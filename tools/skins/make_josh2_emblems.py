@@ -1,12 +1,12 @@
 """Render the emblems of Josh type shit v2 (ui-15), which fill a stream.
 
 The other skins show them small (240 px); here one is as tall as three quarters
-of a 1080p picture, so the numerals are drawn again at that size and the Greek
-letters come from the large originals (web/images).
+of a 1080p picture, so the numerals are drawn again at that size.  The Greek
+letters are of make_greek_emblems.py.
 
     python tools/skins/make_josh2_emblems.py
 
-Output, in web/ui-15/emblems: 1.webp ... 20.webp (1st Dan ... Kappa, 640 px,
+Output, in web/ui-15/emblems: 1.webp ... 10.webp (1st ... 10th Dan, 640 px,
 square, centred, with a margin).  make_mode_emblems.py --sheet joins them for
 the calculation.
 """
@@ -19,7 +19,6 @@ from make_dan_emblems import default_font, render
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "..", "src", "01_overlay_ui", "web")
 OUT = os.path.join(WEB, "ui-15", "emblems")
-GREEK = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa"]
 SIZE, FILL = 640, 0.92
 
 
@@ -44,14 +43,12 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     font = default_font()
     total = 0
-    for i in range(20):
-        src = render(i + 1, font, 800) if i < 10 else \
-            Image.open(os.path.join(WEB, "images", f"{i + 1}-{GREEK[i - 10]}.png")).convert("RGBA")
-        img = square(src)
+    for i in range(10):
+        img = square(render(i + 1, font, 800))
         path = os.path.join(OUT, f"{i + 1}.webp")
         img.save(path, quality=86, method=6)
         total += os.path.getsize(path)
-    print(f"20 emblems {total // 1024} KB")
+    print(f"10 emblems {total // 1024} KB")
 
 
 if __name__ == "__main__":

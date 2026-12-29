@@ -17,7 +17,7 @@
  *     pauses: how many times the play was paused (Course); left out: not shown
  *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
  *   splash.dan({ map, dan, mod })   the dan a result was waiting for (or there is none)
- *   splash.update(acc, id)   the results screen corrected the accuracy
+ *   splash.update(acc, id, even)   the results screen corrected the accuracy
  *   splash.leave()       the player left the results screen
  *   splash.hide()        another play or another map
  */
@@ -61,6 +61,7 @@
     function paint(box, spec) {
       box.style.setProperty("--a", spec.look.a);
       box.style.setProperty("--stops", spec.look.stops);
+      box.style.setProperty("--ar", root.Calc ? root.Calc.shape(spec.img) : 1);
       const kinds = spec.q >= 0 ? L.QUINT[spec.q][2] : [];
       const e = box.querySelector(".rs-emb");
       e.dataset.fx = spec.look.fx || "shine";
@@ -117,8 +118,9 @@
       requestAnimationFrame(tick);
     }
     const perf = () => document.documentElement.dataset.resultPerf !== "off";      // Settings > Estimated Performance
-    // (Etterna: what the same hits are worth in osu!, r.even; its own percentage is stricter)
-    const worth = (r) => (r.grade ? r.even || 0 : r.acc);
+    // (r.even: the same hits as ScoreV1 reads them; the percentage of Etterna is stricter, and
+    // osu!lazer's and ScoreV2's some tenths lower)
+    const worth = (r) => r.even || (r.grade ? 0 : r.acc);
     const levelOf = (r) => (perf() && r.map && r.map.reform && r.map.dp > 0 && !r.failed && worth(r) >= MIN_ACC ? L.playedAt(r.map.dp, worth(r)) : null);
     const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS.find((t) => r.acc >= t[0]));
     function writeWord(r) {
@@ -205,9 +207,10 @@
       later(end, 900 + steps * 130);
     }
 
-    function update(acc, id) {
+    function update(acc, id, even) {
       if (cur && id && cur.id && id !== cur.id) { hide(); return; }        // another score was opened: it brings its own
       if (cur && id) cur.id = id;
+      if (cur && even > 0 && !cur.grade) cur.even = even;
       if (!cur || !(acc > 0) || Math.abs(acc - cur.acc) < 0.005 || cur.failed || cur.grade) return;
       const late = performance.now() - shownAt > 1000, had = !you.hidden;
       cur.acc = acc;

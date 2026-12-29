@@ -14,17 +14,18 @@ FAR = 40            # judgements: a report this late does not say how the stage 
 SAME_PLAY_S = 10.0  # counts that come back within this were never a new play
 
 
-def totals(hits: dict) -> tuple[int, int]:
-    """Judgements so far, and what they are worth as ScoreV1 counts them."""
+def totals(hits: dict) -> tuple[int, int, int]:
+    """Judgements so far, what they are worth as ScoreV1 counts them, and how many are
+    rainbow 300s (worth more in ScoreV2 and osu!lazer)."""
     n = {k: int(hits.get(k, 0) or 0) for k in ("geki", "300", "katu", "100", "50", "0")}
-    return sum(n.values()), 300 * (n["geki"] + n["300"]) + 200 * n["katu"] + 100 * n["100"] + 50 * n["50"]
+    return sum(n.values()), 300 * (n["geki"] + n["300"]) + 200 * n["katu"] + 100 * n["100"] + 50 * n["50"], n["geki"]
 
 
 class _Play:
     def __init__(self, stages: int):
         self.n = self.w = 0
         self.ms = -1e9
-        self.marks: list = [None] * stages      # [judgements, worth], or False: it was not seen
+        self.marks: list = [None] * stages      # [judgements, worth, rainbows], or False: it was not seen
 
 
 class StageMarks:
@@ -61,7 +62,7 @@ class StageMarks:
         marks = self._play.marks
         return [m or None for m in marks] if any(marks) else None
 
-    def _count(self, n, w, ms, ended, ends):
+    def _count(self, n, w, best, ms, ended, ends):
         play = self._play
         if ended:                                       # its results; or another score, opened from the menu
             if not 0 <= n - play.n <= FAR:
@@ -80,7 +81,7 @@ class StageMarks:
             if n < end:
                 break
             if play.marks[k] is None:
-                play.marks[k] = [n, w] if n - end <= FAR else False
+                play.marks[k] = [n, w, best] if n - end <= FAR else False
         play.n, play.w = n, w
         if not ended:
             play.ms = ms

@@ -340,17 +340,3 @@ def parsear_osu_v2(
         raise ValueError("Parser strict mode: se detectaron warnings")
 
     return out
-
-
-def parsear_osu(ruta_archivo):
-    """Legacy API: returns (notes, bpm)."""
-    parsed = parsear_osu_v2(
-        ruta_archivo,
-        output_keycount=4,
-        include_ln_tails=True,
-        enforce_mode_mania=False,
-        enforce_keycount=None,
-        row_tolerance_ms=0,
-        strict=False,
-    )
-    return parsed["notes"], parsed["bpm"]

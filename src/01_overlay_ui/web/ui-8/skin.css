@@ -233,7 +233,6 @@ canvas#bg-canvas {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 538px;
   text-shadow: 0 1px 4px rgba(0,0,0,0.9);
 }
-.map-title .diff-tag { color: var(--c1); font-weight: 800; }
 
 .map-stats-row {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px;   /* one row, with the QSR or without */

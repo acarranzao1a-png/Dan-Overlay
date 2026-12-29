@@ -15,7 +15,6 @@ Design notes:
   quiet passages draw smaller bars (not full-height noise).
 """
 
-import io
 import json
 import mmap
 import os

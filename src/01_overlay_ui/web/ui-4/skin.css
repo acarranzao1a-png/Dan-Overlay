@@ -120,7 +120,6 @@ body {
 /* Card content elements on top of the background and scrim */
 .ring-wrapper,
 .rank-name,
-.signicial-icon,
 .sublevel-row,
 .expanded-drawer {
   position: relative;
@@ -253,13 +252,6 @@ body {
 @keyframes gradientPan {
   0%   { background-position: 0% center; }
   100% { background-position: 200% center; }
-}
-
-/* Signicial mode replaces text with icon */
-.signicial-icon {
-  width: 120px;
-  height: auto;
-  margin: 4px 0;
 }
 
 /* ================================================================

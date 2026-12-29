@@ -86,6 +86,9 @@
   const text = $("jt-text"), msdEl = $("jt-msd"), nameEl = $("jt-name"), tierEl = $("jt-tier");
   const px = (v) => v.toFixed(2) + "px";
   const emblemSize = () => 80 * U * S.logo;
+  // An emblem is a square.  A wide LN name goes whole in the middle of a larger one, so
+  // that it is as tall as the others, up to the width of the name over it
+  const spread = (em = shownEmblem) => (em && em.wide ? Math.max(1, Math.min(em.wide, (0.7 * W) / emblemSize())) : 1);
 
   function measure() {
     W = Math.max(1, hud.clientWidth); H = Math.max(1, hud.clientHeight); D = Math.min(3, window.devicePixelRatio || 1);
@@ -95,7 +98,7 @@
     T = U * Math.min(1, 94 / tall);
     hud.style.setProperty("--tm", px(T * S.msd)); hud.style.setProperty("--tt", px(T * S.tier));
     const e = emblemSize(), h = e * 1.5;
-    emb.style.width = emb.style.height = px(e); emb.style.left = emb.style.top = px(-e / 2); emb.style.marginTop = px(-1.2 * U);
+    fitEmblem(); emb.style.marginTop = px(-1.2 * U);
     halo.style.width = halo.style.height = px(h); halo.style.left = halo.style.top = px(-h / 2);
     ring.style.width = ring.style.height = px(e); ring.style.left = ring.style.top = px(-e / 2);
     for (let i = 1; i <= 3; i++) $(`jt-b${i}`).setAttribute("stdDeviation", `0 ${(i * 0.055 * 9.4 * T * S.msd * 0.95).toFixed(2)}`);
@@ -167,10 +170,18 @@
     const o = big.getContext("2d"); o.globalAlpha = 0.6; o.drawImage(cv, 0, 0);
     return big;
   }
+  function inSquare(im, wide) {
+    if (!im || wide === 1) return im;
+    const cv = document.createElement("canvas"), n = 960, h = (n * im.naturalHeight) / im.naturalWidth;
+    cv.width = cv.height = n; cv.wide = wide;
+    const c = cv.getContext("2d"); c.imageSmoothingQuality = "high"; c.drawImage(im, 0, (n - h) / 2, n, h);
+    return cv;
+  }
   let shownEmblem = null;
+  const fitEmblem = () => { const e = emblemSize() * spread(); emb.style.width = emb.style.height = px(e); emb.style.left = emb.style.top = px(-e / 2); };
   function drawEmblem(src) {                              // at the size it is seen: shrinking it live costs more and looks worse
-    shownEmblem = src;
-    const n = Math.max(16, Math.min(640, Math.round(emblemSize() * D)));
+    shownEmblem = src; fitEmblem();
+    const n = Math.max(16, Math.min(src && src.wide ? 960 : 640, Math.round(emblemSize() * spread() * D)));
     if (emb.width !== n) emb.width = emb.height = n;
     const c = emb.getContext("2d");
     c.clearRect(0, 0, n, n);
@@ -568,7 +579,7 @@
   // ── what melt.js draws from ──────────────────────────────────────────────
   const view = {
     hud, art, emb, halo, ring, host: $("jt-melt"), pic: $("jt-pic"), logo: $("jt-logo"), shadeCv: shade, noise: () => window.Melt.noise(), S,
-    get W() { return W; }, get H() { return H; }, get D() { return D; }, get U() { return U; }, get size() { return emblemSize() * mara.grow; }, get grow() { return mara.grow; },
+    get W() { return W; }, get H() { return H; }, get D() { return D; }, get U() { return U; }, get size() { return emblemSize() * mara.grow; }, get side() { return emblemSize(); }, spread, get grow() { return mara.grow; },
     bare, OPACITY_GHOST, GHOST, fns: { clamp, lerp, part, smooth, outExpo, inOut, outBack, fromHex, mix },
     drawEmblem, sheet: null,
   };
@@ -580,10 +591,10 @@
     ready: () => ready && C.st === "rest" && C.now !== IDLE,
     // the dan of a song of the marathon, as if it were a map: what the page draws of it
     async danOf(dp) {
-      const lv = level(dp), i = lv.i, em = await load(Ai.on ? Ai.url(i) : `emblems/${i + 1}.webp`);
+      const lv = level(dp), i = lv.i, em = await load(Ai.on ? Ai.url(i) : window.DanLevels.large(i));
       return { i, dp, em, look: LOOK[i], course: courseName(i), name: Array.from(i < 10 ? courseName(i) : DAN[i].toUpperCase()) };
     },
-    icon: (i) => (Ai.on ? Ai.url(i) : `emblems/${i + 1}.webp`),
+    icon: (i) => (Ai.on ? Ai.url(i) : window.DanLevels.large(i)),
     askSongs() { if (C.now.course) void apiCall("want_levels", false); },
     ai: () => (Ai.on && C.now.look === Ai.LOOK && C.now.course ? Ai : null), redraw: (src) => drawEmblem(src || C.now.em),
     songNow: () => beat.songNow(), wake: () => { if (!still()) wake(); },
@@ -647,8 +658,8 @@
     const look = reform ? LOOK[lv.i] : lookFromPalette(d.palette);
     const name = reform ? (lv.i < 10 ? courseName(lv.i) : DAN[lv.i].toUpperCase()) : String(d.danTitle || "—").toUpperCase();
     const out = { name: Array.from(name), tier: String(d.tierName || "").toUpperCase(), look, mode: d.category, sig: reform ? "" : d.emblem || d.symbol, course: reform ? courseName(lv.i) : "", i: reform ? lv.i : -1, dp: Number(d.dp) || 0 };
-    const icon = reform ? (Ai.on ? Ai.url(lv.i) : `emblems/${lv.i + 1}.webp`) : d.emblem;                     // a tier or a stage has its own
-    out.em = (icon && await load(icon)) || letterEmblem(d.symbol, look);
+    const icon = reform ? (Ai.on ? Ai.url(lv.i) : window.DanLevels.large(lv.i)) : d.emblem;                     // a tier or a stage has its own
+    out.em = (icon && inSquare(await load(icon), window.Calc.shape(icon))) || letterEmblem(d.symbol, look);
     const v = parseFloat(bound("msd"));                                              // now: it may have come while the icon loaded
     out.value = v > 0 ? Math.min(99.99, v).toFixed(2) : ""; out.unit = /QSR/i.test(bound("msd-lbl")) ? "QSR" : "MSD";
     out.due = !!d.msdDue && !out.value; out.key = keyOf(out);

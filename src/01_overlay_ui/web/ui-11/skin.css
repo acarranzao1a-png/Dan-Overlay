@@ -37,17 +37,6 @@ body {
   overflow: hidden;
 }
 
-/* Modos Chroma OBS */
-body.stage-chroma, body.chroma-mode {
-  background-color: #00ff00 !important;
-}
-body.stage-chroma .p4-hud, body.chroma-mode .p4-hud,
-body.stage-chroma .p4-gauge-dial, body.chroma-mode .p4-gauge-dial,
-body.stage-chroma .p4-blade-wrap, body.chroma-mode .p4-blade-wrap {
-  box-shadow: none !important;
-  filter: none !important;
-}
-
 /* OVERLAY CONTAINER */
 #overlay {
   width: 100%;

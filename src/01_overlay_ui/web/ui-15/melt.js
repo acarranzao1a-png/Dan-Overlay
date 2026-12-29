@@ -28,8 +28,12 @@
 
   /* The emblems of one moment: up to two, one melting into the other.
    * -> [[which, melt 0..1, colour 0..1, scale, opacity], ...], where "which" is
-   * an emblem (canvas or image) or the number of a grey one */
+   * an emblem (canvas or image) or the number of a grey one.  A wide name is drawn
+   * over a larger square (view.spread) */
   function layers(f, view) {
+    return melting(f, view).map((l) => l && [l[0], l[1], l[2], l[3] * view.spread(l[0]), l[4]]);
+  }
+  function melting(f, view) {
     const { part, lerp, outExpo, outBack } = view.fns, op = view.S.opacity, grey = Math.min(1, (view.OPACITY_GHOST * op) / 0.74), { a, b, ghost } = f;
     if (a > 1e8 || b >= 600) return [[(b >= 600 && b < 1e8 ? f.to : f.from).em, 0, 1, 1, op]];
     if (b >= 0) {
@@ -448,14 +452,17 @@ void main() {
     const grey = emblem({ canvas: gc, sheet: () => view.sheet });
     let landed = null;
     // the grey ones go exactly where the emblem is
-    const fit = () => { const c = gc.style, e = view.emb.style; for (const k of ["width", "height", "left", "top", "marginTop"]) c[k] = e[k]; };
+    // (with a wide one among them the canvas is as large as it, and the others smaller in it)
+    let room = 1;
+    const fit = (to = 1) => { const c = gc.style, e = view.side * (room = to); c.width = c.height = `${e.toFixed(2)}px`; c.left = c.top = `${(-e / 2).toFixed(2)}px`; c.marginTop = view.emb.style.marginTop; };
+    const within = (l) => l && (room === 1 ? l : [l[0], l[1], l[2], l[3] / room, l[4]]);
     // under a picture that covers it, the page's own is not drawn
     let under = true;
     const own = (yes) => { if (yes === under) return; under = yes; view.art.style.visibility = view.shadeCv.style.visibility = yes ? "" : "hidden"; };
     function stop() { own(true); pic.stop(); grey.show(false); landed = null; view.ring.style.visibility = "hidden"; }
     return {
       kind: "cpu", hold: 170, usable: () => true, quality: 1,
-      warm, leave(d) { landed = null; warm(); fit(); grey.greyOf(d.em); }, arrive() { },
+      warm, leave(d) { landed = null; warm(); fit(view.spread(d.em)); grey.greyOf(d.em); }, arrive() { },
       keep(moving) { if (!view.bare()) pic.keep(moving); },
       next() { if (!view.bare()) pic.next(); },
       sharper() { }, sheet() { }, fading: () => false, stop,
@@ -466,7 +473,7 @@ void main() {
         pic.draw({ ...f, a: f.from.look.a, moving: melts });
         own(!(melts && pic.covers));
         if (f.a > 1e8) { grey.show(false); return true; }
-        const [one, two] = layers(f, view), e = view.emb.style;
+        const [one, two] = layers(f, view).map(within), e = view.emb.style;
         if (f.b < 0) {                                       // the coloured one goes, grey ones flow
           grey.flow(f.now, one, two); grey.show(true);
           e.opacity = (op * (1 - part(f.a, 0, 140))).toFixed(3); e.transform = "";

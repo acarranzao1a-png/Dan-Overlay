@@ -419,12 +419,6 @@ class AnalysisCoordinator:
                 except OSError:
                     pass
 
-    def clear_cache(self):
-        """Force-clear the result cache."""
-        with self._lock:
-            self._cache.clear()
-            self._cache_order.clear()
-
     def shutdown(self):
         """Cancel pending timers cleanly so exit does not block."""
         timer = self._debounce_timer

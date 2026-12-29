@@ -23,23 +23,24 @@ const DAN_PALETTES = {
   Kappa: ["rgb(125,125,125)", "rgb(190,190,200)"]
 };
 
+// The disc and the ring of their medals (tools/skins/make_7k_emblems.py)
 const PALETTES_7K = {
-  "0th Dan": ["rgb(180,185,210)", "rgb(130,135,185)", "rgb(200,210,240)"],
-  "1st Dan": ["rgb(0,75,100)", "rgb(0,180,180)", "rgb(100,245,185)"],
-  "2nd Dan": ["rgb(160,40,240)", "rgb(255,20,147)", "rgb(40,10,80)"],
-  "3rd Dan": ["rgb(100,10,30)", "rgb(220,80,20)", "rgb(255,160,50)"],
-  "4th Dan": ["rgb(5,60,45)", "rgb(0,255,120)", "rgb(180,255,50)"],
-  "5th Dan": ["rgb(15,15,110)", "rgb(115,20,180)", "rgb(255,40,150)"],
-  "6th Dan": ["rgb(140,40,10)", "rgb(255,190,0)", "rgb(255,250,220)"],
-  "7th Dan": ["rgb(15,15,20)", "rgb(180,185,200)", "rgb(120,40,255)"],
-  "8th Dan": ["rgb(60,5,30)", "rgb(220,10,70)", "rgb(0,240,255)"],
-  "9th Dan": ["rgb(10,5,5)", "rgb(255,60,0)", "rgb(255,210,0)"],
-  "10th Dan": ["rgb(100,0,220)", "rgb(0,255,150)", "rgb(240,245,255)"],
-  "Gamma": ["rgb(0,255,170)", "rgb(10,50,120)", "rgb(180,0,255)"],
-  "Azimuth": ["rgb(255,90,0)", "rgb(200,20,60)", "rgb(255,230,150)"],
-  "Zenith": ["rgb(240,245,255)", "rgb(100,110,130)", "rgb(0,100,255)"],
-  "Stellium": ["rgb(255,0,128)", "rgb(140,50,255)", "rgb(0,255,255)"],
-  "Beyond Stellium": ["rgb(255,0,128)", "rgb(140,50,255)", "rgb(0,255,255)"]
+  "0th Dan": ["rgb(142,147,156)", "rgb(195,200,209)"],
+  "1st Dan": ["rgb(127,154,184)", "rgb(180,203,228)"],
+  "2nd Dan": ["rgb(95,159,202)", "rgb(157,210,242)"],
+  "3rd Dan": ["rgb(72,169,184)", "rgb(143,224,234)"],
+  "4th Dan": ["rgb(79,176,138)", "rgb(148,230,196)"],
+  "5th Dan": ["rgb(95,178,90)", "rgb(165,232,157)"],
+  "6th Dan": ["rgb(148,184,63)", "rgb(211,238,133)"],
+  "7th Dan": ["rgb(211,178,58)", "rgb(255,229,136)"],
+  "8th Dan": ["rgb(221,143,53)", "rgb(255,198,135)"],
+  "9th Dan": ["rgb(220,100,64)", "rgb(255,171,143)"],
+  "10th Dan": ["rgb(207,63,76)", "rgb(255,150,160)"],
+  "Gamma": ["rgb(111,99,220)", "rgb(184,176,255)"],
+  "Azimuth": ["rgb(154,79,208)", "rgb(219,169,255)"],
+  "Zenith": ["rgb(197,70,168)", "rgb(255,159,228)"],
+  "Stellium": ["rgb(127,178,255)", "rgb(229,139,255)", "rgb(255,141,122)"],
+  "Beyond Stellium": ["rgb(127,178,255)", "rgb(229,139,255)", "rgb(255,141,122)"]
 };
 
 const DAN_NAMES = Object.keys(DAN_PALETTES).sort((a, b) => b.length - a.length);
@@ -84,34 +85,6 @@ const SIGNICIAL_PNG = {
 };
 
 // ── Signicial stages ──────────────────────────────────────────────────────────
-// HSL-based saturation boost helper (for Alpha-Zeta: Reform colors +5% sat)
-function _saturateColor(colorStr, deltaPct) {
-  const [r, g, b] = parseRGB(colorStr);
-  const rn = r / 255, gn = g / 255, bn = b / 255;
-  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
-  let h = 0, s = 0;
-  const l = (max + min) / 2;
-  if (d > 0) {
-    s = d / (1 - Math.abs(2 * l - 1));
-    if (max === rn) h = (((gn - bn) / d) % 6) * 60;
-    else if (max === gn) h = ((bn - rn) / d + 2) * 60;
-    else h = ((rn - gn) / d + 4) * 60;
-    if (h < 0) h += 360;
-  }
-  s = Math.min(1, s + deltaPct / 100);
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
-  const m = l - c / 2;
-  let r1 = 0, g1 = 0, b1 = 0;
-  const sec = Math.floor(h / 60) % 6;
-  if (sec === 0) { r1 = c; g1 = x; b1 = 0; }
-  else if (sec === 1) { r1 = x; g1 = c; b1 = 0; }
-  else if (sec === 2) { r1 = 0; g1 = c; b1 = x; }
-  else if (sec === 3) { r1 = 0; g1 = x; b1 = c; }
-  else if (sec === 4) { r1 = x; g1 = 0; b1 = c; }
-  else { r1 = c; g1 = 0; b1 = x; }
-  return `rgb(${Math.round((r1 + m) * 255)},${Math.round((g1 + m) * 255)},${Math.round((b1 + m) * 255)})`;
-}
 
 // Stage I-X: exact colors from the official CSS gradients
 // Stage XI-XVI (Alpha-Zeta): taken from their logos
@@ -275,11 +248,9 @@ const ui = {
 
 let ws = null;
 let reconnectTimer = null;
-let bridgeMode = false;
 
 // Progress bar state variables
 let prog_wasPlaying = false;
-let prog_lastMs = 0;
 let prog_lastAcc = 0;
 let prog_finishTimeout = null;
 // The finish splash shows once per play.  On the results screen tosu keeps
@@ -990,7 +961,6 @@ function _applySettings() {
 
 /* ── Layout density modes ───────────────────────────────────────────── */
 const _LAYOUT_MODES = ["complete", "simplified", "compact"];
-const _LAYOUT_HEIGHTS = { complete: 320, simplified: 220, compact: 76 };
 let _layoutMode = "complete";
 
 function _applyLayoutMode(skipResize) {
@@ -1699,7 +1669,13 @@ function parseDanOverlay(raw) {
   };
 }
 
+// The Zeta of [GB]Thaumiel is red: on a map of theirs that dan has their letter and its colours
+const ZETA_RED = ["rgb(150,0,20)", "rgb(222,62,80)"];
+const _redZeta = () => /^\s*\[GB\]Thaumiel\s*$/i.test(_lastMapPayload?.mapper || "");
+const _greekFile = (dan) => (dan === "Zeta" && _redZeta() ? "16-zeta-red" : GREEK_PNG[dan]);
+
 function paletteForDan(danName) {
+  if (danName === "Zeta" && _redZeta()) return ZETA_RED;
   return DAN_PALETTES[danName] || DAN_PALETTES["4th Dan"];
 }
 
@@ -2028,6 +2004,7 @@ function _showNoDan(what) {
 
 function _renderAnalysisPayload(payload) {
   _lastPayload = payload;
+  window.DanLevels?.redZeta(_redZeta());
   const metricInfo = _metricDisplay(payload);
   try {
     _updateMetricLabels(metricInfo.unit);
@@ -2197,8 +2174,6 @@ function _renderAnalysisPayload(payload) {
     const cBeyond = Boolean(celestial.beyond);
     const cLabel = String(celestial.label);
     const cShort = cBeyond ? "∞" : String(celestial.short);
-    const cConf = Number(celestial.confidence || 0);
-    const confPct = Math.round(cConf * 100);
     const displayMsd = _metricDisplay(payload).value;
 
     const cDp = Number(celestial.dp_celestial || 0);
@@ -2885,13 +2860,13 @@ function _updateChromaStreamSkin(payload) {
       symbol = `γ${mod}`;
       title = "GAMMA";
     } else if (tier7k === "Azimuth") {
-      symbol = `AZI${mod}`;
+      symbol = `ψ${mod}`;                       // the signs of their medals
       title = "AZIMUTH";
     } else if (tier7k === "Zenith") {
-      symbol = `ZEN${mod}`;
+      symbol = `ζ${mod}`;
       title = "ZENITH";
     } else if (tier7k.includes("Stellium")) {
-      symbol = tier7k.includes("Beyond") ? `+STE${mod}` : `STE${mod}`;
+      symbol = tier7k.includes("Beyond") ? `+★${mod}` : `★${mod}`;
       title = "STELLIUM";
     } else {
       symbol = `${tier7k.substring(0, 3).toUpperCase()}${mod}`;
@@ -2907,7 +2882,7 @@ function _updateChromaStreamSkin(payload) {
     mod = subInfo.mod;
     const baseSym = LN_COURSE_SYMBOLS[lKey] || lKey.substring(0, 3).toUpperCase();
     symbol = `${baseSym}${mod}`;
-    title = "LN COURSE";
+    title = _lnName(lnCourse).toUpperCase();       // the dan itself: "4TH DAN", "YOKAZE"
     const pal = LN_COURSE_PALETTES[lKey] || LN_COURSE_PALETTES["1st"];
     danColor = pal[0];
   } else if (_scoringMode === "celestial" && celestial && celestial.label) {
@@ -2957,7 +2932,7 @@ function _updateChromaStreamSkin(payload) {
       symbol = `${danLabel.substring(0, 3).toUpperCase()}${mod}`;
       title = danLabel.toUpperCase();
     }
-    const pal = DAN_PALETTES[danLabel] || DAN_PALETTES["1st Dan"];
+    const pal = DAN_PALETTES[danLabel] ? paletteForDan(danLabel) : DAN_PALETTES["1st Dan"];
     danColor = _getDanColorForSkin9(danLabel, pal);
   }
 
@@ -3176,9 +3151,9 @@ function _updateProposalsSkin(payload) {
       const suf = num === "1" ? "ST" : num === "2" ? "ND" : num === "3" ? "RD" : "TH";
       symbol = `${num}${suf}`;
     } else if (tier7k === "Gamma") symbol = "γ";
-    else if (tier7k === "Azimuth") symbol = "AZI";
-    else if (tier7k === "Zenith") symbol = "ZEN";
-    else if (tier7k.includes("Stellium")) symbol = "STE";
+    else if (tier7k === "Azimuth") symbol = "ψ";
+    else if (tier7k === "Zenith") symbol = "ζ";
+    else if (tier7k.includes("Stellium")) symbol = "★";
     else symbol = tier7k.substring(0, 3).toUpperCase();
     const at7k = tier7k.includes("Dan") ? Number(tier7k.match(/\d+/)) : 11 + ["Gamma", "Azimuth", "Zenith", "Stellium"].findIndex((t) => tier7k.includes(t));
     if (at7k !== 10 || tier7k.includes("Dan")) emblem = `../result/emblems/k7-${at7k}.webp`;       // 10: a name that is not one of them
@@ -3308,6 +3283,10 @@ function _updateProposalsSkin(payload) {
           symEl.style.fontSize = "20px";
           symEl.style.letterSpacing = "-0.5px";
         }
+      } else if (_CURRENT_SKIN === "12") {             // whole in its cell, in one line
+        symEl.style.fontSize = "";
+        const css = getComputedStyle(symEl.parentElement), room = symEl.parentElement.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), need = symEl.scrollWidth;
+        if (room > 0 && need > room) symEl.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(symEl).fontSize) * room / need)}px`;
       }
     }
     document.querySelectorAll('[data-bind="symbol-mod"]').forEach(el => {
@@ -3634,7 +3613,7 @@ function applyDanResult(result) {
       ui.danGreekBg.src = "";
       ui.danGreekBg.style.opacity = "0";
     } else {
-      const greekFile = GREEK_PNG[result.danShort || ""];
+      const greekFile = _greekFile(result.danShort || "");
       ui.danGreekBg.src = greekFile ? `${_imgBase}images/${greekFile}.webp` : "";
       ui.danGreekBg.style.opacity = greekFile ? "" : "0";
     }
@@ -3733,45 +3712,6 @@ function applyLoading(message = "Computing") {
     ui.density.innerHTML = "";
     ui.density.classList.remove("has-data");
   }
-}
-
-// ── MSD Skill Bars ────────────────────────────────────────────────────
-const MSD_ROLE_LABELS = {
-  stream: "STREAM",
-  jumpstream: "JS",
-  handstream: "HS",
-  stamina: "STAM",
-  jackspeed: "JACK",
-  chordjack: "CJ",
-  technical: "TECH",
-};
-
-function renderMsdBars(estimates, overallMsd) {
-  if (!ui.density) return;
-
-  const entries = Object.entries(estimates || {})
-    .filter(([, v]) => Number(v) > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]))
-    .slice(0, 4);
-
-  if (!entries.length || !overallMsd) {
-    ui.density.innerHTML = "";
-    ui.density.classList.remove("has-data");
-    return;
-  }
-
-  const maxVal = Number(entries[0][1]) || 1;
-  ui.density.innerHTML = entries.map(([key, val]) => {
-    const v = Number(val);
-    const pct = Math.min(100, (v / maxVal) * 100).toFixed(1);
-    const lbl = MSD_ROLE_LABELS[key] || key.toUpperCase().slice(0, 5);
-    return `<div class="msd-row">` +
-      `<span class="msd-label">${lbl}</span>` +
-      `<div class="msd-track"><div class="msd-fill" style="width:${pct}%"></div></div>` +
-      `<span class="msd-val">${v.toFixed(1)}</span>` +
-      `</div>`;
-  }).join("");
-  ui.density.classList.add("has-data");
 }
 
 function findDanOverlay(payload) {
@@ -5519,11 +5459,8 @@ document.addEventListener("keydown", async (e) => {
 /* ── Intro sequence state machine ───────────────────────────────── */
 
 let introStage = "connecting"; // "connecting" | "connected" | "splash" | "whats_new" | "hint" | "hint2" | "hint3" | "hint4" | "hint_settings" | "tutorial_prompt" | "done"
-let _wsOpenedEarly = false;    // WS connected while still in splash
 let _pythonBridgeReady = false;  // Python bridge sent bridge-init; never reset by WS events
 
-const _SPLASH_EXIT_MS = 3500;  // fade-out starts this many ms after boot
-const _SPLASH_FADE_MS = 700;   // duration of the splash fade
 const _HINT_FADE_MS = 500;   // duration of hint fade-out
 const _HINT_BTN_DELAY = 3500;  // ms after pressing R before the Next button appears
 const _HINT2_BTN_DELAY = 1000;  // ms after first Ctrl+# press before Done appears
@@ -5572,7 +5509,6 @@ function _checkAndAdvanceConnection() {
 
 function _updateOsuStatus() {
   const osuEl = document.getElementById("connectOsu");
-  const osuIcon = document.getElementById("connectOsuIcon");
   const osuText = document.getElementById("connectOsuText");
   const dl = document.getElementById("connectDownload");
   if (!osuEl) return;
@@ -6508,121 +6444,6 @@ function adaptZoom() {
   }
 
   syncMapTitleMarquee();
-  // The dimensions readout is intentionally not refreshed: it was a development
-  // aid, not part of the HUD.
-  _removeResolutionIndicator();
-}
-
-function _removeResolutionIndicator() {
-  // Disabled: the dimensions badge was a development aid.  Remove it if a
-  // previous build left one in the DOM.
-  const existing = document.getElementById("tempResIndicator");
-  if (existing && existing.parentNode) {
-    existing.parentNode.removeChild(existing);
-  }
-}
-
-function _updateResolutionIndicator() {
-  let badge = document.getElementById("tempResIndicator");
-  if (!badge) {
-    badge = document.createElement("div");
-    badge.id = "tempResIndicator";
-    badge.style.position = "fixed";
-    badge.style.top = "12px";
-    badge.style.right = "12px";
-    badge.style.backgroundColor = "rgba(10, 10, 12, 0.9)";
-    badge.style.backdropFilter = "blur(12px)";
-    badge.style.webkitBackdropFilter = "blur(12px)";
-    badge.style.color = "#ffffff";
-    badge.style.fontFamily = "monospace";
-    badge.style.fontSize = "10px";
-    badge.style.lineHeight = "1.4";
-    badge.style.padding = "8px 12px";
-    badge.style.borderRadius = "12px";
-    badge.style.border = "1px solid rgba(255, 255, 255, 0.08)";
-    badge.style.zIndex = "99999";
-    badge.style.pointerEvents = "auto";
-    badge.style.cursor = "pointer";
-    badge.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.6)";
-    badge.style.transition = "border-color 0.3s ease, background-color 0.3s ease";
-    badge.title = "Click to copy dimensions to clipboard";
-
-    badge.addEventListener("mouseenter", () => {
-      badge.style.borderColor = "var(--dan-primary, #5ddfb0)";
-      badge.style.backgroundColor = "rgba(20, 20, 24, 0.95)";
-    });
-    badge.addEventListener("mouseleave", () => {
-      badge.style.borderColor = "rgba(255, 255, 255, 0.08)";
-      badge.style.backgroundColor = "rgba(10, 10, 12, 0.9)";
-    });
-
-    badge.addEventListener("click", () => {
-      const curZoom = _currentZoomFactor();
-      const innerW = window.innerWidth;
-      const innerH = window.innerHeight;
-      const outerW = innerW + 16;
-      const outerH = innerH + 39;
-      const zoomPct = Math.round(curZoom * 100);
-      const panel = document.getElementById("danPanel") || document.getElementById("overlay");
-      const isExpanded = panel && (panel.classList.contains("is-expanded") || panel.classList.contains("expanded") || document.querySelector(".proposal-hud")?.classList.contains("expanded"));
-      const layout = isExpanded ? "Expanded" : "Collapsed";
-
-      const copyText = `[DanOverlay Dimensions]
-Skin: ${_CURRENT_SKIN} (${_CURRENT_SKIN === "15" ? "Josh type shit v2" : _CURRENT_SKIN === "14" ? "Course" : _CURRENT_SKIN === "13" ? "Pulse" : _CURRENT_SKIN === "12" ? "Swiss Brutalist Ticker" : _CURRENT_SKIN === "11" ? "Chrono-Tachometer Blade" : _CURRENT_SKIN === "10" ? "Dynamic Orbital Island" : _CURRENT_SKIN === "9" ? "Josh type shit" : _CURRENT_SKIN === "8" ? "Hero-Dan Lazer" : _CURRENT_SKIN === "7" ? "Sunny Rebirth" : _CURRENT_SKIN === "6" ? "Dark Vignette" : _CURRENT_SKIN === "5" ? "Broadcast Bar" : _CURRENT_SKIN === "4" ? "Vertical Monolith" : _CURRENT_SKIN === "3" ? "Graph" : _CURRENT_SKIN === "2" ? "Classic" : "Modern"})
-Inner (Viewport): ${innerW} × ${innerH}
-Outer (Window): ${outerW} × ${outerH}
-Zoom: ${zoomPct}%
-Resize Mode: ${_resizeMode.toUpperCase()}
-Layout: ${layout}`;
-
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(copyText).then(() => {
-          showToast("HUD dimensions copied", 1800);
-        }).catch(() => {
-          _fallbackCopyText(copyText);
-        });
-      } else {
-        _fallbackCopyText(copyText);
-      }
-    });
-
-    document.body.appendChild(badge);
-  }
-
-  const curZoom = _currentZoomFactor();
-  const innerW = window.innerWidth;
-  const innerH = window.innerHeight;
-  // Outer dimensions = viewport + the frame offsets (16 px width, 39 px height)
-  const outerW = innerW + 16;
-  const outerH = innerH + 39;
-  const zoomPct = Math.round(curZoom * 100);
-
-  badge.innerHTML = `
-    <div style="color:var(--dan-primary, #5ddfb0);font-weight:bold;margin-bottom:4px;letter-spacing:1px;font-family:'Inter',sans-serif;font-size:9px;text-transform:uppercase">HUD Medidor (Copiar)</div>
-    <div style="display:grid;grid-template-columns:auto auto;gap:4px 12px;opacity:0.9">
-      <span>Viewport (Inner):</span><span style="color:#5ddfb0;font-weight:bold">${innerW} × ${innerH}</span>
-      <span>Window (Outer):</span><span style="color:#ffb627">${outerW} × ${outerH}</span>
-      <span>Zoom Actual:</span><span style="color:#b48cff">${zoomPct}%</span>
-      <span>Redimensionar:</span><span style="color:#59f">${_resizeMode.toUpperCase()}</span>
-    </div>
-  `;
-}
-
-function _fallbackCopyText(text) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  try {
-    document.execCommand("copy");
-    showToast("HUD dimensions copied", 1800);
-  } catch (_) {
-    showToast("Failed to copy", 1800);
-  }
-  document.body.removeChild(ta);
 }
 
 function _resetZoom() {

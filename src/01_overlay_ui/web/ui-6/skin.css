@@ -240,14 +240,6 @@ body {
   }
 }
 
-/* Signicial mode icon variant */
-.p3-signicial-icon {
-  width: 160px;
-  height: auto;
-  margin-left: clamp(35px, 6vw, 55px);
-  margin-top: 4px;
-}
-
 /* ================================================================
    SUBLEVEL ROW  — 5 rounded pill bars + label
    ================================================================ */

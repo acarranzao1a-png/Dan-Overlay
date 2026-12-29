@@ -39,7 +39,7 @@
       kind = k; ready = false;
       w = Math.max(2, Math.round(Math.min(960, view.W * view.D))); h = Math.max(2, Math.round((w * view.H) / view.W));
       for (const c of [cv, page]) { c.width = w; c.height = h; }
-      const c = page.getContext("2d", { willReadFrequently: k === "melt" }), u = w / view.W, e = view.size * u;
+      const c = page.getContext("2d", { willReadFrequently: k === "melt" }), u = w / view.W, e = view.size * u * view.spread();
       if (!view.bare()) { c.drawImage(view.art, 0, 0, w, h); c.drawImage(view.shadeCv, 0, 0, w, h); }
       c.globalAlpha = view.S.opacity; c.drawImage(view.emb, (w - e) / 2, (h - e) / 2 - 1.2 * view.U * u, e, e); c.globalAlpha = 1;
       if (k === "prism") rgb.forEach((r, i) => {              // its three colours apart

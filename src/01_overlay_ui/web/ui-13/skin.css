@@ -57,6 +57,11 @@ body {
 
 /* ── Card ─────────────────────────────────────────────────────────────── */
 .px-hud {
+  /* the emblem's box: as wide as its picture (--ar, skin.js), if the text has room */
+  --ar: 1;
+  --ew-max: 150px;
+  --ew: min(calc(var(--emb) * var(--ar)), var(--ew-max));
+  --eh: calc(var(--ew) / var(--ar));
   position: relative;
   width: 100%;
   height: 100%;
@@ -65,7 +70,7 @@ body {
   border-radius: 16px;
   background: rgb(var(--base));
   display: grid;
-  grid-template-columns: var(--rule-w) calc(var(--emb) + var(--gut) * 2) minmax(0, 1fr);
+  grid-template-columns: var(--rule-w) calc(var(--ew) + var(--gut) * 2) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--viz-h);
   grid-template-areas:
     "ruler emblem main"
@@ -114,7 +119,7 @@ html[data-pulse-bars="off"] .px-hud.expanded { --viz-h: 0px; }
 .px-aura {
   position: absolute;
   inset: 0 30% 0 0;                 /* no further than it reaches */
-  background: radial-gradient(57% 120% at calc(var(--rule-w) + var(--gut) + var(--emb) / 2) 50%, rgba(var(--a), 0.26), transparent 72%);
+  background: radial-gradient(57% 120% at calc(var(--rule-w) + var(--gut) + var(--ew) / 2) 50%, rgba(var(--a), 0.26), transparent 72%);
   transition: opacity 0.45s ease;
 }
 .px-hud.calc .px-aura { opacity: 0; transition-duration: 0.15s; }
@@ -257,8 +262,8 @@ html[data-pulse-bars="off"] .px-hud.expanded { --viz-h: 0px; }
 }
 .px-emb {
   position: relative;
-  width: var(--emb);
-  height: var(--emb);
+  width: var(--ew);
+  height: var(--eh);
   display: grid;
   place-items: center;
   will-change: transform;
@@ -286,13 +291,16 @@ html[data-pulse-bars="off"] .px-hud.expanded { --viz-h: 0px; }
    effect (data-fx): a shine, the red smear of η θ ι, κ's RGB glitch. */
 .px-marks {
   position: absolute;
-  top: -3%;
-  right: -7%;
+  top: calc(var(--emb) * -0.03);
+  right: calc(var(--emb) * -0.07);
   z-index: 1;
   transform: skewX(-12deg);
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
+/* on a wide LN name they go over it, not on its last character nor towards the text */
+.px-hud.wide-emb .px-marks { top: calc(var(--emb) * -0.16); right: 0; }
+.px-hud.wide-emb .px-emb:has(.px-marks:not([hidden])) { left: 0; }
 .px-marks[hidden] { display: none; }
 /* they stick out: letter and marks are centred together, clear of the number */
 .px-emb:has(.px-marks:not([hidden])) { left: calc(var(--emb) * -0.06); }
@@ -560,8 +568,9 @@ html:not(.compat-transparent-text) :is(.px-tier-name, .px-cat, .px-title, .px-ar
   --rule-w: 46px;
   --step: 60px;
   --emb: 152px;
+  --ew-max: 184px;
   border-radius: 24px;
-  grid-template-columns: var(--rule-w) calc(var(--emb) + var(--gut) * 2) minmax(0, 1fr);
+  grid-template-columns: var(--rule-w) calc(var(--ew) + var(--gut) * 2) minmax(0, 1fr);
   --viz-h: 62px;
   grid-template-rows: 1fr auto auto auto 1fr auto var(--viz-h);
   grid-template-areas:

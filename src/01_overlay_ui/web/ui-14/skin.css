@@ -138,7 +138,8 @@ body {
 .cx-hud[data-view="normal"] .cx-cs { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity 0.4s ease, visibility 0s linear 0.4s; }
 
 /* ── Emblem: glow and rings for the pulse, sublevel marks on it ──────── */
-.cx-embwrap { position: relative; display: grid; place-items: center; width: var(--e); height: var(--e); }
+/* the box is as wide as the emblem's picture (--ar, skin.js), up to --ew-max */
+.cx-embwrap { --ew: min(calc(var(--e) * var(--ar, 1)), var(--ew-max, 999px)); --eh: calc(var(--ew) / var(--ar, 1)); position: relative; display: grid; place-items: center; width: var(--ew); height: var(--eh); }
 .cx-embwrap > * { grid-area: 1 / 1; }
 .cx-glow, .cx-ring { position: absolute; inset: 0; margin: auto; pointer-events: none; }
 .cx-glow {
@@ -149,13 +150,13 @@ body {
   will-change: opacity, transform;
 }
 .cx-ring { width: var(--e); height: var(--e); border-radius: 50%; border: 2px solid var(--a); opacity: 0; }
-.cx-emb { position: relative; width: var(--e); height: var(--e); display: grid; place-items: center; will-change: transform; }
+.cx-emb { position: relative; width: var(--ew, var(--e)); height: var(--eh, var(--e)); display: grid; place-items: center; will-change: transform; }
 .cx-emb img { width: 100%; height: 100%; object-fit: contain; display: block; position: relative; }
 /* its shadow, drawn once (skin.js) */
 .cx-sh { position: absolute; left: -25%; top: calc(-25% + 6px); width: 150%; height: 150%; opacity: 0.45; }
 
 /* analysing: everything is grey until the result brings its colours (skin.js) */
-.cx-dial { position: absolute; inset: calc(var(--e) * -0.16); width: calc(var(--e) * 1.32); height: calc(var(--e) * 1.32); visibility: hidden; pointer-events: none; }
+.cx-dial { position: absolute; left: calc(50% - var(--e) * 0.66); top: calc(50% - var(--e) * 0.66); width: calc(var(--e) * 1.32); height: calc(var(--e) * 1.32); visibility: hidden; pointer-events: none; }
 .cx-hud.calc .cx-nm .cx-emb > *, .cx-hud.calc .cx-nm .cx-glow { opacity: 0; }
 .cx-hud.calc .cx-nm .cx-emb > * { transition: opacity 0.12s linear; }          /* (only on the way out: it comes back at once) */
 .cx-hud.calc .cx-nm .cx-glow { transition: opacity 0.15s linear; }
@@ -164,7 +165,7 @@ body {
 .nm-sub > * { transition: opacity 0.3s ease 0.12s, transform 0.42s var(--out) 0.12s; }
 .cx-hud.calc .nm-sub > * { opacity: 0; transform: translateY(4px); transition: opacity 0.14s linear, transform 0.14s ease-in; }
 /* the emblem while the hand sweeps it, and the letters that lie down and stand up */
-.nm-flow { position: relative; width: var(--e); height: var(--e); visibility: hidden; pointer-events: none; }
+.nm-flow { position: absolute; left: 0; top: calc(50% - var(--e) / 2); width: var(--ew); height: var(--e); visibility: hidden; pointer-events: none; }
 .nm-letters { z-index: 2; text-shadow: none; }
 .nm-letters span { position: absolute; display: grid; white-space: pre; will-change: transform; }
 .nm-letters span > * { grid-area: 1 / 1; font: inherit; font-style: normal; }
@@ -242,6 +243,11 @@ body {
   column-gap: 16px;
 }
 .cx-nm .cx-embwrap { grid-area: emb; --e: 84px; justify-self: start; align-self: center; margin-left: 2px; }
+/* an LN name of two or three characters: a little wider than the others, as wide as
+   the figures on the right, so that the name stays in its place */
+.cx-nm.wide-emb { grid-template-columns: 124px minmax(0, 1fr) 112px; }
+.cx-nm.wide-emb .cx-embwrap { --ew-max: 124px; }
+.cx-nm.wide-emb .cx-marks { top: calc(var(--e) * -0.2); right: 0; }          /* over it, not on its last character nor on the name */
 .nm-id { grid-area: id; position: relative; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .nm-map { grid-area: map; position: relative; min-width: 0; margin-top: 5px; }
 .nm-dan { font: 900 34px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.01em; align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; }
@@ -297,6 +303,10 @@ body {
 .cx-hud.expanded .nm-dan[data-len="l"] { font-size: 27px; }
 .cx-hud.expanded .nm-sub { justify-content: center; }
 .cx-hud.expanded .nm-sub b { font-size: 13px; }
+.cx-hud.expanded .wide-emb .nm-id { width: 212px; }                              /* in the middle of the card, as always */
+.cx-hud.expanded .cx-nm.wide-emb { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.cx-hud.expanded .cx-nm.wide-emb .cx-embwrap { --ew-max: 138px; }
+.cx-hud.expanded .cx-nm.wide-emb .cx-embwrap.has-marks { left: 0; }
 .cx-hud.expanded .nm-stats { justify-self: center; align-self: center; border-left: 0; padding-left: 0; width: 100px; gap: 6px; }
 .cx-hud.expanded .nm-stats b { font-size: 14px; }
 .cx-hud.expanded .nm-graph { height: 84px; margin-top: 12px; }
@@ -331,21 +341,41 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
 .cs-tag .cx-mod[data-mod="NC"] { color: #d3b0ff; }
 .cs-tag .cx-mod[data-mod="HT"] { color: #7be9f8; }
 .cs-time { flex: none; font: 800 11.5px/1.1 var(--mono); color: var(--ink); }
-.cs-b { position: absolute; left: 20px; right: 20px; top: 31px; height: 72px; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 210px minmax(0, 1fr); align-items: center; transition: opacity 0.18s ease, transform 0.18s ease; }
+.cs-b { position: absolute; left: 20px; right: 20px; top: 32px; height: 80px; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 206px minmax(0, 1fr); grid-template-rows: auto auto; grid-template-areas: "map acc you" "map verd you"; align-content: center; transition: opacity 0.18s ease, transform 0.18s ease; }
 .cs-b.cx-out { transform: translateY(4px); }
-.cs-b .cx-embwrap { --e: 60px; justify-self: center; }
-.cs-mid { text-align: center; white-space: nowrap; }
+/* the map on the left and the performance on the right, each with its name on it: on a
+   stream only this row may be seen, and one was taken for the other */
+.cs-side { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; white-space: nowrap; }
+.cs-map { grid-area: map; }
+.cs-you { grid-area: you; }
+.cs-b .cx-embwrap { --e: 40px; --ew-max: 112px; }
+.cs-lb { font: 800 8.5px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); }
+.cs-you .cs-lb { color: var(--ink); }
+.cs-lv { font: 900 11.5px/1 var(--disp); font-stretch: 118%; letter-spacing: 0.03em; color: color-mix(in srgb, var(--a) 82%, #fff); }
+.cs-lv small { margin-left: 5px; font-size: 0.76em; letter-spacing: 0.08em; color: var(--ink); opacity: 0.85; }
+.cs-diff { min-height: 1em; font: 800 9.5px/1 var(--mono); letter-spacing: 0.02em; color: var(--dim); font-variant-numeric: tabular-nums; }
+.cs-diff.up { color: #6ee7a8; }
+.cs-diff.down { color: #ff7a86; }
+.cs-you.off .cx-emb { opacity: 0.35; }
+.cs-you.off .cs-lv { color: var(--dim); }
+.cs-mid { grid-area: acc; align-self: end; text-align: center; white-space: nowrap; }
 .cs-acc { font: 900 42px/1 var(--disp); font-stretch: 112%; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .cs-acc small { font-size: 17px; color: var(--dim); margin-left: 2px; }
-.cs-perf { font: 800 10.5px/1 var(--disp); font-stretch: 118%; letter-spacing: 0.12em; margin-top: 6px; color: var(--ink); }
-.cs-right { justify-self: center; text-align: center; white-space: nowrap; }
-.cs-verdict { font: 900 16px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; }
+.cs-verd { grid-area: verd; justify-self: center; align-self: start; margin-top: 6px; text-align: center; white-space: nowrap; }
+.cs-verdict { font: 900 14px/1.05 var(--disp); font-stretch: 125%; letter-spacing: 0.03em; }
 .cs-verdict.bad { color: var(--fail); }
 .cs-verdict.none { color: var(--mute); }
 .cs-verdict:not(.bad):not(.none):not(.cx-grad) { color: var(--ink); }
-.cs-right .cx-k { margin-top: 7px; font-size: 9.5px; letter-spacing: 0.06em; min-height: 1em; }
+.cs-verd .cx-k { margin-top: 4px; font-size: 9px; letter-spacing: 0.06em; min-height: 1em; }
 .cs-graph { position: absolute; left: 0; right: 0; bottom: 0; height: 68px; }
 .cs-graph canvas { display: block; width: 100%; height: 100%; }
+/* a single map: its dan is already on the left.  Other scales have no performance: the
+   verdict takes its place, as the left side has the map */
+.cx-hud.one .cs-title { display: none; }
+.cx-hud.one .cs-sub { font-weight: 800; color: var(--ink); }
+.cx-hud.no-perf .cs-you { display: none; }
+.cx-hud.no-perf .cs-b { grid-template-areas: "map acc verd"; grid-template-rows: minmax(0, 1fr); }
+.cx-hud.no-perf :is(.cs-mid, .cs-verd) { align-self: center; margin-top: 0; }
 /* each stage's number and result, on its piece of the ground */
 .cs-stages { position: absolute; left: 0; right: 0; bottom: 8px; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); font: 800 10px/1 var(--mono); color: var(--mute); }
 .cs-stages:empty { display: none; }
@@ -370,13 +400,18 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
 .cx-hud.expanded .cs-title { font-size: 15px; }
 .cx-hud.expanded :is(.cs-sub, .cs-time) { font-size: 13px; }
 .cx-hud.expanded .cs-tag { font-size: 12px; }
-.cx-hud.expanded .cs-b { left: 24px; right: 24px; top: 52px; height: 122px; grid-template-columns: minmax(0, 1fr) 252px minmax(0, 1fr); }
-.cx-hud.expanded .cs-b .cx-embwrap { --e: 88px; }
+.cx-hud.expanded .cs-b { left: 22px; right: 22px; top: 48px; height: 138px; grid-template-columns: minmax(0, 1fr) 236px minmax(0, 1fr); }
+.cx-hud.expanded .cs-side { gap: 8px; }
+.cx-hud.expanded .cs-b .cx-embwrap { --e: 74px; --ew-max: 136px; }
+.cx-hud.expanded .cs-lb { font-size: 10px; }
+.cx-hud.expanded .cs-lv { font-size: 13.5px; }
+.cx-hud.expanded .cs-diff { font-size: 11.5px; }
 .cx-hud.expanded .cs-acc { font-size: 54px; }
 .cx-hud.expanded .cs-acc small { font-size: 22px; }
-.cx-hud.expanded .cs-perf { font-size: 12.5px; margin-top: 10px; }
-.cx-hud.expanded .cs-verdict { font-size: 15.5px; }
-.cx-hud.expanded .cs-right .cx-k { margin-top: 9px; font-size: 10.5px; }
+.cx-hud.expanded .cs-verd { margin-top: 11px; }
+.cx-hud.expanded .cs-verdict { font-size: 17px; }
+.cx-hud.expanded .cs-verd .cx-k { margin-top: 8px; font-size: 10.5px; }
+.cx-hud.expanded.no-perf .cs-verdict { font-size: 15.5px; }
 .cx-hud.expanded .cs-graph { height: 122px; }
 .cx-hud.expanded .cs-stages { bottom: 12px; font-size: 11.5px; }
 
