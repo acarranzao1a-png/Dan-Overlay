@@ -143,7 +143,7 @@ if off[near] <= 0.015 and off[far] > 0.04:
 
 **Problem.** Some Greek letters did not look like the original ones, and others were so broken by the glitch effect that they were hard to read.
 
-**Solution.** Alpha to Iota are drawn again from the icons of the maps they come from, by DDMythical, [GB]Thaumiel, CloverWisp and the Zeta Map Pack: the same shapes, outlines, colors and shadows, at a larger size. Kappa is the one it was. On a Zeta map by [GB]Thaumiel, the letter and the name are red.
+**Solution.** Alpha to Iota are drawn again from the icons in the maps of DDMythical, [GB]Thaumiel and CloverWisp, and in the Zeta Map Pack: the same shapes, outlines, colors and shadows, at a larger size. Kappa is the one it was. On a Zeta map by [GB]Thaumiel, the letter and the name are red.
 
 In 7K each dan has a color of its own, the same in the icon and in the name. The LN kanji have the relief of the ones in their maps.
 
