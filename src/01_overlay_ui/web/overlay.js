@@ -662,6 +662,8 @@ let _settings = {
   // skin 14: the live view on every map ("off": only on marathons), and the dan its level
   // starts from: the "whole" map's, or the one of the "part" played (live_levels.py)
   livePerf: "whole",
+  // skin 14: the accuracy the game shows ("game") or the one osu!stable would ("stable")
+  accFrom: "game",
   // skin 15: sizes in per cent of the design, and its own background values
   // (the others' are chosen for a small window); both pulses start off
   j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
@@ -856,6 +858,7 @@ async function _loadSettings() {
     if (typeof saved.showGraph === "boolean") _settings.showGraph = saved.showGraph;
     if (typeof saved.resultFx === "boolean") _settings.resultFx = saved.resultFx;
     if (typeof saved.resultPerf === "boolean") _settings.resultPerf = saved.resultPerf;
+    if (["game", "stable"].includes(saved.accFrom)) _settings.accFrom = saved.accFrom;
     if (["off", "whole", "part"].includes(saved.livePerf)) _settings.livePerf = saved.livePerf;
     else if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf ? "whole" : "off";      // 4.0's switch
     for (const [key, , lo, hi, , , , more] of window.LookOptions ? LookOptions.rows : []) {
@@ -934,6 +937,7 @@ function _applySettings() {
   // turned off while one is on screen: it goes now
   if (_settings.resultFx === false && ui.progressWrap?.classList.contains("finished")) ui.progressWrap.classList.remove("showing", "finished");
   document.documentElement.dataset.livePerf = _settings.livePerf;
+  document.documentElement.dataset.accFrom = window.LookOptions?.where("accFrom", _CURRENT_SKIN) ? _settings.accFrom : "game";
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   _applyShowWhen();
   _applyLadder();
@@ -3967,17 +3971,21 @@ function applyProgressData(payload) {
               resultText += `  ${acc.toFixed(2)}%${finalGrade.judge ? ` · J${finalGrade.judge}` : ""}`;
             }
           } else {
-            // osu!mania cleartypes standard
+            // osu!mania cleartypes standard, by what the dan courses ask for (dan-levels.js):
+            // 96 % in ScoreV1, and 97 % in ScoreV2 on an LN map
+            const v1 = Number(payload.osu_accuracy) || 0, v2 = Number(payload.v2_accuracy) || 0, ln = _lnOverrideActive ? 1 : 0;
+            if (ln && v2 > 0 && acc > 0) acc = Math.floor(v2 * 100 + 1e-6) / 100;
+            else if (v1 > 0 && acc > 0) acc = v1 >= 100 ? 100 : Math.min(99.99, Math.round(v1 * 100) / 100);
             if (acc >= 100) {
               resultText = "Perfect!";
               resultColor = "#ffeb3b";
-            } else if (acc >= 98) {
+            } else if (acc >= 98 + ln) {
               resultText = "Hard Clear!";
               resultColor = "#ff9800";
-            } else if (acc >= 97) {
+            } else if (acc >= 97 + ln) {
               resultText = "Over Clear!";
               resultColor = "#4caf50";
-            } else if (acc >= 96) {
+            } else if (acc >= 96 + ln) {
               resultText = "Clear!";
               resultColor = "#8bc34a";
             } else {
@@ -3990,7 +3998,7 @@ function applyProgressData(payload) {
         prog_resultShown = true;
         // Skins 13 and 14 draw their own result splash (web/result/)
         if (typeof window.__danSkinResult === "function") {
-          _showSkinResult({ id: prog_resultId, acc: finalAcc, failed: isFailed, grade: finalGrade, even: Number(payload.osu_accuracy) || 0, pauses: prog_pauses ?? undefined });
+          _showSkinResult({ id: prog_resultId, acc: finalAcc, failed: isFailed, grade: finalGrade, even: Number(payload.osu_accuracy) || 0, v2: Number(payload.v2_accuracy) || 0, pauses: prog_pauses ?? undefined });
           return;
         }
 
@@ -6733,6 +6741,8 @@ function _ensureVisualCfgControls() {
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
         `<div class="cfg-row"><label class="cfg-label" for="cfgLivePerfSelect">Live Performance<span class="cfg-label-hint">Your accuracy, added to one of these dans</span></label>` +
           `<select class="cfg-select" id="cfgLivePerfSelect">${window.LookOptions ? LookOptions.find("livePerf")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
+        `<div class="cfg-row"><label class="cfg-label" for="cfgAccFromSelect">Accuracy<span class="cfg-label-hint">In osu!lazer and with ScoreV2</span></label>` +
+          `<select class="cfg-select" id="cfgAccFromSelect">${window.LookOptions ? LookOptions.find("accFrom")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
@@ -6830,6 +6840,12 @@ function _ensureVisualCfgControls() {
   const liveSel = document.getElementById("cfgLivePerfSelect");
   if (liveSel) liveSel.addEventListener("change", () => {
     _settings.livePerf = liveSel.value;
+    _applySettings();
+    void _saveSettings();
+  });
+  const accSel = document.getElementById("cfgAccFromSelect");
+  if (accSel) accSel.addEventListener("change", () => {
+    _settings.accFrom = accSel.value;
     _applySettings();
     void _saveSettings();
   });
@@ -6964,6 +6980,8 @@ function _renderCfgPanel() {
   _perfNeedsResults();
   const livePerfSel = document.getElementById("cfgLivePerfSelect");
   if (livePerfSel) livePerfSel.value = _settings.livePerf;
+  const accFromSel = document.getElementById("cfgAccFromSelect");
+  if (accFromSel) accFromSel.value = _settings.accFrom;
   _fillLookRows(document);
   _addLinkRow(document);
   const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");

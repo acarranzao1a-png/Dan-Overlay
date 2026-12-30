@@ -601,7 +601,7 @@
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy); }
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy, p.v2_accuracy); }
     else splash.leave();
   }
 

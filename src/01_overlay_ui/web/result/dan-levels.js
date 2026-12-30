@@ -36,6 +36,24 @@
    * in ScoreV2 and osu!lazer.  Without g and best it is ScoreV1's, the one that says the
    * dan it was played at: the same play has to be worth the same in both games. */
   const accOf = (w, n, g = 0, best = 300) => (n > 0 ? ((w + (best - 300) * g) / (best * n)) * 100 : 0);
+  /* What says CLEAR, OVER CLEAR... is what the dan courses ask for, whatever is on screen:
+   *   - 96 % in ScoreV1, where a 300 is as good as a rainbow one, as osu!stable would write it
+   *   - on an LN map, 97 % in ScoreV2 (LN Dan Courses v2)
+   * o: { v1, v2 }, the same play in both;  tierAt: 0 no clear, 1 CLEAR, 2 OVER, 3 HARD, 4 PERFECT */
+  const lnMap = () => typeof _lnOverrideActive !== "undefined" && !!_lnOverrideActive;
+  const goesBy = (o) => (lnMap() && o.v2 > 0 ? Math.floor(o.v2 * 100 + 1e-6) / 100 : forClear(o.v1));
+  const steps = () => (lnMap() ? [97, 98, 99, 100] : [96, 97, 98, 100]);
+  const tierAt = (v) => steps().filter((at) => v >= at).length;
+  const forClear = (v1) => (v1 >= 100 ? 100 : Math.min(99.99, Math.round(v1 * 100) / 100));
+  /* What tells the word apart from the accuracy on screen (seen, as it is written): the one
+   * it goes by, if that would say another word.  An LN map without a clear also says what it
+   * asks for: 96.37 % in ScoreV1 looks like a clear, and there it takes 97 % in ScoreV2.
+   * brief: only the accuracy, and only if the one on screen would be a clear elsewhere */
+  function why(o, seen, brief) {
+    const v = goesBy(o), it = `${lnMap() ? "SCOREV2" : "STABLE"} ${v.toFixed(2)}%`, short = lnMap() && o.v2 > 0 && !tierAt(v);
+    if (short && !brief) return `${Math.abs(seen - v) < 0.015 ? "" : `${it} · `}CLEAR AT ${steps()[0]}%`;
+    return tierAt(seen) !== tierAt(v) || (short && seen >= CLEAR_ACC && Math.abs(seen - v) >= 0.015) ? it : "";
+  }
   /* osu!lazer cuts the decimals it does not show, osu!stable rounds them */
   const shown = (v, cut) => (cut ? Math.floor(v * 100 + 1e-6) / 100 : v).toFixed(2);
 
@@ -125,7 +143,7 @@
       if (a && !s.done && (s.partial || s.late)) { [s.n0, s.w0, s.g0 = 0] = a; s.partial = s.late = false; }
       if (!a || !b || !s.unknown || !(b[0] > a[0])) return;
       const n = b[0] - a[0], w = b[1] - a[1], g = (b[2] || 0) - (a[2] || 0);
-      Object.assign(s, { n0: a[0], w0: a[1], g0: a[2] || 0, n, acc: accOf(w, n, g, best), v1: accOf(w, n), done: true, unknown: false, partial: false, late: false });
+      Object.assign(s, { n0: a[0], w0: a[1], g0: a[2] || 0, n, acc: accOf(w, n, g, best), v1: accOf(w, n), v2: accOf(w, n, g, 305), done: true, unknown: false, partial: false, late: false });
     });
   }
   /* The Zeta of [GB]Thaumiel is red: on a map of theirs that dan has their letter and
@@ -136,5 +154,5 @@
   const image = (i) => `../ui-13/emblems/${FILE(i)}${isRed(i) ? "-red" : ""}.png`;
   const large = (i) => `../ui-15/emblems/${i + 1}${isRed(i) ? "-red" : ""}.webp`;
 
-  root.DanLevels = { DAN, LOOK, QUINT, CLEAR_ACC, level, lvName, courseName, accWorth, road, playedAt, playedOut, accOf, shown, fillStages, image, large, redZeta, isRed };
+  root.DanLevels = { DAN, LOOK, QUINT, CLEAR_ACC, level, lvName, courseName, accWorth, road, playedAt, playedOut, accOf, forClear, lnMap, goesBy, steps, tierAt, why, shown, fillStages, image, large, redZeta, isRed };
 })(window);

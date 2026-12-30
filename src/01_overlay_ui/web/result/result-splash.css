@@ -60,6 +60,7 @@
 .rs.show[data-tier="hard"] .rs-word { animation: rsDrift 4s ease-in-out infinite alternate; }
 @keyframes rsDrift { from { background-position: 0 0; } to { background-position: 100% 0; } }
 .rs-acc { margin-top: 7px; font: 900 25px/1 var(--rs-disp); font-stretch: 112%; font-variant-numeric: tabular-nums; color: #eef2fa; }
+.rs-acc .rs-v1 { display: block; margin-top: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; color: rgba(238, 242, 250, 0.78); }
 .rs-acc small { font-size: 0.5em; margin-left: 2px; color: rgba(238, 242, 250, 0.55); }
 /* the pauses of the play (Course), as its marathons show them */
 .rs-pz { margin-top: 7px; font: 800 9px/1 var(--rs-mono); letter-spacing: 0.12em; color: #c6cfe2; }

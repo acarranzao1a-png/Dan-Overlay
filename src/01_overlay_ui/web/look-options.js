@@ -38,6 +38,7 @@
     ["resultFx", "Results screen", null, null, null, true, "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15", { hint: "How it went, at the end of each map" }],
     ["resultPerf", "Estimated performance", null, null, null, true, "13 14", { needs: "resultFx", hint: "On the results screen: the map's dan and the level you played at" }],
     ["livePerf", "Live performance", null, null, null, "whole", "14", { hint: "While playing: your accuracy added to the dan of the whole map, or of the part played so far", choices: [["off", "Off"], ["whole", "Whole map"], ["part", "Played part"]] }],
+    ["accFrom", "Accuracy", null, null, null, "game", "14", { hint: "In osu!lazer and with ScoreV2. A clear goes by what the dan courses ask for", choices: [["game", "Same as the game"], ["stable", "Stable (ScoreV1)"]] }],
     ["pulseBeat", "Beat pulse", null, null, null, true, "13 14"],
     ["pulseBars", "Audio visualizer", null, null, null, true, "13"],
     ["pulseBg", "Background pulse", null, null, null, true, "13 14", { map: 1 }],

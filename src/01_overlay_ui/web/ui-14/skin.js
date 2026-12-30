@@ -55,12 +55,11 @@
   const art = $("cx-art"), scrim = $("cx-scrim"), light = $("cx-light"), csMain = $("cs-main");
 
   // ── dans ─────────────────────────────────────────────────────────────────
-  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, playedOut, accOf, shown: asShown, fillStages } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
+  const { DAN, LOOK, QUINT, level, lvName, courseName, playedAt, playedOut, accOf, lnMap, goesBy, steps, tierAt, shown: asShown, fillStages } = window.DanLevels, image = (i) => window.DanLevels.image(i), Ai = window.AiDan;      // (gold on the dans made with AI)
   const BRAND = { a: "#ff6a3d", stops: "#19bdf0, #6a4ff0 30%, #ff2468 58%, #ff6a3d 78%, #ffbe78", fx: "shine" };
-  function clearType(acc) {
-    return acc >= 100 ? ["PERFECT", 1, "P"] : acc >= 98 ? ["HARD CLEAR", 1, "HC"] : acc >= 97 ? ["OVER CLEAR", 1, "OC"]
-      : acc >= 96 ? ["CLEAR", 1, "C"] : ["NO CLEAR", 0, "✕"];
-  }
+  // o: a play, or a stage, in ScoreV1 and ScoreV2 (dan-levels.js says which one counts)
+  const TYPES = [["NO CLEAR", 0, "✕"], ["CLEAR", 1, "C"], ["OVER CLEAR", 1, "OC"], ["HARD CLEAR", 1, "HC"], ["PERFECT", 1, "P"]];
+  const clearType = (o) => TYPES[tierAt(goesBy(o))];
   const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 
   // colours of another mode, from the overlay's palette (rgb strings)
@@ -163,6 +162,68 @@
   }
   const hexA = (h, a) => { const n = parseInt(String(h).slice(1, 7), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
   const DPR = () => Math.min(2, window.devicePixelRatio || 1);
+  // The playhead slides by fractions of a pixel: in a long map it moves about one pixel a
+  // second, and on whole pixels that is a tick a second.  Only what is around it is drawn again
+  const SLIDE = 1 / 16;
+  // A pause: a line with a head where the song stopped.  It is red, and ice blue on a dan
+  // whose own colours have red;  its dark edge parts it from the graph
+  const hasRed = (look) => [look.a, ...stopsOf(look.stops).map((s) => s.c)].some((c) => {
+    const m = /^#([0-9a-f]{6})/i.exec(c), [R, G, B] = m ? [0, 2, 4].map((i) => parseInt(m[1].substr(i, 2), 16)) : (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+    const span = R - Math.min(G, B);
+    return R > 130 && R >= Math.max(G, B) && span > 0.45 * R && G - B < 0.25 * span && B - G < 0.4 * span;       // from pink to red; not orange
+  });
+  const pauseInk = { look: null, color: "" };
+  function pauseDraw(g, x, d, H) {
+    if (pauseInk.look !== D.look) { pauseInk.look = D.look; pauseInk.color = hasRed(D.look) ? "#7fe9ff" : "#ff5a6a"; }
+    for (const [ink, more] of [["rgba(4,8,20,.7)", 1.1 * d], [pauseInk.color, 0]]) {
+      g.fillStyle = ink; g.fillRect(x - d * 0.75 - more, 0, d * 1.5 + more * 2, H);
+      g.beginPath(); g.arc(x, 3.5 * d, 3 * d + more, 0, Math.PI * 2); g.fill();
+    }
+  }
+  function headArea(g, a, b, d, H) {                 // from where it was (a) to where it is (b), with its glow
+    const x0 = Math.floor(Math.min(a, b) - 17 * d - 1), x1 = Math.ceil(Math.max(a, b) + 17 * d + 1);
+    g.beginPath(); g.rect(x0, 0, x1 - x0, H); g.clip();
+  }
+  // A thin line between two pixels is painted on both, at half its strength: moving, it
+  // blinks at every pixel.  With soft sides it has the same light wherever it is
+  function headDraw(g, x, ys, from, d, H, r, line) {
+    const wide = Math.max(1, 0.6 * d), a = g.globalAlpha;
+    g.fillStyle = line;
+    for (let c = Math.floor(x - 3.5 * wide); c <= x + 3.5 * wide; c++) {
+      g.globalAlpha = a * 0.75 * Math.exp(-(((c + 0.5 - x) / wide) ** 2) / 2);
+      g.fillRect(c, 0, 1, H);
+    }
+    g.globalAlpha = a;
+    // the dot goes over the corners of the curve in one movement (a cubic B-spline)
+    const n = ys.length - 1, f = clamp(x - from, 0, n), k = Math.floor(f), t = f - k, q = 1 - t, at = (i) => ys[clamp(i, 0, n)];
+    const y = (at(k - 1) * q * q * q + at(k) * (3 * t * t * t - 6 * t * t + 4) + at(k + 1) * (3 * q * q * q - 6 * q * q + 4) + at(k + 2) * t * t * t) / 6;
+    const side = Math.ceil(16 * d);
+    g.drawImage(glowOf(r * d, d, side), x - side, y - side);
+    g.beginPath(); g.arc(x, y, r * d, 0, Math.PI * 2); g.fillStyle = "#fff"; g.fill();
+  }
+  // the dot's glow, blurred once for each colour and size
+  const glow = { key: "", cv: null };
+  function glowOf(r, d, n) {
+    const key = `${D.look.a}|${r}|${d}`;
+    if (glow.key !== key) {
+      const c = document.createElement("canvas"), h = c.getContext("2d");
+      c.width = c.height = n * 2;
+      h.beginPath(); h.arc(n, n, r, 0, Math.PI * 2); h.fillStyle = "#fff"; h.shadowColor = D.look.a; h.shadowBlur = 10 * d; h.fill();
+      glow.key = key; glow.cv = c;
+    }
+    return glow.cv;
+  }
+  // the played part, from x0 to x: its end fades in over a few pixels, under the line
+  function litDraw(g, img, x0, x, x1, H, d) {
+    if (x >= x1) { g.drawImage(img, x0, 0, x1 - x0, H, x0, 0, x1 - x0, H); return; }
+    const half = 2 * d, whole = Math.max(x0, Math.floor(x - half)), a = g.globalAlpha;
+    if (whole > x0) g.drawImage(img, x0, 0, whole - x0, H, x0, 0, whole - x0, H);
+    for (let c = whole; c < Math.min(x1, x + half); c++) {
+      const u = clamp((x + half - c - 0.5) / (2 * half), 0, 1);
+      if (u > 0) { g.globalAlpha = a * u * u * (3 - 2 * u); g.drawImage(img, c, 0, 1, H, c, 0, 1, H); }
+    }
+    g.globalAlpha = a;
+  }
   class Graph {
     constructor(cv, pad) { this.cv = cv; this.ctx = cv.getContext("2d"); this.pad = pad; this.lit0 = -1e9; this.ok = false; }
     build(t0, t1) {
@@ -206,28 +267,26 @@
       const W = this.cv.width, H = this.cv.height, d = this.d, g = this.ctx;
       const x = clamp(((ms - this.t0) / (this.t1 - this.t0)) * W, 0, W);
       const lit = clamp((performance.now() - this.lit0) / 260, 0, 1);              // after the wave it comes in slowly
-      if (!force && lit >= 1 && Math.abs(x - this.lastX) < 0.25) return;
-      this.lastX = lit < 1 ? -1 : x;
+      const marks = this.marks ? this.marks() : null, inside = ms > this.t0 && ms < this.t1, was = this.lastX;
+      const key = `${inside}|${marks ? marks.length : 0}`, same = !force && lit >= 1 && was >= 0 && key === this.key;
+      if (same && Math.abs(x - was) < SLIDE) return;
+      this.lastX = lit < 1 ? -1 : x; this.key = key;
+      g.save();
+      if (same && inside) headArea(g, was, x, d, H);
       g.clearRect(0, 0, W, H);
       g.drawImage(this.dim, 0, 0);
       g.globalAlpha = lit;
-      if (x >= 1) g.drawImage(this.lit, 0, 0, x, H, 0, 0, x, H);
-      // pauses: a red line where the song stopped
-      const marks = this.marks ? this.marks() : null;
+      if (x > 0) litDraw(g, this.lit, 0, x, W, H, d);
+      // pauses: where the song stopped
       if (marks && marks.length) {
-        g.fillStyle = "rgba(255,90,106,.95)";
         for (const m of marks) {
           if (m < this.t0 || m > this.t1) continue;
           const mx = Math.round(((m - this.t0) / (this.t1 - this.t0)) * W);
-          g.fillRect(mx - d * 0.75, 0, d * 1.5, H);
-          g.beginPath(); g.arc(mx, 3.5 * d, 3 * d, 0, Math.PI * 2); g.fill();
+          pauseDraw(g, mx, d, H);
         }
       }
-      if (ms <= this.t0 || ms >= this.t1) { g.globalAlpha = 1; return; }
-      const y = this.ys[Math.round(x)];
-      g.fillStyle = "rgba(255,255,255,.6)"; g.fillRect(Math.round(x), 0, d, H);
-      g.beginPath(); g.arc(x, y, 2.6 * d, 0, Math.PI * 2);
-      g.fillStyle = "#fff"; g.shadowColor = D.look.a; g.shadowBlur = 10 * d; g.fill(); g.shadowBlur = 0; g.globalAlpha = 1;
+      if (inside) headDraw(g, x, this.ys, 0, d, H, 2.6, "rgba(255,255,255,.6)");
+      g.restore();
     }
   }
   const nmGraph = new Graph($("nm-graph"), 3);
@@ -274,28 +333,31 @@
     draw(ms, force) {
       if (!this.ok) return;
       const g = this.ctx, d = this.d, H = this.cv.height, along = (s) => clamp((ms - s.t0) / (s.t1 - s.t0), 0, 1);
-      const how = this.segs.map((s, k) => { const x = P && P.st[k]; return !x || !x.done || this.segs.length < 2 ? 1 : x.unknown ? 2 : x.acc >= 96 ? 3 : 4; });
+      const how = this.segs.map((s, k) => { const x = P && P.st[k]; return !x || !x.done || this.segs.length < 2 ? 1 : x.unknown ? 2 : clearType(x)[1] ? 3 : 4; });
       const now = this.segs.find((s) => ms > s.t0 && ms < s.t1), x = now ? now.x0 + along(now) * (now.x1 - now.x0) : -1;
-      const key = `${how}|${this.segs.map((s) => (ms >= s.t1 ? 1 : 0))}|${Math.round(x * 3)}|${P ? P.pauses.length : 0}`;
-      if (!force && key === this.key) return;
-      this.key = key;
+      const key = `${how}|${this.segs.map((s) => (ms >= s.t1 ? 1 : 0))}|${now ? now.x0 : -1}|${P ? P.pauses.length : 0}`;
+      const same = !force && key === this.key, was = this.lastX;
+      if (same && Math.abs(x - was) < SLIDE) return;
+      this.key = key; this.lastX = x;
+      g.save();
+      if (same) headArea(g, was, x, d, H);
       g.clearRect(0, 0, this.cv.width, H); g.drawImage(this.dim, 0, 0);
       this.segs.forEach((s, k) => {
         const w = along(s) * (s.x1 - s.x0);
-        if (w < 1) return;
+        if (w <= 0) return;
         g.globalAlpha = [0, 1, 0.3, 0.72, 0.85][how[k]];
-        g.drawImage(how[k] === 4 ? this.bad : this.lit, s.x0, 0, w, H, s.x0, 0, w, H);
+        litDraw(g, how[k] === 4 ? this.bad : this.lit, s.x0, s.x0 + w, s.x1, H, d);
       });
       g.globalAlpha = 1;
-      for (const p of P ? P.pauses : []) {              // a red line where the song stopped
+      for (const p of P ? P.pauses : []) {              // where the song stopped
         const s = this.segs[p.stage] || this.segs[0], mx = Math.round(s.x0 + clamp((p.ms - s.t0) / (s.t1 - s.t0), 0, 1) * (s.x1 - s.x0));
-        g.fillStyle = "rgba(255,90,106,.95)"; g.fillRect(mx - d * 0.75, 0, d * 1.5, this.floor); g.beginPath(); g.arc(mx, 3.5 * d, 3 * d, 0, Math.PI * 2); g.fill();
+        pauseDraw(g, mx, d, this.floor);
       }
-      if (!now) return;
-      const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, "rgba(255,255,255,.75)"); q.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = q; g.fillRect(Math.round(x), 0, d, H);
-      g.beginPath(); g.arc(x, now.ys[clamp(Math.round(x - now.x0), 0, now.ys.length - 1)], 2.7 * d, 0, Math.PI * 2);
-      g.fillStyle = "#fff"; g.shadowColor = D.look.a; g.shadowBlur = 10 * d; g.fill(); g.shadowBlur = 0;
+      if (now) {
+        const q = g.createLinearGradient(0, 0, 0, H); q.addColorStop(0, "rgba(255,255,255,.75)"); q.addColorStop(1, "rgba(255,255,255,0)");
+        headDraw(g, x, now.ys, now.x0, d, H, 2.7, q);
+      }
+      g.restore();
     }
   }
   const csGraph = new CourseGraph($("cs-graph"));
@@ -1036,7 +1098,11 @@
     if (!s || !curve || !g || a.md5 !== mapMd5 || Math.abs((Number(a.mod_speed) || 1) - mapRate) > 0.002) return null;
     const key = `${mapMd5}|${mapRate}|${curve.length}|${stages().length}`;
     if (ways.key !== key) ways = { key, list: [] };
-    if (ways.list[k] === undefined) ways.list[k] = window.DanLevels.road(nps, g, s.start, s.end, mapRate);
+    if (ways.list[k] === undefined) {
+      // ISOR counts its times from the first note, and the stages go by the song's
+      const at = a.engine === "isor" ? (course.first_ms || 0) / (mapRate || 1) : 0;
+      ways.list[k] = window.DanLevels.road(nps, at ? { values: g.values, times: (g.times || []).map((t) => t + at) } : g, s.start, s.end, mapRate);
+    }
     return ways.list[k] && { share: ways.list[k], total: notesOf(s) };
   }
   const notesOf = (s) => (P && P.v2 ? s.n_lazer : s.n);
@@ -1051,13 +1117,16 @@
   const put = (el, html) => { if (el.shownHtml !== html) { el.shownHtml = html; el.innerHTML = html; } };
   const dress = (el, cls) => { if (el.className !== cls) el.className = cls; };
   const style = (el, key, v) => { if (el.style[key] !== v) el.style[key] = v; };
-  // what is missing for the next one, from the number as it is shown
-  function missing(acc) {
-    const v = Number(two(acc)), next = [[96, "CLEAR"], [97, "OC"], [98, "HC"], [100, "PERFECT"]].find(([at]) => v < at || acc < at);
-    return next ? `${Math.max(0.01, next[0] - v).toFixed(2)} TO ${next[1]}` : "";
+  // a verdict that the accuracy on screen does not explain (95.50 % and CLEAR, in osu!lazer):
+  // the one it goes by is told too
+  const byStable = (o, brief = true) => window.DanLevels.why(o, Number(two(seen(o))), brief);
+  // what is missing for the next one
+  function missing(o) {
+    const v = goesBy(o), next = steps().map((at, i) => [at, ["CLEAR", "OC", "HC", "PERFECT"][i]]).find(([at]) => v < at);
+    return byStable(o) || (next ? `${Math.max(0.01, next[0] - v).toFixed(2)} TO ${next[1]}` : "");
   }
-  function setVerdict(acc, sub) {
-    const v = $("cs-verdict"), [ct, ok] = clearType(acc), pass = !ok && single();        // only a course asks for 96 %
+  function setVerdict(o, sub) {
+    const v = $("cs-verdict"), [ct, ok] = clearType(o), pass = !ok && single();        // only a course asks for 96 %
     put(v, pass ? "PASS" : ct); dress(v, `cs-verdict ${ok ? "cx-grad" : pass ? "" : "bad"}`);
     put($("cs-vsub"), sub);
   }
@@ -1075,10 +1144,12 @@
   // be told apart — they stay unknown ("—") instead of showing made-up
   // numbers; the stage in progress is measured from now; the overall result
   // (all counts from the start) stays exact.
+  // Settings > Accuracy: the one on screen is the game's own (acc) or ScoreV1's (v1).
   // An accuracy is the game's own (`how`: what a rainbow 300 is worth in it, and whether it
   // cuts the decimals); the dan it is worth goes by ScoreV1's (v1), the same in any game
   let how = { best: 300, cut: false };
-  const acc = (w, n, g) => accOf(w, n, g, how.best), two = (v) => asShown(v, how.cut);
+  const acc = (w, n, g) => accOf(w, n, g, how.best), two = (v) => asShown(v, how.cut && !stableAcc());
+  const stableAcc = () => root.dataset.accFrom === "stable", seen = (o) => (stableAcc() ? o.v1 : o.acc);
   function newPlay(v2, N = 0, W = 0, R = 0) {
     const st = stages();
     P = { v2: !!v2, N, W, R, ms: 0, st: st.map(() => ({ n0: 0, w0: 0, g0: 0, done: false, acc: 0, v1: 0, n: 0, unknown: false })),
@@ -1124,7 +1195,7 @@
         s.unknown = true;
       } else {
         s.n = N - s.n0;
-        s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n);
+        s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n); s.v2 = accOf(W - s.w0, s.n, R - s.g0, 305);
       }
       if (P.st[k + 1]) { P.st[k + 1].n0 = N; P.st[k + 1].w0 = W; P.st[k + 1].g0 = R; P.st[k + 1].partial = N - B[k] > 40; }
       if (s.unknown) fillStages(P.st, marks, how.best);
@@ -1135,29 +1206,29 @@
     // the results are here and some note was never counted: the last stage ends with what there is
     if (ended && k === B.length - 1 && !P.st[k].done && N > P.st[k].n0) {
       const s = P.st[k];
-      s.done = true; s.n = N - s.n0; s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n);
+      s.done = true; s.n = N - s.n0; s.acc = acc(W - s.w0, s.n, R - s.g0); s.v1 = accOf(W - s.w0, s.n); s.v2 = accOf(W - s.w0, s.n, R - s.g0, 305);
       stageDone(k);
     }
     tick();
   }
   function stageAcc() {
     const k = curStage(), s = P && P.st[k];
-    if (!s || s.done) return { n: 0, acc: 0, v1: 0 };
+    if (!s || s.done) return { n: 0, acc: 0, v1: 0, v2: 0 };
     const n = P.N - s.n0;
-    return { n, acc: acc(P.W - s.w0, n, P.R - s.g0), v1: accOf(P.W - s.w0, n) };
+    return { n, acc: acc(P.W - s.w0, n, P.R - s.g0), v1: accOf(P.W - s.w0, n), v2: accOf(P.W - s.w0, n, P.R - s.g0, 305) };
   }
   function stageDone(k) {
     const s = P.st[k];
     if (s.unknown && k < P.st.length - 1) return;   // nothing to show for it
     if (k < P.st.length - 1) {
       // the main row shows this stage's result during the rest
-      V.phase = "break"; V.card = k; V.resultAcc = s.acc; V.cardUntil = performance.now() + 2600;
+      V.phase = "break"; V.card = k; V.resultAcc = seen(s); V.cardUntil = performance.now() + 2600;
       const lv = D.reform ? perfLevel(s.v1, s.n, k) : null;
       swap(csMain, () => {
-        put($("cs-acc"), `${two(s.acc)}<small>%</small>`);
+        put($("cs-acc"), `${two(seen(s))}<small>%</small>`);
         nameMap();
         if (lv) { namePerf(lv, ownDan(k) || D.dp); setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); V.perfKey = lv.key; }
-        setVerdict(s.acc, `STAGE ${k + 1} RESULT`);
+        setVerdict(s, byStable(s) || `STAGE ${k + 1} RESULT`);
         land(pfWrap);
         if (Ai.on && lv) requestAnimationFrame(() => { if (courseOn && V.phase === "break") aiEngrave(pfWrap, lv.i + 1, [[$("cs-acc"), 260, 420], [$("cs-perf"), 700, 200], [$("cs-verdict"), 920, 260]]); });
       });
@@ -1168,22 +1239,22 @@
   // the whole course: every count since the play started (exact even when the
   // page joined late)
   function overall() {
-    return { n: P.N, acc: acc(P.W, P.N, P.R), v1: accOf(P.W, P.N) };
+    return { n: P.N, acc: acc(P.W, P.N, P.R), v1: accOf(P.W, P.N), v2: accOf(P.W, P.N, P.R, 305) };
   }
   // the accuracy alone decides; pauses are only counted
-  function courseResult(acc) {
-    const [, ok] = clearType(acc);
+  function courseResult(o) {
+    const [, ok] = clearType(o);
     return ok ? { word: "CLEARED", sub: "COURSE CLEARED", cls: "" } : { word: "NOT CLEARED", sub: "COURSE FAILED", cls: "pz" };
   }
   function showSummary() {
     if (!P || !courseOn) return;
-    const o = overall(), r = courseResult(o.acc), lv = D.reform ? perfLevel(o.v1, o.n) : null;
-    V.phase = "summary"; V.card = -1; V.resultAcc = o.acc;
+    const o = overall(), r = courseResult(o), lv = D.reform ? perfLevel(o.v1, o.n) : null;
+    V.phase = "summary"; V.card = -1; V.resultAcc = seen(o);
     swap(csMain, () => {
-      put($("cs-acc"), `${two(o.acc)}<small>%</small>`);
+      put($("cs-acc"), `${two(seen(o))}<small>%</small>`);
       nameMap();
       if (lv) { namePerf(lv, D.dp); setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); V.perfKey = lv.key; }
-      setVerdict(o.acc, r.sub);
+      setVerdict(o, byStable(o) || r.sub);
       land(pfWrap);
     });
     setTimeout(showFinal, 600);
@@ -1202,7 +1273,7 @@
   function followResult(p) {
     const state = Number(p.game_state) || 0;
     if (state === 2) splash.hide();
-    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy); }
+    else if (state === 7) { if (p.results_ready !== false) splash.update(window.ResultSplash.percent(p.results_accuracy), p.result_id, p.osu_accuracy, p.v2_accuracy); }
     else splash.leave();
   }
 
@@ -1212,13 +1283,13 @@
     if (!P || P.finShown || V.phase !== "summary") return;
     P.finShown = true;
     if (root.dataset.resultFx === "off") return;      // the view itself already says how it went
-    const o = overall(), [ct, ok] = clearType(o.acc), lv = D.reform ? perfLevel(o.v1, o.n) : null;
-    const r = courseResult(o.acc), nz = pauseCount();
+    const o = overall(), [ct, ok] = clearType(o), lv = D.reform ? perfLevel(o.v1, o.n) : null;
+    const r = courseResult(o), nz = pauseCount();
     $("fin-k").innerHTML = `${$("cs-name").textContent} · <span class="${r.cls}">${r.word}</span>`;
     const v = $("fin-v"); v.textContent = ct; v.className = ok ? "cx-grad" : "bad";
     $("fin-p").textContent = lv ? `PLAYING AT ${lvName(lv)}` : "";
     const z = $("fin-z");
-    z.textContent = nz ? `‖ ${nz} PAUSE${nz > 1 ? "S" : ""}` : "NO PAUSES";
+    z.textContent = (nz ? `‖ ${nz} PAUSE${nz > 1 ? "S" : ""}` : "NO PAUSES") + (byStable(o, false) ? ` · ${byStable(o, false)}` : "");
     z.className = nz ? "pz" : "";
     setEmblem(finEmb, lv ? reformSpec(lv) : (D.spec || { text: "?", look: D.look, q: -1 }));
     $("fin-rows").innerHTML = P.st.map((s, k) => {
@@ -1227,9 +1298,9 @@
       if (s.unknown) {
         return `<div class="fr" ${delay}><span class="s">${lab}</span><span>—</span><span class="c">NOT TRACKED</span><span class="cx-emb"></span><span class="pl"></span></div>`;
       }
-      const [t, okk] = clearType(s.acc);
+      const [t, okk] = clearType(s);
       const pl = D.reform ? lvName(perfLevel(s.v1, s.n, k)) : "";
-      return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${two(s.acc)}%</span>` +
+      return `<div class="fr" ${delay}><span class="s">${lab}</span><span>${two(seen(s))}%</span>` +
         `<span class="c ${okk ? "ok" : "bad"}">${t}</span><span class="cx-emb" id="fe${k}"></span><span class="pl">${pl}</span></div>`;
     }).join("");
     P.st.forEach((s, k) => { const el = $(`fe${k}`); if (el && D.reform && !s.unknown) setEmblem(el, reformSpec(perfLevel(s.v1, s.n, k))); });
@@ -1246,10 +1317,10 @@
     const t0 = performance.now(), el = $("fin-acc");
     const count = (t) => {
       const f = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - f, 3);
-      el.innerHTML = `${two(o.acc * e)}<small>%</small>`;
+      el.innerHTML = `${two(seen(o) * e)}<small>%</small>`;
       if (f < 1 && fin.classList.contains("show")) requestAnimationFrame(count);
     };
-    if (canAnimateNow()) requestAnimationFrame(count); else el.innerHTML = `${two(o.acc)}<small>%</small>`;
+    if (canAnimateNow()) requestAnimationFrame(count); else el.innerHTML = `${two(seen(o))}<small>%</small>`;
     clearTimeout(finTimer);
     finTimer = setTimeout(hideFinal, 12000);
   }
@@ -1363,12 +1434,12 @@
     if (!courseOn || !P) return;
     if (V.phase !== "live" && V.phase !== "ready") return;
     const k = curStage(), a = stageAcc();
-    V.accTarget = P.et && single() ? P.et.wife : a.acc;
+    V.accTarget = P.et && single() ? P.et.wife : seen(a);
     if (a.n === 0) { V.accShown = 0; return; }
     if (V.accStage !== k) { V.accShown = V.accTarget; V.accStage = k; }
     if (!D.reform || ground(k, P.ms) === null) return;
     // far under 90 % the level would say nothing: the map's own stays (as on the results)
-    const low = single() && a.acc < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.v1, a.n, k, P.ms), now = performance.now();
+    const low = single() && a.v1 < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.v1, a.n, k, P.ms), now = performance.now();
     if (lv.key !== V.perfKey) {
       // the shown level follows once the estimate has been elsewhere for 0.7 s
       if (!V.candSince) V.candSince = now;
@@ -1386,7 +1457,7 @@
   function renderCourse(now, ms) {
     const st = stages(), N = st.length;
     if (!N) return;
-    const k = curStage(), a = P ? stageAcc() : { n: 0, acc: 0 };
+    const k = curStage(), a = P ? stageAcc() : { n: 0, acc: 0, v1: 0 };
     const span = st[N - 1].end - st[0].start, sp = CLK.speed || 1;
     if (V.phase === "ready" && a.n > 0) V.phase = "live";
     // the header: the song, or how the whole course goes;  pauses and rate;  what is left
@@ -1399,8 +1470,8 @@
         swap(csMain, () => resetPerf());
       }
     } else if (!single()) {
-      const o = P && P.N ? overall() : null, r = V.phase === "summary" ? courseResult(o.acc) : null;
-      put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? `Total ${two(o.acc)}%` : `${N} stages · ${fmt(span / sp)}`);
+      const o = P && P.N ? overall() : null, r = V.phase === "summary" ? courseResult(o) : null;
+      put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? `Total ${two(seen(o))}%` : `${N} stages · ${fmt(span / sp)}`);
     }
     const pz = pauseCount(), stopped = P && P.paused && CLK.state === 2;
     put($("cs-tag"), `${stopped ? `<span class="pz blink">${Ai.on ? "&gt; STOPPED" : "PAUSED"}</span>` : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);
@@ -1410,7 +1481,7 @@
       if (a.n === 0) V.accShown = 0;
       put($("cs-acc"), `${two(V.accShown)}<small>%</small>`);
       if (a.n && P.et && single()) setGrade(P.et);
-      else if (a.n) setVerdict(V.accShown, missing(V.accShown));
+      else if (a.n) setVerdict(a, missing(a));
       else { const v = $("cs-verdict"); dress(v, "cs-verdict none"); put(v, "—"); put($("cs-vsub"), single() ? "READY" : `STAGE ${k + 1} · READY`); }
     }
     csGraph.draw(ms);
@@ -1418,9 +1489,9 @@
     st.forEach((s, i) => {
       const el = $(`sg${i}`); if (!el) return;
       const x = P && P.st[i], done = !!(x && x.done), unknown = done && x.unknown, live = !done && i === k && V.phase === "live";
-      dress(el, `sg${live ? " live" : done && !unknown ? (x.acc >= 96 ? " done" : " done fail") : ""}`);
+      dress(el, `sg${live ? " live" : done && !unknown ? (clearType(x)[1] ? " done" : " done fail") : ""}`);
       const c = pauseCount(i);
-      put(el.querySelector(".v"), `${unknown ? "—" : done ? two(x.acc) : ""}${c ? `<b class="pz">‖${c}</b>` : ""}`);
+      put(el.querySelector(".v"), `${unknown ? "—" : done ? two(seen(x)) : ""}${c ? `<b class="pz">‖${c}</b>` : ""}`);
     });
   }
 

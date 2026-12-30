@@ -25,7 +25,7 @@
  */
 (function (root) {
   "use strict";
-  const CLEAR = 96, BAD = "#ff4d5e", INK = "#06080e", TAU = Math.PI * 2, GAP = 0.07;       // GAP: half of what is left between two arcs
+  const BAD = "#ff4d5e", INK = "#06080e", TAU = Math.PI * 2, GAP = 0.07;       // GAP: half of what is left between two arcs
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), px = (v) => `${v.toFixed(2)}px`;
   const OUT = "cubic-bezier(.5,0,.75,0)", IN = "cubic-bezier(.16,1,.3,1)", BACK = "cubic-bezier(.3,1.5,.5,1)", GLIDE = "cubic-bezier(.6,0,.12,1)";
   const box = (cls, into) => { const e = document.createElement("div"); e.className = cls; if (into) into.append(e); return e; };
@@ -146,7 +146,7 @@
     function drawRing(now) {
       const come = quick() ? 1 : clamp((now - t0 - 140) / 760), q = TAU / G.n, gap = Math.min(GAP, q * 0.12), full = q - gap * 2;
       const to = 1 - (1 - come) ** 3, parts = stages().map((_, k) => reach(k)), lit = P ? P.st.map((s) => (quick() ? 0 : clamp(1 - (now - s.at) / 620))) : [];
-      const key = `${to.toFixed(3)}|${parts.map((v) => Math.round(v * full * G.r * 3))}|${lit.map((v) => Math.round(v * 30))}|${P ? P.st.map((s) => (s.done && !s.unknown && s.acc < CLEAR ? 1 : 0)) : ""}`;
+      const key = `${to.toFixed(3)}|${parts.map((v) => Math.round(v * full * G.r * 3))}|${lit.map((v) => Math.round(v * 30))}|${P ? P.st.map((s) => (s.done && !s.unknown && !L.tierAt(L.goesBy(s)) ? 1 : 0)) : ""}`;
       if (key === drawn) return come < 1;
       drawn = key;
       const n = Math.ceil((G.r + G.w * 2.4) * 2 * G.D), c = n / 2, R = G.r * G.D, a = d().look.a;
@@ -157,7 +157,7 @@
         ctx.strokeStyle = color; ctx.lineWidth = w * G.D; ctx.beginPath(); ctx.arc(c, c, R, from, Math.max(from + 0.001, end)); ctx.stroke();
       };
       for (let k = 0; k < G.n; k++) {
-        const seen = clamp(to * G.n * 1.15 - k), s = P && P.st[k], bad = s && s.done && !s.unknown && s.acc < CLEAR;       // the hand that draws it goes round once
+        const seen = clamp(to * G.n * 1.15 - k), s = P && P.st[k], bad = s && s.done && !s.unknown && !L.tierAt(L.goesBy(s));       // the hand that draws it goes round once
         if (seen <= 0) continue;
         arc(k, seen, INK, G.w * 1.85); arc(k, seen, "rgba(255,255,255,.2)", G.w);
         if (parts[k] > 0) arc(k, Math.min(seen, parts[k]), bad ? BAD : a, G.w);
@@ -247,7 +247,7 @@
       if (w.offsetWidth > 92 * G.U) layer.style.setProperty("--title", px((7.8 * G.U * 92 * G.U) / w.offsetWidth));
       put(title, x, G.Y - h / 2 + 3.9 * G.U); put(total, x, G.Y + h / 2 - totalWord.fs / 2); G.totalY = G.Y + h / 2 - totalWord.fs / 2;
       rows = P.st.map((s, k) => {
-        const at = box("m-row", list), num = flat(String(k + 1), "no"), val = flat(s.unknown ? "—" : two(s.acc)), bad = !s.unknown && s.acc < CLEAR, y = G.Y - half + k * G.step;
+        const at = box("m-row", list), num = flat(String(k + 1), "no"), val = flat(s.unknown ? "—" : two(s.acc)), bad = !s.unknown && !L.tierAt(L.goesBy(s)), y = G.Y - half + k * G.step;
         at.style.left = px(G.listX); at.style.top = px(y); at.append(num, val); if (bad) at.classList.add("bad");
         if (!s.unknown && d().course && d().dp) {           // the dan each song was played at, from its own
           const im = new Image(); im.src = o.icon(L.playedOut(own[k] || d().dp, s.v1, s.n, notesOf(stages()[k])).i); im.className = "m-dan"; at.append(im);

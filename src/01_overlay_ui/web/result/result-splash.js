@@ -17,7 +17,7 @@
  *     pauses: how many times the play was paused (Course); left out: not shown
  *     map: { reform, dp, q, title, sub, img | text, look: { a, stops, fx } }
  *   splash.dan({ map, dan, mod })   the dan a result was waiting for (or there is none)
- *   splash.update(acc, id, even)   the results screen corrected the accuracy
+ *   splash.update(acc, id, even, v2)   the results screen corrected the accuracy
  *   splash.leave()       the player left the results screen
  *   splash.hide()        another play or another map
  */
@@ -104,14 +104,22 @@
           { duration: 760 + Math.random() * 260, easing: "ease-out", fill: "both" });
       }
     }
-    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%${cur && cur.grade && cur.grade.judge ? ` · J${cur.grade.judge}` : ""}</small>`; };
+    // on screen: the game's accuracy, or osu!stable's if Settings > Accuracy says so.  The word
+    // goes by stable's; if the one on screen would say another word, stable's is told under it
+    const seen = (r) => (document.documentElement.dataset.accFrom === "stable" && !r.grade && r.even ? r.even : r.acc);
+    const counts = (r) => L.goesBy({ v1: worth(r), v2: r.v2 });
+    const told = (r) => {
+      const t = r && !r.grade && !r.failed && r.even && r.acc > 0 ? L.why({ v1: worth(r), v2: r.v2 }, Number(seen(r).toFixed(2))) : "";
+      return t && `<span class="rs-v1">${t}</span>`;
+    };
+    const writeAcc = (v) => { accEl.innerHTML = `${v.toFixed(2)}<small>%${cur && cur.grade && cur.grade.judge ? ` · J${cur.grade.judge}` : ""}</small>${told(cur)}`; };
     function countAcc(to, id) {
       if (!canAnimateNow()) { writeAcc(to); return; }
       const t0 = performance.now(), from = Math.max(0, to - 12);
       const tick = (t) => {
         if (id !== run) return;
         const f = Math.min(1, Math.max(0, (t - t0) / 900));
-        writeAcc(from + (cur.acc - from) * (1 - Math.pow(1 - f, 3)));
+        writeAcc(from + (seen(cur) - from) * (1 - Math.pow(1 - f, 3)));
         if (f < 1) requestAnimationFrame(tick);
       };
       writeAcc(from);
@@ -122,7 +130,7 @@
     // osu!lazer's and ScoreV2's some tenths lower)
     const worth = (r) => r.even || (r.grade ? 0 : r.acc);
     const levelOf = (r) => (perf() && r.map && r.map.reform && r.map.dp > 0 && !r.failed && worth(r) >= MIN_ACC ? L.playedAt(r.map.dp, worth(r)) : null);
-    const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS.find((t) => r.acc >= t[0]));
+    const tierOf = (r) => (r.failed ? [0, "FAILED", "fail", 0] : r.grade ? [0, r.grade.text, "grade", 1] : TIERS[4 - L.tierAt(counts(r))]);
     function writeWord(r) {
       const t = tierOf(r);
       el.dataset.tier = t[2];
@@ -159,7 +167,7 @@
         flash.animate([{ opacity: 0 }, { opacity: 0.35 + 0.2 * t[3], offset: 0.3 }, { opacity: 0 }], { duration: 1100, delay: 320, easing: "ease-out" });
       }
       later(() => burst(t[3]), 420);
-      if (r.acc > 0) countAcc(r.acc, id);
+      if (r.acc > 0) countAcc(seen(r), id);
       if (known) land(mapEl, false);
       if (lv) travel(r, lv, id);
       hideIn(!known && perf() && r.dan === "waiting" ? WAIT_MS : HOLD_MS);
@@ -172,6 +180,7 @@
       const from = word.getBoundingClientRect();
       Object.assign(cur, { map: d.map, dan: d.dan, mod: d.mod });
       const known = hasMap(cur), lv = levelOf(cur);
+      if (!cur.failed && !cur.grade) { writeWord(cur); if (performance.now() - shownAt > 1000) writeAcc(seen(cur)); }      // an LN map asks for more
       note(known ? "" : "none");
       hideIn(leaving === run ? LEAVE_MS : HOLD_MS);              // from now: this is what was waited for
       if (!known) return;
@@ -207,16 +216,18 @@
       later(end, 900 + steps * 130);
     }
 
-    function update(acc, id, even) {
+    function update(acc, id, even, v2) {
       if (cur && id && cur.id && id !== cur.id) { hide(); return; }        // another score was opened: it brings its own
       if (cur && id) cur.id = id;
-      if (cur && even > 0 && !cur.grade) cur.even = even;
-      if (!cur || !(acc > 0) || Math.abs(acc - cur.acc) < 0.005 || cur.failed || cur.grade) return;
+      if (!cur || !(acc > 0) || cur.failed || cur.grade) return;
+      const news = even > 0 && Math.abs(even - (cur.even || 0)) >= 0.005;
+      if (even > 0) { cur.even = even; cur.v2 = v2 || 0; }
+      if (!news && Math.abs(acc - cur.acc) < 0.005) return;
       const late = performance.now() - shownAt > 1000, had = !you.hidden;
       cur.acc = acc;
       writeWord(cur);
       accEl.hidden = false;
-      if (late) writeAcc(acc);
+      if (late) writeAcc(seen(cur));
       const lv = levelOf(cur);
       you.hidden = !lv;
       el.classList.toggle("solo", !lv);

@@ -467,6 +467,7 @@ class OverlayBridge:
             # in any game: the dan it was played at goes by it
             "wife": data.get("wife"),
             "osu_accuracy": data.get("osu_accuracy"),
+            "v2_accuracy": data.get("v2_accuracy"),
         })
 
     def _on_course_data(self, data):

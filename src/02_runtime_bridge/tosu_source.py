@@ -339,7 +339,7 @@ def _max_weight(hits: dict | None, game_acc, by_rules: bool, state: dict) -> int
     rules = 305 if by_rules else 300
     if state.get("rules") != rules:
         state.update(rules=rules, best=rules)
-    if told > 0 and hits:
+    if told > 0 and hits and any(hits.values()):       # (before the first note the game says 100 %, of nothing)
         off = {best: abs(_accuracy_of(hits, best) - told) for best in (300, 305)}
         near, far = sorted(off, key=off.get)
         if off[near] <= 0.015 and off[far] > 0.04:
@@ -687,6 +687,8 @@ def _extract_and_emit(data, event_bus, state):
         # The same play as ScoreV1 reads it, for the dan it was played at: that scale
         # was made with it, and a play has to be worth the same in both games
         "osu_accuracy": _accuracy_of(hits),
+        # ... and as ScoreV2 does: the LN dan courses are passed with it
+        "v2_accuracy": _accuracy_of(hits, 305),
         "max_weight": best,
         # Judgement counts (Course skin: accuracy per stage of a marathon)
         "hits": hits,
