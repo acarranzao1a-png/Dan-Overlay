@@ -49,16 +49,23 @@ Gamma goes from 11.00 to 11.99, and from 15.00 it says Beyond Stellium.
 
 ## How it was trained
 
-6165 charts of 2835 songs:
+6165 charts of 2835 songs. No chart was made or rated for this engine: all of them were public already.
 
-| Charts | What they teach |
-|---|---|
-| 60 of Jinjin's 7K Regular Dan course | The scale: which dan is which |
-| 163 from packs whose author wrote the dan, nearly all jack | The scale in jacks |
-| The rest, from 8 BMS difficulty tables | Only the order: which of two charts is harder |
+| Charts | Where they come from | What they teach |
+|---|---|---|
+| 60 | [Jinjin's 7K Regular Dan course](https://osu.ppy.sh/community/forums/topics/981680), as single charts (sets [1877617](https://osu.ppy.sh/beatmapsets/1877617), [1877625](https://osu.ppy.sh/beatmapsets/1877625), [1877636](https://osu.ppy.sh/beatmapsets/1877636) and [1877727](https://osu.ppy.sh/beatmapsets/1877727)) | The scale: which dan is which |
+| 163 | [Merlodian's 7K packs](https://osu.ppy.sh/community/forums/topics/2271865). The dan of each one is the one written in the pack, nearly all jack | The scale in jacks |
+| 5660 | BMS charts converted to osu! by [5ynt3ck](https://osu.ppy.sh/community/forums/topics/1628820), with their level in eight difficulty tables: Normal, Normal2, Starlight, Insane, Insane2, Satellite, Stella and Overjoy | Only the order: which of two charts of a table is harder |
+| 282 | Merlodian's chordstream and delay packs | No dan and no level, so they do not teach difficulty |
 
-The simulation starts from the values of the 4K engine, which were fitted with real scores, and was fitted again with 4K
-and 7K charts together. There were no 7K scores to use.
+**A BMS level is not a dan.** The CSVs give those charts an approximate one, converted with Merlodian's guide, and it can
+be off by about one dan. The model was trained with the order of the table, not with that number.
+
+The charts and songs are not in this repository, only their names and results. They belong to their authors.
+
+The simulation starts from the values of the 4K engine, which were fitted with real scores
+([where they come from](../08_isor_engine/README.md)), and was fitted again with 4K and 7K
+charts together. No 7K scores were used.
 
 ## How accurate it is
 
@@ -80,7 +87,7 @@ The results of every chart are in `isor_7k_unseen_oof.csv` (unseen) and `isor_7k
 
 - **Dense jacks read too high.** Large chords and very short flams can go 3 dans over: TECHNOPHOBIA, a 7th, gets 10.21.
   The confidence does not warn about it (0.85).
-- **Charts from outside the course.** On 8 regular charts of another collection none was exact, 3 were within one dan and
+- **Charts from outside the course.** On 8 regular charts collected by [proj7k](https://github.com/ka1z07/proj7k) none was exact, 3 were within one dan and
   the mean was 1.9 dans too high.
 - **From 0th to 10th** the scale has only been checked with the course and the jack packs.
 - **Speed.** On 560 charts from Gamma up, rated by one person, Sunny SR orders the speed ones better (0.82 against 0.67).
@@ -102,7 +109,20 @@ The results of every chart are in `isor_7k_unseen_oof.csv` (unseen) and `isor_7k
 
 ## Credits
 
-Dan scale: Jinjin's 7K Regular Dan course. Ideas taken from
-[SPMRating](https://github.com/Ist1na07/SPMRating) (weights that cannot be negative, use of the BMS tables),
-[proj7k](https://github.com/ka1z07/proj7k) (choosing the easier thumb, and the outside collection) and
-[osumania_map_analyser](https://github.com/LeoBlackMT/osumania_map_analyser) (keeping the model small with few labels).
+**The charts and their levels**
+
+- **Jinjin**, and the mappers of the 7K Regular Dan course: the scale this engine follows.
+- **Merlodian**: the 7K packs, and the guide from BMS levels to dans.
+- **5ynt3ck**: the BMS charts converted to osu!.
+- The BMS community that keeps the eight tables, and the author of every chart and song.
+
+**Ideas, from the public documentation of two projects**
+
+- [SPMRating](https://github.com/Ist1na07/SPMRating): weights that cannot be negative, and learning from the BMS tables.
+- [proj7k](https://github.com/ka1z07/proj7k): choosing the easier thumb. Its collection of charts was used only to test.
+
+**Sunny SR**, by [sunnyxxy](https://github.com/sunnyxxy/Star-Rating-Rebirth), is what the results are compared with.
+
+None of them took part in making ISOR 7K, and its mistakes are not theirs. If something of yours is here and you want it
+credited in another way or taken out, write to `agent_ale` on Discord or open an
+[issue](https://github.com/acarranzao1a-png/Dan-Overlay/issues).
