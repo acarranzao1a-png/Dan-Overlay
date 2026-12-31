@@ -19,7 +19,7 @@ import time
 _SRC_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SRC_ROOT not in sys.path:
     sys.path.insert(0, _SRC_ROOT)
-for _sub in ("02_runtime_bridge", "07_model", "08_isor_engine", os.path.join("03_engine_reference", "sr_core")):
+for _sub in ("02_runtime_bridge", "07_model", "08_isor_engine", "09_isor_7k_engine", "10_chart_type", os.path.join("03_engine_reference", "sr_core")):
     _p = os.path.join(_SRC_ROOT, _sub)
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -54,6 +54,7 @@ class AnalysisCoordinator:
         self._cache_limit = cache_size
         self._seq = 0
         self._current_token = None
+        self._current_map = None          # the one on screen, worked out now or served from the cache
         self._lock = threading.Lock()
         self._active_engine = self._read_engine_from_settings()
         # Star rating of an Etterna chart: the latest one asked for
@@ -106,16 +107,17 @@ class AnalysisCoordinator:
         with self._lock:
             changed = (engine != self._active_engine)
             self._active_engine = engine
-        if changed and self._pending_map is not None:
+            current = self._current_map
+        if changed and current is not None:
             # Force a fresh analysis.  A cached entry for this (map, engine) can
             # belong to a different chart when the key components collide, and
             # serving it shows another map's numbers until the map itself changes.
             logger.info(
                 "engine switch -> %s; re-analysing %s",
                 engine,
-                os.path.basename(getattr(self._pending_map, "path", "") or ""),
+                os.path.basename(getattr(current, "path", "") or ""),
             )
-            self._on_map_changed(self._pending_map, force=True)
+            self._on_map_changed(current, force=True)
 
     # ── warmup (cold-start elimination) ────────────────────────────
 
@@ -136,6 +138,16 @@ class AnalysisCoordinator:
             import rank_engine
             import isor_engine
             isor_engine.warmup()
+        except Exception:
+            pass
+        try:
+            import isor_7k_engine
+            isor_7k_engine.warmup()
+        except Exception:
+            pass
+        try:
+            import chart_type
+            chart_type.warmup()
         except Exception:
             pass
         finally:
@@ -173,6 +185,9 @@ class AnalysisCoordinator:
         with self._lock:
             self._seq += 1
             self._current_token = token
+            self._current_map = None if getattr(map_info, "unsupported", "") else map_info
+            if force:                     # the worker leaves alone what it finds in the cache
+                self._cache.pop(cache_key, None)
 
         # Not 4K nor 7K: there is no dan to compute, and the pages say so by themselves
         if getattr(map_info, "unsupported", ""):

@@ -473,6 +473,62 @@
           }
         }
       }
+    },
+    "16": {
+      "name": "Kaleido",
+      "zoom": 1.0,
+      "layouts": {
+        "default": {
+          "viewport": {
+            "w": 255,
+            "h": 417
+          },
+          "window_outer": {
+            "w": 271,
+            "h": 456
+          }
+        },
+        "icon": {
+          "viewport": {
+            "w": 255,
+            "h": 315
+          },
+          "window_outer": {
+            "w": 271,
+            "h": 354
+          }
+        },
+        "dan": {
+          "viewport": {
+            "w": 255,
+            "h": 417
+          },
+          "window_outer": {
+            "w": 271,
+            "h": 456
+          }
+        },
+        "full": {
+          "viewport": {
+            "w": 255,
+            "h": 480
+          },
+          "window_outer": {
+            "w": 271,
+            "h": 519
+          }
+        },
+        "words": {
+          "viewport": {
+            "w": 255,
+            "h": 204
+          },
+          "window_outer": {
+            "w": 271,
+            "h": 243
+          }
+        }
+      }
     }
   },
   "comment": "DanOverlay skin dimensions reference. For every skin and layout: viewport is the inner size the UI is laid out at, window_outer is view size including the OS frame (16 px width, 39 px height). zoom is the CSS zoom the skin runs at. fit is the part of the viewport the layout gets by with, nothing cut (1 if it is not there): in a smaller window all of it shrinks."

@@ -1,24 +1,24 @@
 """Render the emblems of the Celestial tiers and the Signicial stages.
 
-The icons of web/celestial_images are white, 135 px and used behind the name in
+The icons of web/images/celestial/background are white, 135 px and used behind the name in
 Modern and Classic.  Skins 13, 14 and 15 show the emblem large and in colour, so
 the same seven shapes are drawn here as geometry, in the colours of their tier
 (CELESTIAL_PALETTES in web/overlay.js) and with the outlines of the dan numerals
 (make_dan_emblems.py).  The Signicial stages I-X take the numeral of their icon
 (tools/skins/signicial) without the title under it, in its colours; from XI up the icon is
-used as it is (web/signicial_images).
+used as it is (web/images/signicial/background).
 
     python tools/skins/make_mode_emblems.py [--check | 1/4]
 
-Output, in web/result/emblems: beginner.webp ... singularity.webp and
-sig-1.webp ... sig-18.webp, 640 px, square, centred, with a margin.  --check
+Output, in web/images: celestial/beginner.webp ... singularity.webp and
+signicial/sig-1.webp ... sig-18.webp, 640 px, square, centred, with a margin.  --check
 prints how much of each shape is the same as in the original icon.  1/4 does a
 quarter of them.
 
     python tools/skins/make_mode_emblems.py --sheet
 
-Then web/calc/ghosts.webp, the emblems that pass by while a dan is worked out:
-the twenty of ui-15/emblems, the seven tiers, the stages I-X and the sixteen of
+Then web/images/ghosts.webp, the emblems that pass by while a dan is worked out:
+the twenty of images/reform/large, the seven tiers, the stages I-X and the sixteen of
 the LN courses (make_ln_emblems.py), 240 px each, in 8 columns and 7 rows
 (calc.js, SETS).
 """
@@ -33,7 +33,15 @@ from make_josh2_emblems import square
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "..", "src", "01_overlay_ui", "web")
-OUT = os.path.join(WEB, "result", "emblems")
+OUT = os.path.join(WEB, "images")
+LARGE = [f"d{i}" for i in range(1, 11)] + ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa"]
+
+
+def file_of(name):
+    """Where the emblem of a tier, a stage or an LN course is."""
+    folder = {"sig": "signicial", "ln": "ln"}.get(name.split("-")[0], "celestial")
+    return os.path.join(OUT, folder, name + ".webp")
+
 
 # [saturated, light], as in overlay.js
 CELESTIAL = {
@@ -43,7 +51,6 @@ CELESTIAL = {
     "singularity": ((176, 184, 204), (255, 255, 255)),
 }
 NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
-GREEK = ["Stage11icon", "Stage12icon", "Stage13icon", "Stage14icon", "Stage15icon", "EX1icon", "EtaIcon", "ThetaIcon"]
 
 
 class Pen:
@@ -164,7 +171,7 @@ def stage(i, font):
 
 def check():
     for name in CELESTIAL:
-        icon = Image.open(os.path.join(WEB, "celestial_images", name.capitalize() + ".png")).convert("RGBA").getchannel("A")
+        icon = Image.open(os.path.join(OUT, "celestial", "background", name + ".png")).convert("RGBA").getchannel("A")
         pen = Pen(icon.width * 8, icon.height * 8, 8)
         shape(name, pen)
         a, b = np.asarray(icon) > 127, np.asarray(pen.img.resize(icon.size, Image.BOX)) > 127
@@ -173,15 +180,15 @@ def check():
 
 def sheet():
     cell, cols, rows = 240, 8, 7
-    files = [os.path.join(WEB, "ui-15", "emblems", f"{i}.webp") for i in range(1, 21)] + \
-        [os.path.join(OUT, n + ".webp") for n in list(CELESTIAL) + [f"sig-{i}" for i in range(1, 11)] + [f"ln-{i}" for i in range(1, 17)]]
+    files = [os.path.join(OUT, "reform", "large", n + ".webp") for n in LARGE] + \
+        [file_of(n) for n in list(CELESTIAL) + [f"sig-{i}" for i in range(1, 11)] + [f"ln-{i}" for i in range(1, 17)]]
     out = Image.new("RGBA", (cell * cols, cell * rows), (0, 0, 0, 0))
     for i, f in enumerate(files):
         im = Image.open(f).convert("RGBA")                  # the names of the LN courses are wider than tall
         k = cell / max(im.size)
         im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         out.paste(im, (i % cols * cell + (cell - im.width) // 2, i // cols * cell + (cell - im.height) // 2))
-    path = os.path.join(WEB, "calc", "ghosts.webp")
+    path = os.path.join(OUT, "ghosts.webp")
     out.save(path, quality=80, method=6)
     print(f"sheet of {len(files)}, {os.path.getsize(path) // 1024} KB")
 
@@ -193,14 +200,13 @@ def main():
     if "--check" in sys.argv:
         check()
         return
-    os.makedirs(OUT, exist_ok=True)
     font, total = default_font(), 0
     todo = [(n, celestial, (n,)) for n in CELESTIAL] + [(f"sig-{i + 1}", stage, (i, font)) for i in range(10)] + \
-        [(f"sig-{i + 11}", lambda f: Image.open(os.path.join(WEB, "signicial_images", f + ".png")).convert("RGBA"), (f,)) for i, f in enumerate(GREEK)]
+        [(f"sig-{i + 11}", lambda n: Image.open(os.path.join(OUT, "signicial", "background", f"sig-{n}.png")).convert("RGBA"), (i + 11,)) for i in range(8)]
     part, of = (int(v) for v in sys.argv[1].split("/")) if len(sys.argv) > 1 else (1, 1)      # "2/4": to run four at once
     todo = todo[part - 1::of]
     for name, make, args in todo:
-        path = os.path.join(OUT, name + ".webp")
+        path = file_of(name)
         square(make(*args)).save(path, quality=86, method=6)
         total += os.path.getsize(path)
     print(f"{len(todo)} emblems, {total // 1024} KB")

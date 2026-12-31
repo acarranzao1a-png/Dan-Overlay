@@ -4,15 +4,15 @@
 .ai-stage { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 8; }
 .ai-px { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
 
-:is(.cx-emb, .px-emb, .rs-emb) { --ai-plus: url(plus.webp); --ai-minus: url(minus.webp); }
-img[src*="/ai/"] ~ .cx-marks .cx-m::before,
-img[src*="/ai/"] ~ .px-marks .px-m::before { display: none; }
-img[src*="/ai/"] ~ .cx-marks .cx-m::after,
-img[src*="/ai/"] ~ .px-marks .px-m::after,
-img[src*="/ai/"] ~ .rs-marks i { clip-path: none !important; opacity: 1 !important; animation: none !important; filter: none !important; background: var(--ai-plus) center / 100% 100% no-repeat !important; }
-img[src*="/ai/"] ~ .cx-marks .cx-m::after,
-img[src*="/ai/"] ~ .px-marks .px-m::after { inset: -24% !important; }
-img[src*="/ai/"] ~ .cx-marks .cx-m.minus::after,
-img[src*="/ai/"] ~ .px-marks .px-m.minus::after,
-img[src*="/ai/"] ~ .rs-marks i.minus { background-image: var(--ai-minus) !important; }
-img[src*="/ai/"] ~ .rs-marks { filter: none; }
+:is(.cx-emb, .px-emb, .rs-emb) { --ai-plus: url(../images/gold/plus.webp); --ai-minus: url(../images/gold/minus.webp); }
+img[src*="/gold/"] ~ .cx-marks .cx-m::before,
+img[src*="/gold/"] ~ .px-marks .px-m::before { display: none; }
+img[src*="/gold/"] ~ .cx-marks .cx-m::after,
+img[src*="/gold/"] ~ .px-marks .px-m::after,
+img[src*="/gold/"] ~ .rs-marks i { clip-path: none !important; opacity: 1 !important; animation: none !important; filter: none !important; background: var(--ai-plus) center / 100% 100% no-repeat !important; }
+img[src*="/gold/"] ~ .cx-marks .cx-m::after,
+img[src*="/gold/"] ~ .px-marks .px-m::after { inset: -24% !important; }
+img[src*="/gold/"] ~ .cx-marks .cx-m.minus::after,
+img[src*="/gold/"] ~ .px-marks .px-m.minus::after,
+img[src*="/gold/"] ~ .rs-marks i.minus { background-image: var(--ai-minus) !important; }
+img[src*="/gold/"] ~ .rs-marks { filter: none; }

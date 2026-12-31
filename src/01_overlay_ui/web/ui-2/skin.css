@@ -55,7 +55,7 @@
 }
 
 /* For Celestial icons (smaller/different aspect) */
-.c2-greek-bg[src*="celestial_images"] {
+.c2-greek-bg[src*="celestial/background"] {
   width:   var(--logo-size-cel, 220px);
   height:  var(--logo-size-cel, 220px);
   opacity: var(--logo-opacity,  0.14);

@@ -6,8 +6,8 @@ tools/skins/greek.  Each skin keeps its own size of them:
 
     python tools/skins/make_greek_emblems.py
 
-Output: web/images (skins 1 to 11), web/ui-13/emblems (240 px, shared by Pulse,
-Course and the results) and web/ui-15/emblems (640 px).  Kappa keeps its own files.
+Output, in web/images/reform: 240 px (Pulse, Course, Kaleido and the results), large (640 px, Josh
+type shit v2) and background (1000 px, skins 1 to 11).  Kappa keeps its own files.
 Then make_mode_emblems.py --sheet, which joins them for the calculation.
 """
 import os
@@ -16,12 +16,12 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(HERE, "..", "..", "src", "01_overlay_ui", "web")
-# name: its number, and in web/images the height of the letter and the row of its centre (of 1000)
+OUT = os.path.join(HERE, "..", "..", "src", "01_overlay_ui", "web", "images", "reform")
+# name: in the background one, the height of the letter and the row of its centre (of 1000)
 LETTERS = {
-    "alpha": (11, 492, 499), "beta": (12, 860, 505), "gamma": (13, 765, 517), "delta": (14, 728, 502),
-    "epsilon": (15, 571, 460), "zeta": (16, 842, 536), "zeta-red": (16, 842, 536), "eta": (17, 630, 525),
-    "theta": (18, 681, 493), "iota": (19, 560, 520),
+    "alpha": (492, 499), "beta": (860, 505), "gamma": (765, 517), "delta": (728, 502),
+    "epsilon": (571, 460), "zeta": (842, 536), "zeta-red": (842, 536), "eta": (630, 525),
+    "theta": (681, 493), "iota": (560, 520),
 }
 
 
@@ -52,13 +52,12 @@ def fill(img, size, share):
 
 def main():
     total = 0
-    for name, (number, height, cy) in LETTERS.items():
+    for name, (height, cy) in LETTERS.items():
         img = Image.open(os.path.join(HERE, "greek", name + ".webp")).convert("RGBA")
-        large = f"{number}{'-red' if name.endswith('-red') else ''}.webp"
         for path, out, how in (
-            (os.path.join(WEB, "images", f"{number}-{name}.webp"), place(img, 1000, height, cy), {"quality": 90, "method": 6}),
-            (os.path.join(WEB, "ui-13", "emblems", name + ".png"), fill(img, 240, 0.985), {"optimize": True}),
-            (os.path.join(WEB, "ui-15", "emblems", large), fill(img, 640, 0.92), {"quality": 90, "method": 6}),
+            (os.path.join(OUT, "background", name + ".webp"), place(img, 1000, height, cy), {"quality": 90, "method": 6}),
+            (os.path.join(OUT, name + ".png"), fill(img, 240, 0.985), {"optimize": True}),
+            (os.path.join(OUT, "large", name + ".webp"), fill(img, 640, 0.92), {"quality": 90, "method": 6}),
         ):
             out.save(path, **how)
             total += os.path.getsize(path)

@@ -2,7 +2,7 @@
  * Pulse (ui-13), Course (ui-14) and Josh Type Shit v2 (ui-15).  How each of them
  * looks while it waits is its own; this is only what would be the same in all.
  *
- *   passing(category, seed)  which grey emblems of ghosts.webp go by in a mode
+ *   passing(category, seed)  which grey emblems of images/ghosts.webp go by in a mode
  *   set(category)            the same, in order
  *   ghosts()                 that sheet, one grey emblem at a time
  *   shape(url)               how wide an emblem is, for its height
@@ -29,7 +29,7 @@
     const [at, n, step] = setOf(category);
     return (i) => at + (((seed + i * step) % n) + n) % n;
   }
-  // which of its set an emblem is, from 0 ("../result/emblems/ln-12.webp" -> 11);  -1: none
+  // which of its set an emblem is, from 0 ("../images/ln/ln-12.webp" -> 11);  -1: none
   function place(url) {
     const m = /([a-z]+)(?:-(\d+))?\.webp$/.exec(String(url || ""));
     return !m ? -1 : m[2] ? +m[2] - 1 : TIERS.indexOf(m[1]);
@@ -66,7 +66,7 @@
       return cv;
     }
     setTimeout(() => {
-      const ask = new XMLHttpRequest(), url = `${HERE}ghosts.webp`;      // (fetch does not read files, which is what the window's page is)
+      const ask = new XMLHttpRequest(), url = `${HERE}../images/ghosts.webp`;      // (fetch does not read files, which is what the window's page is)
       const whole = () => { const im = new Image(); im.onload = () => { image = im; prepare(); }; im.src = url; };
       ask.responseType = "blob"; ask.onerror = whole;
       ask.onload = () => { if (ask.response && ask.response.size) { blob = ask.response; prepare(); } else whole(); };

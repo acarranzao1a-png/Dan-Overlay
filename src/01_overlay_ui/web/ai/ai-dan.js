@@ -19,7 +19,7 @@
  *   AiDan.stop()      whatever is playing, at its end */
 (function (root) {
   "use strict";
-  const L = root.DanLevels, HERE = document.currentScript ? document.currentScript.src.replace(/[^/]*$/, "") : "../ai/";
+  const L = root.DanLevels, HERE = document.currentScript ? document.currentScript.src.replace(/ai\/[^/]*$/, "images/gold/") : "../images/gold/";
   const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, part = (t, a, d) => clamp((t - a) / d);
   const io = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2), TAU = Math.PI * 2;
   const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -36,7 +36,7 @@
     [.408, .588, .223], [.39, .581, .156], [.415, .606, .3], [.415, .594, .404], [.412, .592, .188], [.404, .521, .29], [.396, .613, .302], [.39, .644, .283], [.458, .575, .237], [.373, .552, .302]];
   const LOOK = { a: "#f5c453", a2: "#ff9a2e", base: "#171006", stops: "#cf9022, #ffe9a0 28%, #ecb033 52%, #fff3c4 76%, #dda230", fx: "shine", gold: true };
   LOOK.g = LOOK.stops;
-  const own = L.LOOK.slice(), ownImage = L.image, url = (i) => `../ai/${FILE[i]}.webp`;
+  const own = L.LOOK.slice(), ownImage = L.image, url = (i) => `../images/gold/${FILE[i]}.webp`;
   let waiting = false, on = false;
   function gold(v) {
     on = !!v; if (on) waiting = false;

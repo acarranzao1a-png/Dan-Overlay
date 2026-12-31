@@ -1,0 +1,29 @@
+/* UI-16: KALEIDO.  A tall card on one canvas (kaleido.js); over it only the signs of the dan (../signs), which move
+   by themselves.  skin.js gives each its place, for a window of any size. */
+:root { --ink: #07060d; }
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+html, body { width: 100%; height: 100%; }
+body { background-color: transparent !important; color: #fff; font-family: 'Zen Kaku Gothic New', 'Yu Gothic UI', 'Segoe UI', 'Noto Sans', system-ui, sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
+#overlay { width: 100%; height: 100%; padding: 0; background: transparent; }
+
+.kl { position: relative; width: 100%; height: 100%; overflow: hidden; background: #0b0d14; }
+html.compat-browser .kl, html.compat-transparent .kl { background: transparent; }
+#kl-card { position: absolute; display: block; }
+#kl-emb { position: absolute; pointer-events: none; transform-origin: 50% 50%; }
+/* the icon is narrower here than in the other skins: they do not go out of the card */
+#kl-emb .dan-signs { --s: calc(var(--e) * 0.25); --room: 0.13; }
+#kl-emb.tall .dan-signs { --s: calc(var(--e) * 0.2); --room: 0.06; left: calc(50% + var(--e) * 0.1); top: 14%; }
+/* a scale without signs of its own, and the gold dans */
+.kl-plain { position: absolute; right: -6%; top: 2%; display: flex; gap: calc(var(--e) * 0.03); }
+.kl-plain i { display: block; width: calc(var(--e) * 0.2); height: calc(var(--e) * 0.2); background: linear-gradient(90deg, var(--c1), var(--c2)); filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink)); }
+.kl-plain .plus { clip-path: polygon(36% 0, 64% 0, 64% 36%, 100% 36%, 100% 64%, 64% 64%, 64% 100%, 36% 100%, 36% 64%, 0 64%, 0 36%, 36% 36%); }
+.kl-plain .minus { clip-path: polygon(0 36%, 100% 36%, 100% 64%, 0 64%); }
+.kl-plain.gold i { clip-path: none; filter: none; width: calc(var(--e) * 0.28); height: calc(var(--e) * 0.28); background: url(../images/gold/plus.webp) center / 100% 100% no-repeat; }
+.kl-plain.gold .minus { background-image: url(../images/gold/minus.webp); }
+
+/* it shows the pauses and the results itself */
+#pausedOverlay, #progressWrap { display: none !important; }
+/* the screens of the program, in a narrow window */
+.connect-inner { width: 100%; padding: 0 14px; }
+.connect-row { flex-direction: column; gap: 14px; }
+.connect-text { align-items: center; text-align: center; }

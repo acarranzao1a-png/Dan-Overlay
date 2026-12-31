@@ -191,7 +191,7 @@ mkdir -p "$SPEC_DIR"
   "${QSR_ARGS[@]}" \
   --paths "$ROOT/src" --paths "$ROOT/src/01_overlay_ui" --paths "$ROOT/src/02_runtime_bridge" \
   --paths "$ROOT/src/02_runtime_bridge/etterna" --paths "$ROOT/src/03_engine_reference" \
-  --paths "$ROOT/src/07_model" --paths "$ROOT/src/08_isor_engine" \
+  --paths "$ROOT/src/07_model" --paths "$ROOT/src/08_isor_engine" --paths "$ROOT/src/09_isor_7k_engine" --paths "$ROOT/src/10_chart_type" \
   --hidden-import sr_core --hidden-import sr_core.algorithm --hidden-import sr_core.osu_file_parser \
   --hidden-import events --hidden-import contracts --hidden-import tosu_source --hidden-import osu_clients \
   --hidden-import analysis_coordinator --hidden-import extra_scores --hidden-import map_pace --hidden-import map_format --hidden-import bridge --hidden-import audio_service \
@@ -207,6 +207,10 @@ mkdir -p "$SPEC_DIR"
   --hidden-import isor_core.chart_parser --hidden-import isor_core.motor_physics \
   --hidden-import isor_core.residual_encoder --hidden-import isor_core.power_duration \
   --hidden-import isor_core.native_bridge \
+  --hidden-import isor_7k_engine --hidden-import isor_7k_core --hidden-import isor_7k_core.engine \
+  --hidden-import isor_7k_core.chart_parser --hidden-import isor_7k_core.motor_physics \
+  --hidden-import isor_7k_core.native_bridge \
+  --hidden-import chart_type --hidden-import chart_patterns \
   --hidden-import etterna --hidden-import etterna.sm_parser \
   --hidden-import etterna.etterna_source --hidden-import etterna.etterna_installer \
   --collect-binaries numpy \

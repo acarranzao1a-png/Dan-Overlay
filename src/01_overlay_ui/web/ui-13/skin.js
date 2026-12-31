@@ -6,7 +6,7 @@
  * The sublevel rides on the emblem as marks (LOW −−, MID-LOW −, MID none,
  * MID-HIGH +, HIGH ++) that carry the emblem's own effect.
  * The other modes use the overlay's palettes;  Celestial, Signicial and LN have
- * emblems of their own (../result/emblems/), Shoegazer and 7K a text one.
+ * emblems of their own (../images/), Shoegazer and 7K a text one.
  *
  * Music: the analysis of the website player (try-vis.js) and of Fumen's
  * visualizer (DerTesti/fumen, src/lib/vis/analysis.ts; both the same): 128
@@ -551,10 +551,10 @@
       setEmblemImage(window.DanLevels.image(window.DanLevels.level(Number(d.dp) || 1).i));
     } else if (greek) {
       applyLook(greek);
-      setEmblemImage(`emblems/${greek.file}.png`);
+      setEmblemImage(`../images/reform/${greek.file}.png`);
     } else if (num && +num[1] >= 1 && +num[1] <= 10) {
       applyLook(lookFromPalette(d.palette));
-      setEmblemImage(`emblems/d${+num[1]}.png`);
+      setEmblemImage(`../images/reform/d${+num[1]}.png`);
     } else {
       applyLook(lookFromPalette(d.palette));
       if (d.emblem) setEmblemImage(d.emblem); else setEmblemText(d.symbol);
@@ -607,7 +607,7 @@
 
   // Idle look: DanOverlay brand colours and logo
   applyLook(BRAND);
-  setEmblemImage("logo.svg");
+  setEmblemImage("../images/logo.svg");
 
   // ── difficulty chip: a long name runs through it in a loop ───────────────
   let diffText = null;

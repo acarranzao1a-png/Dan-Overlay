@@ -161,7 +161,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     here = os.path.dirname(os.path.abspath(__file__))
     ap.add_argument("--font", default=None)
-    ap.add_argument("--out", default=os.path.join(here, "..", "..", "src", "01_overlay_ui", "web", "ui-13", "emblems"))
+    ap.add_argument("--out", default=os.path.join(here, "..", "..", "src", "01_overlay_ui", "web", "images", "reform"))
     ap.add_argument("--size", type=int, default=240)
     a = ap.parse_args()
     font = a.font or default_font()

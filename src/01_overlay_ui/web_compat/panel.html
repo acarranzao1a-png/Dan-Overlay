@@ -860,6 +860,7 @@ kbd { min-width: 32px; padding: 5px 9px; border-radius: 5px; font: 700 .8125rem/
     var missing = [];
     if (e.engine !== "isor") missing.push("Legacy engine chosen");
     if (!e.model) missing.push("ISOR model missing");
+    if (!e.model_7k) missing.push("ISOR 7K model missing");
     if (!e.msd) missing.push("MinaCalc not starting");
     if (!e.qsr) missing.push("QSR needs .NET 8");
     state("stEngine", e.ok ? (missing.length ? "warn" : "on") : "err", (e.engine === "isor" ? "ISOR Rewrite" : "Legacy") + (missing.length ? " · " + missing[0] : ""));

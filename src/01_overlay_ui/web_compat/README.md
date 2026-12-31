@@ -123,7 +123,7 @@ These are the three looks of the Course skin over a game:
 Click one and it changes at once. **Same as the window** follows the skin of the window.
 
 <p align="center">
-  <img src="../../../docs/assets/screens/panel-skins.webp" alt="The 15 skins in the panel" width="820">
+  <img src="../../../docs/assets/screens/panel-skins.webp" alt="The skins in the panel" width="820">
 </p>
 
 ### Extra options

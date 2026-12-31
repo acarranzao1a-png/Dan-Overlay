@@ -10,11 +10,11 @@ from pathlib import Path
 
 _GEN_LOCK = threading.Lock()
 
-# The Pulse skin's dan emblems (Reform letters, DDMythical-style numerals),
+# The Reform dan emblems (Reform letters, DDMythical-style numerals),
 # also used by the chart image.
 _BASE_DIR = Path(sys._MEIPASS) if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") \
     else Path(__file__).resolve().parent
-_PULSE_DIR = _BASE_DIR / "web" / "ui-13"
+_REFORM_DIR = _BASE_DIR / "web" / "images" / "reform"
 _GREEK = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa")
 
 
@@ -23,9 +23,9 @@ def _dan_emblem_data_url(dan_short: str) -> str:
     name = (dan_short or "").strip().lower()
     m = re.match(r"(\d+)", name)
     if m and 1 <= int(m.group(1)) <= 10:
-        f = _PULSE_DIR / "emblems" / f"d{int(m.group(1))}.png"
+        f = _REFORM_DIR / f"d{int(m.group(1))}.png"
     elif name in _GREEK:
-        f = _PULSE_DIR / "emblems" / f"{name}.png"
+        f = _REFORM_DIR / f"{name}.png"
     else:
         return ""
     return _image_to_data_url(str(f))

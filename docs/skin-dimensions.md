@@ -1,7 +1,7 @@
 # DanOverlay — Skin Dimensions Reference
 
 This document is the specification for the window size of every DanOverlay skin
-(skins 1 to 15). Each layout of each skin has two numbers:
+(skins 1 to 16). Each layout of each skin has two numbers:
 
 * **Viewport** — the inner size the UI is laid out at. This is what the HTML and
   CSS are designed for, and the size the window is set to; the host adds the OS
@@ -18,7 +18,7 @@ takes 1.25 pixels of the screen, and the host makes the window that much larger.
 The window can be made smaller. In the machine-readable table, `fit` is the part of the
 viewport a layout gets by with before anything is cut (1 when it is not there). Under
 that size all of the skin shrinks with the window, down to half its normal size, which
-is the smallest the window gets. Skin 15 draws itself at any size. Skins 13, 14 and 15
+is the smallest the window gets. Skins 15 and 16 draw themselves at any size. Skins 13, 14 and 15
 can be smaller: down to 250 × 100 with the frame (the tall layouts of 13 and 14, to 35 %
 of their height).
 
@@ -63,6 +63,10 @@ The machine-readable version of this table lives in
 | **14** | Course | compact (normal and marathon) | 572 × 188 | 588 × 227 | 100% |
 | **14** | Course | wide (L, normal and marathon) | 572 × 320 | 588 × 359 | 100% |
 | **15** | Josh type shit v2 | default (any size, 16:9 as designed) | 640 × 360 | 656 × 399 | 100% |
+| **16** | Kaleido | icon (only the picture) | 255 × 315 | 271 × 354 | 100% |
+| **16** | Kaleido | dan (default) | 255 × 417 | 271 × 456 | 100% |
+| **16** | Kaleido | full | 255 × 480 | 271 × 519 | 100% |
+| **16** | Kaleido | words | 255 × 204 | 271 × 243 | 100% |
 
 ---
 
@@ -174,3 +178,12 @@ The machine-readable version of this table lives in
 * **Zoom**: 100% (1.00)
 * **Layouts**:
   * default — viewport **640 × 360**, window outer 656 × 399. It fits any size
+
+### Skin 16: Kaleido
+
+* **Zoom**: 100% (1.00)
+* **Layouts** (setting `kForm`, or L; the card fits in a window of any size):
+  * icon, only the picture — viewport **255 × 315**, window outer 271 × 354
+  * dan, with the dan (and default) — viewport **255 × 417**, window outer 271 × 456
+  * full, with the map's name — viewport **255 × 480**, window outer 271 × 519
+  * words, only words — viewport **255 × 204**, window outer 271 × 243

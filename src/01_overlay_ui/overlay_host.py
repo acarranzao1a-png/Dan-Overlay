@@ -432,6 +432,8 @@ def _build_overlay_url() -> str:
         html_file = _WEB_DIR / "ui-14" / "index.html"
     elif skin == "15":
         html_file = _WEB_DIR / "ui-15" / "index.html"
+    elif skin == "16":
+        html_file = _WEB_DIR / "ui-16" / "index.html"
     else:
         html_file = _WEB_DIR / "index.html"
 
@@ -755,6 +757,8 @@ def open_window(session):
                     html_file = _WEB_DIR / "ui-14" / "index.html"
                 elif skin_id == "15":
                     html_file = _WEB_DIR / "ui-15" / "index.html"
+                elif skin_id == "16":
+                    html_file = _WEB_DIR / "ui-16" / "index.html"
                 else:
                     html_file = _WEB_DIR / "index.html"
                 new_url = "file:///" + str(html_file).replace("\\", "/")

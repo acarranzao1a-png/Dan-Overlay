@@ -41,7 +41,7 @@
   z-index:        2;
 }
 .g3-greek-bg[src=""] { opacity: 0; }
-.g3-greek-bg[src*="celestial_images"] {
+.g3-greek-bg[src*="celestial/background"] {
   width:   var(--logo-size-cel, 180px);
   height:  var(--logo-size-cel, 180px);
 }

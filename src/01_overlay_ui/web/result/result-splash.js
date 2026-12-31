@@ -63,12 +63,13 @@
       box.style.setProperty("--stops", spec.look.stops);
       box.style.setProperty("--ar", root.Calc ? root.Calc.shape(spec.img) : 1);
       const kinds = spec.q >= 0 ? L.QUINT[spec.q][2] : [];
-      const e = box.querySelector(".rs-emb");
+      const e = box.querySelector(".rs-emb"), own = root.DanSigns && kinds.length ? root.DanSigns.key(spec.img) : "";
       e.dataset.fx = spec.look.fx || "shine";
       const t = String(spec.text || "?").trim() || "?";
       e.innerHTML = (spec.img ? `<img src="${spec.img}" alt="">`
         : `<span class="rs-etxt" data-len="${Math.min(6, Array.from(t).length)}"><span class="o">${esc(t)}</span><span class="f">${esc(t)}</span></span>`) +
-        (kinds.length ? `<span class="rs-marks">${kinds.map((k) => `<i class="${k}"></i>`).join("")}</span>` : "");
+        (own ? root.DanSigns.html(kinds) : kinds.length ? `<span class="rs-marks">${kinds.map((k) => `<i class="${k}"></i>`).join("")}</span>` : "");
+      if (own) root.DanSigns.start(e, own);               // (a skin with the signs of each dan)
       const dan = box.querySelector(".rs-dan");
       dan.textContent = spec.title || "";
       dan.dataset.len = Array.from(spec.title || "").length > 9 ? "l" : "";

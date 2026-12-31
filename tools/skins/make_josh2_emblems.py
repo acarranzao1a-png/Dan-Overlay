@@ -6,7 +6,7 @@ letters are of make_greek_emblems.py.
 
     python tools/skins/make_josh2_emblems.py
 
-Output, in web/ui-15/emblems: 1.webp ... 10.webp (1st ... 10th Dan, 640 px,
+Output, in web/images/reform/large: d1.webp ... d10.webp (1st ... 10th Dan, 640 px,
 square, centred, with a margin).  make_mode_emblems.py --sheet joins them for
 the calculation.
 """
@@ -18,7 +18,7 @@ from make_dan_emblems import default_font, render
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "..", "..", "src", "01_overlay_ui", "web")
-OUT = os.path.join(WEB, "ui-15", "emblems")
+OUT = os.path.join(WEB, "images", "reform", "large")
 SIZE, FILL = 640, 0.92
 
 
@@ -45,7 +45,7 @@ def main():
     total = 0
     for i in range(10):
         img = square(render(i + 1, font, 800))
-        path = os.path.join(OUT, f"{i + 1}.webp")
+        path = os.path.join(OUT, f"d{i + 1}.webp")
         img.save(path, quality=86, method=6)
         total += os.path.getsize(path)
     print(f"10 emblems {total // 1024} KB")

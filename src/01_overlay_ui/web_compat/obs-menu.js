@@ -28,7 +28,7 @@
   // what each skin can do (the L key in the app)
   function layoutsOf(skin) {
     if (/^(1|3|9)$/.test(skin)) return ["default", "simplified", "compact"];
-    if (/^(2|7|15)$/.test(skin)) return ["default"];
+    if (/^(2|7|15|16)$/.test(skin)) return ["default"];
     return ["default", "expanded"];
   }
   var CSS =
@@ -194,7 +194,7 @@
         seg.appendChild(b);
       });
       box.appendChild(seg);
-      var note = key === "scale" && cur === "fill" && skin === "15" ? "Fills the whole source, whatever its shape; nothing is stretched" : (names[cur] || [])[1];
+      var note = key === "scale" && cur === "fill" && (skin === "15" || skin === "16") ? "Fills the whole source, whatever its shape; nothing is stretched" : (names[cur] || [])[1];
       if (note) box.appendChild(el("p", "om-h", note));
       return box;
     }
@@ -252,7 +252,7 @@
         if (o[7] && o[7].choices) {
           var pick = el("select"); pick.setAttribute("aria-label", o[1]);
           o[7].choices.forEach(function (c) { var t = el("option", "", c[1]); t.value = c[0]; t.selected = c[0] === value; pick.appendChild(t); });
-          pick.onchange = function () { look[key] = pick.value; saveLook(key); };
+          pick.onchange = function () { look[key] = pick.value; saveLook(key); if (key === "kForm") draw(); };
           row.appendChild(pick);
         } else if (o[2] === null) {
           var sw = el("button", "om-sw"); sw.type = "button"; sw.setAttribute("role", "switch");
@@ -349,6 +349,7 @@
 
     function sourceSize(skin) {
       var all = (state.sizes || {})[skin] || {}, names = DIMS[state.options.layout] || DIMS["default"];
+      if (skin === "16" && look && all[look.kForm]) return all[look.kForm];        // its format is one of its settings
       for (var i = 0; i < names.length; i++) if (all[names[i]]) return all[names[i]];
       var k = Object.keys(all)[0];
       return k ? all[k] : null;

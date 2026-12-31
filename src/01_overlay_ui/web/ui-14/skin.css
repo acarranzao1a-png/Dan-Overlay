@@ -291,7 +291,7 @@ body {
 .cx-hud.expanded .cx-nm .cx-embwrap { --e: 100px; justify-self: center; margin: 0; }
 /* the marks stick out on the right: letter and marks are centred together */
 .cx-hud.expanded .cx-nm .cx-embwrap { left: 0; transition: left 0.3s var(--out); }
-.cx-hud.expanded .cx-nm .cx-embwrap.has-marks { left: -9px; }
+.cx-hud.expanded .cx-nm .cx-embwrap.has-marks { left: -10px; --room: 0.26; }
 .cx-hud.expanded .nm-map { text-align: center; margin: 0 0 4px; }
 .cx-hud.expanded .nm-title { font-size: 15px; }
 .cx-hud.expanded .nm-meta { font-size: 11.5px; margin-top: 2px; justify-content: center; }
@@ -450,7 +450,7 @@ html[data-graph="off"] .cx-hud.expanded .cx-nm,
 .fr .c.ok { color: var(--a); }
 .fr .c.bad { color: var(--fail); }
 .fr .cx-emb { --e: 20px; }
-.fr .cx-emb .cx-marks { display: none; }
+.fr .cx-emb :is(.cx-marks, .dan-signs) { display: none; }
 .fr .pl { font-size: 8px; letter-spacing: 0.04em; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cx-hud.expanded .cx-fin { grid-template-columns: 1fr; align-content: center; gap: 20px; padding: 20px 24px; }
 .cx-hud.expanded .cx-fin .cx-embwrap { --e: 80px; }

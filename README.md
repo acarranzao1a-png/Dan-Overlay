@@ -29,10 +29,12 @@
   &nbsp;·&nbsp;
   <a href="src/08_isor_engine/README.md">How ISOR works</a>
   &nbsp;·&nbsp;
-  <a href="docs/changelog-4.0.md">Changelog</a>
+  <a href="docs/changelog-4.5.md">Changelog</a>
 </p>
 
-<p align="center"><sub><b>DanOverlay 4.0 is the biggest update so far:</b> a rewritten engine, tosu and OBS without a window, Linux, and a much lighter window. <a href="docs/changelog-4.0.md">See everything that changed.</a></sub></p>
+<p align="center"><sub><b>New in 4.5:</b> ISOR reads 7K, <b>Kaleido</b>, a tall skin for the side of your playfield, and a plus and a minus of its own for every dan. <a href="docs/changelog-4.5.md">See everything that changed</a>, or <a href="docs/changelog-4.0.md">what came with 4.0</a>.</sub></p>
+
+<p align="center"><img src="docs/assets/screens/kaleido.webp" alt="Kaleido in 4K and 7K, in its four formats" width="860"></p>
 
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 
@@ -61,7 +63,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Two engines</h4>
-      <b>ISOR Rewrite</b>, our first-principles 4K Rice &amp; Hybrid motor-physics engine (zero MinaCalc/Sunny deps), and <b>Legacy</b> (Sunny SR + MinaCalc) for LN courses and 7K. Switch in settings.
+      <b>ISOR</b>, our own motor-physics engine, for 4K rice and hybrids and for 7K, and <b>Legacy</b> (Sunny SR + MinaCalc), which reads the maps with many long notes. Switch in settings.
     </td>
     <td width="33%" valign="top">
       <h4>Every rate</h4>
@@ -70,8 +72,8 @@
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <h4>15 skins</h4>
-      <b>Course</b> (the 4.0 default), <b>Pulse</b> and <b>Josh type shit v2</b> (the dan over the map's picture, to fill a stream), plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth, Hero-Dan Lazer, Josh type shit, Dynamic Orbital Island, Chrono-Tachometer Blade and Swiss Brutalist Ticker. Course and Josh type shit v2 follow <b>marathons</b> live, song by song.
+      <h4>16 skins</h4>
+      <b>Course</b> (the default), <b>Pulse</b>, <b>Josh type shit v2</b> (the dan over the map's picture, to fill a stream) and <b>Kaleido</b> (a tall card, for the side of the playfield), plus Modern, Classic, Density Graph, Vertical Monolith, Broadcast Bar, Dark Vignette, Sunny Rebirth, Hero-Dan Lazer, Josh type shit, Dynamic Orbital Island, Chrono-Tachometer Blade and Swiss Brutalist Ticker. Course, Josh type shit v2 and Kaleido follow <b>marathons</b> live, song by song.
     </td>
     <td width="33%" valign="top">
       <h4>OBS, tosu and Linux</h4>
@@ -79,7 +81,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Every ladder</h4>
-      <b>Reform</b> (1st dan to Kappa), <b>Celestial</b> and <b>Signicial</b> on both engines; <b>Shoegazer</b> and <b>LN Course</b> on Legacy.
+      <b>Reform</b> (1st dan to Kappa), <b>Celestial</b> and <b>Signicial</b> on both engines; <b>Shoegazer</b> and <b>LN Course</b> on Legacy. In 7K, the <b>7K Regular Dan</b> (0th to Stellium).
     </td>
   </tr>
   <tr>
@@ -263,10 +265,18 @@ Wider Linux support (older distributions included), an even lighter window, and 
 
 ## Two engines: ISOR and Legacy
 
+With ISOR chosen, DanOverlay looks at the map and uses the engine it needs: **ISOR Rewrite** in 4K and **ISOR 7K** in 7K. There is nothing else to set. The table is about 4K; 7K has [its own page](src/09_isor_7k_engine/README.md).
+
+| 7K Regular Dan course, 60 charts | Exact dan | Mean error |
+| :--- | :---: | :---: |
+| **ISOR 7K**, on dans it had never seen | **35 / 60** | **0.46** |
+| **ISOR 7K**, the model in the app *(it knows these charts)* | **51 / 60** | **0.30** |
+| Before 4.5 | 12 / 60 | 1.17 |
+
 | | **ISOR Rewrite** *(recommended)* | **Legacy** |
 | :--- | :--- | :--- |
 | **Method** | Stochastic motor-control physics + $D_4$-equivariant Graph-TCN + 405-D monotone GBDT/kernel calibration (`isor-rewrite-4.0`, zero MinaCalc/Sunny) | Sunny Star Rating Rebirth + MinaCalc MSD skillset frontier interpolation |
-| **Charts** | **4K rice &amp; hybrid** (`ln_ratio ≤ 0.18`): streams, chordjacks, speed, tech, marathons (`0.00e+00` mirror drift, strictly rate-monotone) | **4K rice, 4K LN courses and 7K** |
+| **Charts** | **4K rice &amp; hybrid** (`ln_ratio ≤ 0.18`): streams, chordjacks, speed, tech, marathons (`0.00e+00` mirror drift, strictly rate-monotone) | **4K rice, 4K LN courses, and 7K** *(by default only with more than 18% long notes)* |
 | **Ladders** | **Reform** (1st dan → Kappa), **Celestial** (35 slots) and **Signicial** | **Reform**, **Celestial**, **Signicial**, **Shoegazer**, **LN Course** |
 | **Benchmark (all 1,295 maps)** | **88.9 % exact · MAE 0.0910** *(Full Fit\*, in-sample)* · **65.3 % exact · MAE 0.2025** *(Unseen OOF)* · **1,295 / 1,295** (`91.7 %` / `0.0779` & `70.9 %` / `0.1662` on 1,106 `∩ Koishi`) | MAE 0.5693 (Sunny) / heuristic |
 | **Sub-tier** | Quintiles (`Low`, `Mid-Low`, `Mid`, `Mid-High`, `High`) straight from $DP$ (`dan_raw + 0.5`) | Zone boundary confidence heuristic |
@@ -392,7 +402,7 @@ flowchart TD
         PARSER["parser.py\nhit objects\ntiming points\nBPM / OD / key count"]
         AC -->|spawn thread| VAL
         VAL -->|valid| PARSER
-        VAL -->|7K flag| K7["7K Branch\nsr_means_7k.json\nBoundary Interpolation\nDP = tier + pos_in_bracket"]
+        VAL -->|7K flag| K7["7K\nISOR 7K (src/09_isor_7k_engine/)\nLegacy over 18% LN: sr_means_7k.json"]
 
         subgraph ENGINES["Selectable Estimation Engines"]
             direction TB
@@ -434,7 +444,7 @@ flowchart TD
         WV["WebView2\nChromium renderer"]
         JS["overlay.js\nstate machine\nScoring modes\nEngine selector"]
 
-        subgraph SKINS["15 Built-In Skins"]
+        subgraph SKINS["16 Built-In Skins"]
             S1["ui-1 Modern"]
             S2["ui-2 Classic"]
             S3["ui-3 Density Graph"]
@@ -450,6 +460,7 @@ flowchart TD
             S13["ui-13 Pulse"]
             S14["ui-14 Course"]
             S15["ui-15 Josh type shit v2"]
+            S16["ui-16 Kaleido"]
         end
 
         AV["audio_visualizer.py\nffmpeg decode\nFFT bands"]
@@ -467,7 +478,8 @@ flowchart TD
 ```mermaid
 graph LR
     A[pipeline.py] --> B{Key Count}
-    B -- 7K --> C[7K Boundary Interpolation]
+    B -- 7K --> C[ISOR 7K]
+    B -- 7K, over 18% LN --> L7[7K Boundary Interpolation]
     B -- 4K --> D[Primary SR Path]
     B -- 4K --> E[MinaCalc Path]
     
@@ -509,6 +521,8 @@ graph LR
 - **`src/03_engine_reference/`** — vendored Sunny engine
   - `sr_core/algorithm.py` — Sunny SR Rebirth engine (vendored; vectorised in 3.1, see the note in the module reference)
   - `sr_core/osu_file_parser.py` — .osu parser (vendored, patched for robustness)
+- **`src/09_isor_7k_engine/`** — ISOR 7K ([how it works](src/09_isor_7k_engine/README.md))
+- **`src/10_chart_type/`** — What kind of chart it is, for the label of the skins ([how it works](src/10_chart_type/README.md))
 - **`src/01_overlay_ui/`** — desktop overlay
   - `main.py` — Entry point, crash log, CLR fix
   - `overlay_host.py` — Window creation, Win32 API, skin loader, live engine bridge
@@ -521,15 +535,17 @@ graph LR
   - `web_server.py` — The local server that OBS, tosu and browsers read
   - `window_doctor.py` — Finds a way to draw when the window stays black (Windows)
   - `updater.py` — Looks for new versions and installs them
-  - `web/` — HTML/JS/CSS: 15 skins + chart renderer
+  - `web/` — HTML/JS/CSS: 16 skins + chart renderer. Every image is in [`web/images`](src/01_overlay_ui/web/images), a folder for each dan scale
   - `web_compat/` — Control panel and the pages for OBS and tosu, with their [guide](src/01_overlay_ui/web_compat/README.md)
   - `ffmpeg/` — ffmpeg.exe (Git LFS, for audio decoding), an audio-only build of 3 MB made with `tools/ffmpeg/build_ffmpeg.sh`
 - **`config/`**
   - `isor_rewrite_model.json` — Frozen ISOR Rewrite `4.0` weights (motor physics, D4 Graph-TCN, monotone GBDT/kernel specialists)
+  - `isor_7k_model.json` — The model of ISOR 7K
+  - `chart_type_model.json` — The model of the chart type, 4K and 7K
   - `celestial_ruler.json` — 35-slot monotonic frontier rulers for Celestial mode
   - `signicial_ruler.json` — From ISOR's dan to the 18 Signicial stages
   - `sr_means.json` — SR means per Dan (20 general + 4 skillsets)
-  - `sr_means_7k.json` — SR means per Tier for 7K
+  - `sr_means_7k.json` — SR means per Tier for 7K (Legacy)
   - `celestial_profiles.json` — 35 slots (7 tiers × 5 categories)
   - `signicial_profiles.json` — 18 Signicial stages
   - `shoegazer_profiles.json` — 12 Shoegazer stages
@@ -757,7 +773,7 @@ flowchart TD
         VALIDATE -->|"Invalid"| ERR_PAYLOAD["Return error payload\n(domain_out_of_range)"]
         
         VALIDATE -->|"Valid (4K)"| RUN_4K["Primary SR Bridge & MSD Path\n(Sunny SR + MinaCalc)"]
-        VALIDATE -->|"Valid (7K)"| RUN_7K["7K Path\n(Boundary Interpolation)"]
+        VALIDATE -->|"Valid (7K)"| RUN_7K["7K Path\n(ISOR 7K, or Boundary\nInterpolation over 18% LN)"]
         
         RUN_4K --> SCALE_CHECK{"Is Lazer custom rate\n(e.g., 1.25x)?"}
         
@@ -930,7 +946,7 @@ Unified estimation pipeline in pure NumPy + optional zero-dependency Rust core (
 - **$D_4$-Equivariant Graph-TCN (`residual_encoder.py`)** — Anatomically symmetric multi-scale dilated convolutions emitting monotone speed-gated modulations.
 - **405-D Event-Driven Calibration (`power_duration.py`, `engine.py`)** — 35 critical-skill quantile roots, unattenuated Power-Duration curves, and four monotone physics-anchored GBDT/kernel specialists blended into `dan_raw` (`dp = dan_raw + 0.5`).
 - **Native Rust Core &amp; Rate Monotonicity (`native_bridge.py`, `rust_core/`)** — Zero-dependency `isor_v4_core.dll` / `libisor_v4_core.so` (~158 ms mean per chart) with `0 / 200` rate inversions and `38 / 38` break-removal sensitivity.
-- **Honest Engine Attribution** — Charts outside ISOR Rewrite's scope (`7K`, `ln_ratio > 0.18`) are delegated to the Legacy engine and stamped as such (`engine`, `engine_requested`, `isor_delegated_reason`).
+- **Honest Engine Attribution** — 4K charts outside ISOR Rewrite's scope (`ln_ratio > 0.18`) are delegated to the Legacy engine and stamped as such (`engine`, `engine_requested`, `isor_delegated_reason`).
 
 #### `README.md`
 Exhaustive technical documentation, 7 Verification Gates, data provenance, and benchmark breakdown.
@@ -948,7 +964,7 @@ Entry point. Sets up:
 
 #### `overlay_host.py`
 Window launcher. Creates the pywebview window with:
-- **15 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
+- **16 built-in skins** — reads `skin` from `%APPDATA%/DanOverlay/settings.json`
 - **Dynamic engine switching** — live coordination with `AnalysisCoordinator.set_engine()`
 - **Frameless toggle** — Win32 `SetWindowLong` to remove/add title bar
 - **Aspect-ratio lock** — subclasses the Win32 WndProc to intercept `WM_SIZING`
@@ -1056,8 +1072,10 @@ The overlay frontend (~8000 lines). Handles:
 - **Course** (`ui-14/`) — density graph, live performance and marathons by stage
 - **Josh type shit v2** (`ui-15/`) — the dan over the map's picture, with its own
   marathon mode (`marathon.js`)
-- Shared by the last three: `beat/` (beats and drops), `calc/` (the wait for a dan) and
-  `result/` (results screen)
+- **Kaleido** (`ui-16/`) — a tall card where the map's picture is a kaleidoscope: `kaleido.js` draws it,
+  `play.js` follows a play and its stages
+- Shared by the last four: `beat/` (beats and drops) and `result/` (dans and results screen). Also `calc/` (the wait
+  for a dan), `signs/` (the plus and minus of each dan) and `ai/` (the dans in gold)
 
 #### `graph/chart_renderer.js`
 Standalone canvas-based chart renderer. Injected into the WebView when the user
@@ -1072,7 +1090,7 @@ for saving.
 | `isor_rewrite_model.json` | ISOR Rewrite `4.0`: the frozen weights of the engine |
 | `celestial_ruler.json` | Monotonic rulers from ISOR's dan to the 35 Celestial slots |
 | `sr_means.json` | SR→DP calibration data: 20 general means (official-only recalibrated) + 4×20 per-skillset means, calibrated from 146 official maps |
-| `sr_means_7k.json` | SR means for the 15 7K tiers (0th–Stellium), general + per-skillset |
+| `sr_means_7k.json` | Legacy: SR means for the 15 7K tiers (0th–Stellium), general + per-skillset |
 | `celestial_profiles.json` | SR means for all 35 Celestial slots (7 tiers × 5 categories) with per-type overrides |
 | `signicial_ruler.json` | Knots of the smooth curve from ISOR's dan to the Signicial scale |
 | `signicial_profiles.json` | SR means for all 18 Signicial stages (I–Theta) with per-type overrides |
@@ -1149,9 +1167,9 @@ flowchart TD
 
 ### 7K Dan System
 
-Native support for 7K osu!mania maps with 15 tiers (0th–Stellium) calibrated from 7K dan packs (45 maps, 3 per tier). The pipeline runs a dedicated path: raw SR is computed via `algorithm.calculate()`, then mapped to a tier using boundary interpolation (midpoints between adjacent tier medians) — consistent with the 4K Reform system.
+7K has 15 tiers (0th–Stellium). Charts with up to 18% long notes are read by [ISOR 7K](src/09_isor_7k_engine/README.md). What follows is the Legacy engine, which reads the rest. It is calibrated from 7K dan packs (45 maps, 3 per tier). The pipeline runs a dedicated path: raw SR is computed via `algorithm.calculate()`, then mapped to a tier using boundary interpolation (midpoints between adjacent tier medians) — consistent with the 4K Reform system.
 
-**Classification method:** Given a raw SR, find the boundary bracket whose midpoint boundaries contain the SR, then interpolate: `DP = tier_index + (SR - lo_boundary) / (hi_boundary - lo_boundary)`. Sublevels use symmetric 20% thresholds (Low, Mid-Low, Mid, Mid-High, High), same as all other modes.
+**Classification method:** Given a raw SR, find the tier whose limits contain the SR (the midpoints between its median and the ones beside it), then interpolate: `DP = tier_index + (SR - lo_boundary) / (hi_boundary - lo_boundary)`. Sublevels use symmetric 20% thresholds (Low, Mid-Low, Mid, Mid-High, High), same as all other modes.
 
 #### General 7K SR Means
 
@@ -1432,7 +1450,7 @@ build.bat --dev    # --onedir, faster to compile
 - **Etterna MinaCalc MSD** — Multi-skillset difficulty ratings utilized for pattern characterization.
 - **tosu** — Real-time osu! memory and WebSocket data provider.
 
-<p align="center"><b>Thank you to everyone who has supported DanOverlay and stayed with it all the way to 4.0.</b><br>I hope you like it more than ever.</p>
+<p align="center"><b>Thank you to everyone who has supported DanOverlay and stayed with it all the way to 4.5.</b><br>I hope you like it more than ever.</p>
 
 <p align="center"><img src="docs/assets/hairline.png" width="100%" height="3" alt=""></p>
 

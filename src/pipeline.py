@@ -11,6 +11,8 @@
 from collections import OrderedDict
 import concurrent.futures
 import copy
+import logging
+import math
 import os
 import sys
 import threading
@@ -19,7 +21,11 @@ _ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_ROOT, "02_runtime_bridge"))
 sys.path.insert(0, os.path.join(_ROOT, "07_model"))
 sys.path.insert(0, os.path.join(_ROOT, "08_isor_engine"))
+sys.path.insert(0, os.path.join(_ROOT, "09_isor_7k_engine"))
+sys.path.insert(0, os.path.join(_ROOT, "10_chart_type"))
 sys.path.insert(0, os.path.join(_ROOT, "03_engine_reference", "sr_core"))
+
+_logger = logging.getLogger(__name__)
 
 from minacalc_estimator import estimate as _minacalc_estimate
 from celestial_estimator import estimate as _celestial_estimate
@@ -377,6 +383,8 @@ def _monotonic_floor(lo_res, hi_res, dp_to_label, dp_to_sublevel, fields_fns, dp
 # and reading it takes about as long as its MSD.
 _SIMFILE_LOCK = threading.Lock()
 _simfile_last: tuple = (None, None)
+# The .osu being analyzed, for its chart type; _analyze_map_impl lets go of it.
+_osu_last: tuple = (None, None)
 
 
 def forget_simfile():
@@ -405,7 +413,22 @@ def _load_parsed_chart(file_path: str, difficulty: str = "") -> dict:
                 _simfile_last = (key, parsed)
         return dict(parsed)
     from parser import parsear_osu_v2
-    return parsear_osu_v2(file_path, enforce_mode_mania=True)
+    global _osu_last
+    last, parsed = _osu_last
+    if last != file_path:
+        parsed = parsear_osu_v2(file_path, enforce_mode_mania=True)
+        _osu_last = (file_path, parsed)
+    return dict(parsed)
+
+
+def _chart_type(file_path: str, difficulty: str = "") -> dict:
+    """What kind of chart it is (10_chart_type), only for the screen: a failure leaves it out."""
+    try:
+        from chart_type import classify
+        return classify(_load_parsed_chart(file_path, difficulty=difficulty))
+    except Exception as exc:  # noqa: BLE001
+        _logger.warning("Chart type not available: %s", exc)
+        return {}
 
 
 def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, difficulty: str = "") -> tuple[str, bool]:
@@ -424,67 +447,81 @@ def _ensure_osu_path_for_c_engines(file_path: str, parsed: dict | None = None, d
 
     import tempfile
     fd, tmp_path = tempfile.mkstemp(suffix=".osu")
-    raw_bpm = float(parsed.get("bpm", 120.0) or 120.0)
-    bpm = raw_bpm if raw_bpm > 0.0 else 120.0
-    beat_len = 60000.0 / bpm
-    keycount = int(parsed.get("keycount_native") or (7 if parsed.get("is_7k") else 4))
-    keycount = max(1, keycount)
+    try:
+        raw_bpm = float(parsed.get("bpm", 120.0) or 120.0)
+        bpm = raw_bpm if raw_bpm > 0.0 else 120.0
+        beat_len = 60000.0 / bpm
+        keycount = int(parsed.get("keycount_native") or (7 if parsed.get("is_7k") else 4))
+        keycount = max(1, keycount)
 
-    meta = parsed.get("metadata") or {}
-    def _clean_meta(val: str) -> str:
-        return str(val or "").replace("\r", " ").replace("\n", " ").strip()
+        meta = parsed.get("metadata") or {}
+        def _clean_meta(val: str) -> str:
+            return str(val or "").replace("\r", " ").replace("\n", " ").strip()
 
-    title = _clean_meta(meta.get("title") or os.path.splitext(os.path.basename(file_path))[0])
-    artist = _clean_meta(meta.get("artist") or "")
-    version = _clean_meta(meta.get("version") or difficulty or "")
+        title = _clean_meta(meta.get("title") or os.path.splitext(os.path.basename(file_path))[0])
+        artist = _clean_meta(meta.get("artist") or "")
+        version = _clean_meta(meta.get("version") or difficulty or "")
 
-    notes = parsed.get("notes") or []
-    min_t = min((int(round(t_ms)) for t_ms, _ in notes), default=0)
-    shift_ms = -min_t if min_t < 0 else 0
+        notes = parsed.get("notes") or []
+        min_t = min((int(round(t_ms)) for t_ms, _ in notes), default=0)
+        shift_ms = -min_t if min_t < 0 else 0
 
-    ln_map = {}
-    real_heads = set()
-    tail_positions = set()
-    for ev in parsed.get("note_events", []):
-        etype = ev.get("event_type")
-        col_ev = int(ev.get("col", 0))
-        t_ev = int(round(ev.get("time_ms", 0)))
-        if etype == "ln_start" and ev.get("ln_end_ms") is not None:
-            e_ms = int(round(ev["ln_end_ms"]))
-            real_heads.add((t_ev, col_ev))
-            if e_ms > t_ev:
-                ln_map[(t_ev, col_ev)] = e_ms
-        elif etype == "tap":
-            real_heads.add((t_ev, col_ev))
-        elif etype == "ln_end":
-            tail_positions.add((t_ev, col_ev))
-    # Defense-in-depth: never emit phantom tap notes for LN tail entries.
-    tail_only = tail_positions - real_heads
+        ln_map = {}
+        real_heads = set()
+        tail_positions = set()
+        for ev in parsed.get("note_events", []):
+            etype = ev.get("event_type")
+            col_ev = int(ev.get("col", 0))
+            t_ev = int(round(ev.get("time_ms", 0)))
+            if etype == "ln_start" and ev.get("ln_end_ms") is not None:
+                e_ms = int(round(ev["ln_end_ms"]))
+                real_heads.add((t_ev, col_ev))
+                if e_ms > t_ev:
+                    ln_map[(t_ev, col_ev)] = e_ms
+            elif etype == "tap":
+                real_heads.add((t_ev, col_ev))
+            elif etype == "ln_end":
+                tail_positions.add((t_ev, col_ev))
+        # Defense-in-depth: never emit phantom tap notes for LN tail entries.
+        tail_only = tail_positions - real_heads
 
-    lines = [
-        "osu file format v14\n\n"
-        "[General]\nMode: 3\n\n"
-        f"[Metadata]\nTitle:{title}\nArtist:{artist}\nVersion:{version}\n\n"
-        f"[Difficulty]\nCircleSize: {keycount}\nOverallDifficulty: 8\n\n"
-        "[TimingPoints]\n",
-        f"0,{beat_len:.4f},4,2,0,0,1,0\n\n[HitObjects]\n",
-    ]
-    for raw_t, raw_col in notes:
-        t_i = int(round(raw_t))
-        col_i = max(0, min(keycount - 1, int(raw_col)))
-        if (t_i, col_i) in tail_only:
-            continue
-        x = int((col_i + 0.5) * 512.0 / keycount)
-        t_out = t_i + shift_ms
-        end_i = ln_map.get((t_i, col_i))
-        if end_i is not None and end_i > t_i:
-            lines.append(f"{x},192,{t_out},128,0,{end_i + shift_ms}:0:0:0:0:\n")
-        else:
-            lines.append(f"{x},192,{t_out},1,0,0:0:0:0:\n")
+        lines = [
+            "osu file format v14\n\n"
+            "[General]\nMode: 3\n\n"
+            f"[Metadata]\nTitle:{title}\nArtist:{artist}\nVersion:{version}\n\n"
+            f"[Difficulty]\nCircleSize: {keycount}\nOverallDifficulty: 8\n\n"
+            "[TimingPoints]\n",
+            f"0,{beat_len:.4f},4,2,0,0,1,0\n\n[HitObjects]\n",
+        ]
+        for raw_t, raw_col in notes:
+            t_i = int(round(raw_t))
+            col_i = max(0, min(keycount - 1, int(raw_col)))
+            if (t_i, col_i) in tail_only:
+                continue
+            x = int((col_i + 0.5) * 512.0 / keycount)
+            t_out = t_i + shift_ms
+            end_i = ln_map.get((t_i, col_i))
+            if end_i is not None and end_i > t_i:
+                lines.append(f"{x},192,{t_out},128,0,{end_i + shift_ms}:0:0:0:0:\n")
+            else:
+                lines.append(f"{x},192,{t_out},1,0,0:0:0:0:\n")
 
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.writelines(lines)
-    return tmp_path, True
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = None
+            f.writelines(lines)
+        return tmp_path, True
+    except Exception:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def msd_fields(msd_res):
@@ -498,8 +535,157 @@ def msd_fields(msd_res):
     return float(msd_res.get("overall", 0.0) or 0.0), skillsets
 
 
+def _delegate_7k_to_legacy(osu_path, mod, strict_domain, rate, difficulty, display, reason):
+    """Delegate a 7K chart to the Legacy 7K ruler with explicit attribution."""
+    res = _analyze_map_impl_inner(
+        osu_path,
+        mod=mod,
+        strict_domain=strict_domain,
+        rate=rate,
+        difficulty=difficulty,
+        display=display,
+    )
+    if isinstance(res, dict):
+        res["engine"] = "legacy"
+        res["engine_requested"] = "isor"
+        res["isor_delegated_reason"] = reason
+    return res
+
+
+def _analyze_map_isor_7k(osu_path, parsed, domain, mod="NM", strict_domain=False, rate=None, difficulty: str = "", display: bool = True):
+    """Execution path for ISOR 7K Regular (ln_ratio <= 0.18) with concurrent display-only Sunny SR."""
+    if os.environ.get("DANOVERLAY_ISOR_7K", "1").strip() == "0":
+        return _delegate_7k_to_legacy(
+            osu_path, mod, strict_domain, rate, difficulty, display, "7k_disabled_by_env"
+        )
+
+    _ln_ratio = float(domain.get("ln_ratio", 0.0) or 0.0)
+    if _ln_ratio > 0.18:
+        return _delegate_7k_to_legacy(
+            osu_path, mod, strict_domain, rate, difficulty, display, "7k_ln_ratio>0.18"
+        )
+
+    engine_path, is_temp = _ensure_osu_path_for_c_engines(osu_path, parsed, difficulty=difficulty)
+
+    def _safe_sunny_7k():
+        try:
+            from primary_sr_bridge import analyze_primary_sr as sr_analyze
+            return sr_analyze(engine_path, mod=mod, rate=rate)
+        except Exception:  # noqa: BLE001
+            return None
+
+    sunny_future = _PIPELINE_POOL.submit(_safe_sunny_7k)
+    raw_7k = None
+    isor_exc = None
+    sunny_res = None
+    try:
+        from isor_7k_engine import analyze_beatmap_isor_7k
+        raw_7k = analyze_beatmap_isor_7k(
+            engine_path,
+            mod=mod,
+            rate=rate,
+            parsed=parsed,
+            domain=domain,
+            strict_domain=strict_domain,
+        )
+    except Exception as exc:  # noqa: BLE001
+        isor_exc = exc
+    finally:
+        # Wait for the concurrent Sunny SR thread before cleaning up any temporary .osu file.
+        try:
+            sunny_res = sunny_future.result(timeout=10)
+        except Exception:  # noqa: BLE001
+            sunny_res = None
+        if is_temp and os.path.exists(engine_path):
+            try:
+                os.remove(engine_path)
+            except OSError:
+                pass
+
+    # If ISOR 7K refuses the chart (e.g., ln_out_of_scope) or encounters an engine/model failure,
+    # fall back cleanly to the Legacy 7K ruler instead of failing the overlay.
+    if isor_exc is not None or not isinstance(raw_7k, dict) or not raw_7k.get("supported") or raw_7k.get("error"):
+        err_code = raw_7k.get("error") if isinstance(raw_7k, dict) else None
+        if isinstance(raw_7k, dict) and (err_code == "ln_out_of_scope" or raw_7k.get("out_of_scope_ln")):
+            reason = "7k_ln_out_of_scope"
+        elif isor_exc is not None:
+            _logger.warning("ISOR 7K failed (%s); falling back to Legacy 7K", isor_exc)
+            reason = f"7k_isor_fallback:{type(isor_exc).__name__}"
+        else:
+            _logger.warning("ISOR 7K returned error '%s'; falling back to Legacy 7K", err_code)
+            reason = f"7k_isor_fallback:{err_code or 'unsupported'}"
+        return _delegate_7k_to_legacy(
+            osu_path, mod, strict_domain, rate, difficulty, display, reason
+        )
+
+    # Display-only Sunny SR: never influences the Dan estimate; defaults to 0.0 if Sunny fails.
+    sr_7k = 0.0
+    sunny_ok = isinstance(sunny_res, dict) and bool(sunny_res.get("success"))
+    if sunny_ok:
+        sr_7k = round(float(sunny_res.get("sr", 0.0) or 0.0), 2)
+
+    debug = _inject_sunny_components({}, sunny_res if sunny_ok else {})
+    debug["isor_7k"] = {
+        "version": raw_7k.get("engine_version", "isor_7k_regular_v1"),
+        "dan_raw": raw_7k.get("dan"),
+        "skillsets_7k": dict(raw_7k.get("skillsets_7k") or {}),
+        "skillsets_dp_7k": dict(raw_7k.get("skillsets_dp_7k") or {}),
+        "primary_type": str(raw_7k.get("primary_type") or ""),
+        "type_probabilities": dict(raw_7k.get("type_probabilities") or {}),
+        "ood_distance": raw_7k.get("ood_distance"),
+        "ensemble_std": raw_7k.get("ensemble_std"),
+        "is_marathon": bool(raw_7k.get("is_marathon", False)),
+        "marathon_songs": raw_7k.get("marathon_songs"),
+        "breakdown": dict(raw_7k.get("breakdown") or {}),
+        "model_sha256": raw_7k.get("model_sha256", ""),
+        "latency_ms": raw_7k.get("latency_ms"),
+    }
+
+    _MOD_RATE = {"HT": 0.75, "DT": 1.5, "NC": 1.5, "NM": 1.0}
+    _eff_rate = rate if rate is not None else _MOD_RATE.get(mod, 1.0)
+    raw_bpm_com = float(parsed.get("bpm_common", 0.0) or parsed.get("bpm", 0.0) or 0.0)
+    if raw_bpm_com > 0.0:
+        bpm_val = raw_bpm_com * _eff_rate
+        bpm_min = float(parsed.get("bpm_min", raw_bpm_com) or raw_bpm_com) * _eff_rate
+        bpm_max = float(parsed.get("bpm_max", raw_bpm_com) or raw_bpm_com) * _eff_rate
+        bpm_com = bpm_val
+    else:
+        bpm_val = float(raw_7k.get("bpm", 0.0) or 0.0)
+        bpm_min = float(raw_7k.get("bpm_min", bpm_val) or bpm_val)
+        bpm_max = float(raw_7k.get("bpm_max", bpm_val) or bpm_val)
+        bpm_com = float(raw_7k.get("bpm_common", bpm_val) or bpm_val)
+
+    return {
+        "mode": "7k",
+        "engine": "isor",
+        "tier_7k": raw_7k["tier_7k"],
+        "sublevel_7k": raw_7k["sublevel_7k"],
+        "dp_7k": raw_7k["dp_7k"],
+        "sr": sr_7k,
+        "confidence": float(raw_7k.get("confidence", 0.0) or 0.0),
+        "family": "",
+        "primary_role": "",
+        # Keep MinaCalc `skillsets` empty on 7K so 4K UI label heuristics are not triggered.
+        "skillsets": {},
+        "skillsets_7k": dict(raw_7k.get("skillsets_7k") or {}),
+        "skillsets_dp_7k": dict(raw_7k.get("skillsets_dp_7k") or {}),
+        "primary_type": str(raw_7k.get("primary_type") or ""),
+        "strain_graph": raw_7k.get("strain_graph"),
+        "bpm": round(bpm_val, 1),
+        "bpm_min": int(round(bpm_min)),
+        "bpm_max": int(round(bpm_max)),
+        "bpm_common": int(round(bpm_com)),
+        "od": round(float(parsed.get("od", raw_7k.get("od", 0.0)) or 0.0), 1),
+        "note_count": int(raw_7k.get("note_count") or domain.get("note_count", 0)),
+        "duration_s": float(raw_7k.get("duration_s") or domain.get("drain_time_s", 0.0)),
+        "warnings": list(parsed.get("warnings", [])) + list(domain.get("warnings", [])) + list(raw_7k.get("warnings", [])),
+        "debug": debug,
+        "error": None,
+    }
+
+
 def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, difficulty: str = "", display: bool = True):
-    """Execution path for the ISOR Rewrite engine (4K Rice/Hybrid)."""
+    """Execution path for ISOR engines (4K Rice/Hybrid and 7K Regular)."""
     from validator import validate_domain
     from isor_engine import analyze_beatmap_isor
     from feature_extractor import extract_features
@@ -519,11 +705,23 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
     if strict_domain and not domain.get("valid", True):
         return _error_payload("domain_out_of_range")
 
-    # If 7K, or LN-bearing beyond the Rice/Hybrid scope (LN ratio > 0.18),
-    # delegate to the specialized 7K / LN legacy pipeline.
+    # 7K charts go to ISOR 7K Regular (<= 18% LN), delegating > 18% LN and fallbacks to Legacy 7K.
+    if domain.get("is_7k"):
+        return _analyze_map_isor_7k(
+            osu_path,
+            parsed,
+            domain,
+            mod=mod,
+            strict_domain=strict_domain,
+            rate=rate,
+            difficulty=difficulty,
+            display=display,
+        )
+
+    # 4K LN-bearing charts beyond Rice/Hybrid scope (LN ratio > 0.18) delegate to Legacy.
     _ln_route = str(domain.get("ln_route", "rice") or "rice")
     _ln_ratio = float(domain.get("ln_ratio", 0.0) or 0.0)
-    if domain.get("is_7k") or _ln_ratio > 0.18:
+    if _ln_ratio > 0.18:
         res = _analyze_map_impl_inner(
             osu_path,
             mod=mod,
@@ -535,9 +733,7 @@ def _analyze_map_isor(osu_path, mod="NM", strict_domain=False, rate=None, diffic
         if isinstance(res, dict):
             res["engine"] = "legacy"
             res["engine_requested"] = "isor"
-            res["isor_delegated_reason"] = (
-                "7k_out_of_scope" if domain.get("is_7k") else "ln_ratio>0.18"
-            )
+            res["isor_delegated_reason"] = "ln_ratio>0.18"
         return res
 
     # 4K Rice/Hybrid beatmap: run ISOR Rewrite concurrently with display-only MSD/QSR.
@@ -828,18 +1024,27 @@ def _analyze_map_impl(osu_path, mod="NM", strict_domain=False, rate=None, engine
         round(float(rate), 4) if rate is not None else None,
         str(engine).lower(),
         bool(display),
+        os.environ.get("DANOVERLAY_ISOR_7K", "1").strip(),
+        os.environ.get("ISOR_7K_MODEL_PATH", "").strip(),
     )
     _hit = _impl_cache.get(_key)
     if _hit is not None:
         _impl_cache.move_to_end(_key)
         return copy.deepcopy(_hit)
 
-    if str(engine).lower() == "isor":
-        _result = _analyze_map_isor(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
-    else:
-        _result = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
-        if isinstance(_result, dict):
-            _result["engine"] = "legacy"
+    global _osu_last
+    _osu_last = (None, None)          # the file may have changed since
+    try:
+        if str(engine).lower() == "isor":
+            _result = _analyze_map_isor(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
+        else:
+            _result = _analyze_map_impl_inner(osu_path, mod=mod, strict_domain=strict_domain, rate=rate, difficulty=difficulty, display=display)
+            if isinstance(_result, dict):
+                _result["engine"] = "legacy"
+        if isinstance(_result, dict) and not _result.get("error"):
+            _result["chart_type"] = _chart_type(osu_path, difficulty)
+    finally:
+        _osu_last = (None, None)
 
     if isinstance(_result, dict):
         _impl_cache[_key] = copy.deepcopy(_result)
@@ -906,46 +1111,38 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
                       "Gamma", "Azimuth", "Zenith", "Stellium"]
         
         medians = [means_7k[t]["median"] for t in tier_order]
-        
-        # Precompute boundaries as midpoints between adjacent medians (Reform-style)
-        boundaries = []
-        for i in range(len(medians) - 1):
-            lo = (medians[i] + medians[i+1]) / 2
-            if i + 2 < len(medians):
-                hi = (medians[i+1] + medians[i+2]) / 2
-            else:
-                hi = medians[i+1] + (medians[i+1] - medians[i])
-            boundaries.append((lo, hi, i))
-        
-        best_idx = None
-        dp_7k = 0.0
+
+        # Build midpoint edges centered on each tier's median so Legacy 7K aligns
+        # with the same dp_7k ladder as ISOR 7K (0th=[0.00,0.99], ..., Stellium=[14.00,14.99]).
+        n_tiers = len(medians)
+        mids = [(medians[i] + medians[i + 1]) / 2.0 for i in range(n_tiers - 1)]
+        lo_0 = medians[0] - (mids[0] - medians[0])
+        hi_last = medians[-1] + (medians[-1] - mids[-1])
+        edges = [lo_0] + mids + [hi_last]
+
         beyond = False
-        
-        if sr < boundaries[0][0]:
+        if sr < edges[0]:
             best_idx = 0
             dp_7k = 0.0
-        elif sr >= boundaries[-1][1]:
-            best_idx = len(tier_order) - 1
-            lo_sr = boundaries[-1][0]
-            hi_sr = max(boundaries[-1][1], sr + 0.01)
-            t = (sr - lo_sr) / (hi_sr - lo_sr) if hi_sr > lo_sr else 0.5
-            dp_7k = float(best_idx) + t
+        elif sr >= edges[-1]:
+            best_idx = n_tiers - 1
+            span = max(edges[-1] - edges[-2], 1e-6)
+            dp_raw = float(n_tiers) + (sr - edges[-1]) / span
+            dp_7k = math.floor(dp_raw * 100.0 + 1e-12) / 100.0
             beyond = True
         else:
-            for lo, hi, idx in boundaries:
-                if lo <= sr < hi:
-                    t = (sr - lo) / (hi - lo) if hi > lo else 0.5
-                    dp_7k = float(idx) + t
+            best_idx = n_tiers - 1
+            dp_7k = float(n_tiers - 1) + 0.99
+            for idx in range(n_tiers):
+                if edges[idx] <= sr < edges[idx + 1]:
+                    span = max(edges[idx + 1] - edges[idx], 1e-6)
+                    dp_raw = float(idx) + (sr - edges[idx]) / span
                     best_idx = idx
+                    dp_7k = min(idx + 0.99, math.floor(dp_raw * 100.0 + 1e-12) / 100.0)
                     break
-        
-        if best_idx is None:
-            best_idx = 11
-            dp_7k = 11.0
-        
+
         best_tier = tier_order[best_idx]
-        dp_7k = round(dp_7k, 2)
-        
+
         # Sublevel: Low 0-20, Mid-Low 21-40, Mid 41-60, Mid-High 61-80, High 81-99
         dp_frac = round(dp_7k - int(dp_7k), 2)
         if dp_frac <= 0.20: sub = "Low"

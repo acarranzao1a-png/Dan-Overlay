@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.0.6"
+APP_VERSION = "4.5"
 # 4.0's main skin: Course.  A new install starts with it; an older one moves
 # to it once (platform_compat.first_start_40), and can pick another after.
 DEFAULT_SKIN = "14"
@@ -342,6 +342,12 @@ def engine_check(refresh: bool = False) -> dict:
         out["model"] = False
         out["native"] = False
         out["isor_error"] = str(exc)[:200]
+    # ISOR has a model of its own for 7K; without it those maps go to Legacy
+    try:
+        import isor_7k_engine
+        out["model_7k"] = isor_7k_engine.warmup()
+    except Exception:  # noqa: BLE001
+        out["model_7k"] = False
     try:
         import minacalc_bridge
         msd = minacalc_bridge._CLI_PATH

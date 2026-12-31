@@ -709,7 +709,7 @@ html, body {
 }
 
 /* Celestial tier PNG icon */
-.dan-greek-bg[src*="celestial_images"] {
+.dan-greek-bg[src*="celestial/background"] {
   width:   var(--logo-size-cel, 220px);
   height:  var(--logo-size-cel, 220px);
   filter:  blur(0.5px) brightness(1.4);

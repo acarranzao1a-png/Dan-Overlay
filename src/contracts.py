@@ -171,6 +171,10 @@ class AnalysisResult:
     tier_7k: str = ""
     sublevel_7k: str = ""
     dp_7k: float = 0.0
+    skillsets_7k: dict = field(default_factory=dict)
+    skillsets_dp_7k: dict = field(default_factory=dict)
+    primary_type: str = ""
+    chart_type: dict = field(default_factory=dict)      # 10_chart_type: label, types, notes, chances
     engine: str = "isor"
     sunny_sr: float = 0.0              # Etterna only: computed after the dan
     display_metric: str = ""
@@ -191,6 +195,10 @@ class AnalysisResult:
             "tier_7k": self.tier_7k,
             "sublevel_7k": self.sublevel_7k,
             "dp_7k": round(self.dp_7k, 2),
+            "skillsets_7k": self.skillsets_7k,
+            "skillsets_dp_7k": self.skillsets_dp_7k,
+            "primary_type": self.primary_type,
+            "chart_type": self.chart_type,
             "dp": round(self.dp, 3),
             "dan_label": self.dan_label,
             "dan_short": self.dan_short,
@@ -314,6 +322,10 @@ class AnalysisResult:
             tier_7k=str(raw.get("tier_7k", "") or ""),
             sublevel_7k=str(raw.get("sublevel_7k", "") or ""),
             dp_7k=float(raw.get("dp_7k", 0) or 0),
+            skillsets_7k=dict(raw.get("skillsets_7k", {}) or {}),
+            skillsets_dp_7k=dict(raw.get("skillsets_dp_7k", {}) or {}),
+            primary_type=str(raw.get("primary_type", "") or ""),
+            chart_type=dict(raw.get("chart_type", {}) or {}),
             engine=str(raw.get("engine", "isor") or "isor"),
             display_metric=str(raw.get("display_metric", "") or ""),
             display_msd=raw.get("display_msd"),

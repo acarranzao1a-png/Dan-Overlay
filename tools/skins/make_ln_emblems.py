@@ -11,8 +11,8 @@ name: no character is squeezed.
 
     python tools/skins/make_ln_emblems.py [--font PATH] [NUMBER ...]
 
-Output: web/result/emblems/ln-1.webp ... ln-16.webp, 480 px tall, with a margin.
-Then run make_mode_emblems.py --sheet, which puts them in web/calc/ghosts.webp
+Output: web/images/ln/ln-1.webp ... ln-16.webp, 480 px tall, with a margin.
+Then run make_mode_emblems.py --sheet, which puts them in web/images/ghosts.webp
 too.  A skin that shows them needs to know how wide they are (Calc.shape).
 """
 import os
@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import affine_transform, distance_transform_edt, gaussian_filter
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "01_overlay_ui", "web", "result", "emblems")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "01_overlay_ui", "web", "images", "ln")
 TALL, CAP, SIZE = 720, 584, 480          # the drawing, the characters in it, and the file
 # outlined: top and bottom of the face, shade of the bevel, outline
 BLUE, GREEN, LIME = ("#b4e0ff", "#9fd2fa", "#6f9dc8", "#3f6386"), ("#b9ffc2", "#a4f5b0", "#6cc07c", "#245c34"), ("#fbfda0", "#f4f796", "#bcbd70", "#727e2a")

@@ -1,0 +1,60 @@
+"""ISOR 7K Regular pure-NumPy core package (isolated namespace `isor_7k_core`)."""
+from .chart_parser import (
+    Chart7K,
+    MAX_REGULAR_LN_RATIO,
+    MIRROR_PERM_7K,
+    build_chart_7k_from_notes,
+    canonicalize_chart_7k,
+    inspect_osu_7k_text,
+    mirror_chart_7k,
+    parse_osu_7k_file,
+    parse_osu_7k_text,
+    rescale_chart_rate_7k,
+)
+from .engine import (
+    ISOR7KEngine,
+    ISOR7KResult,
+    MARATHON_MIN_DURATION_S,
+    MARATHON_MIN_SONGS,
+    TIER_NAMES_7K,
+    TYPE_ORDER_7K,
+    combine_marathon_dan_96pct,
+    format_dan_7k_display,
+    split_marathon_segments_7k,
+)
+from .motor_physics import (
+    CHANNEL_NAMES_7K,
+    MotorPhysics7KParams,
+    PATTERN_FEATURE_NAMES_7K,
+    evaluate_chart_7k_multichannel,
+    evaluate_chart_7k_physics,
+)
+from .native_bridge import has_native_core
+
+__all__ = [
+    "CHANNEL_NAMES_7K",
+    "Chart7K",
+    "ISOR7KEngine",
+    "ISOR7KResult",
+    "MARATHON_MIN_DURATION_S",
+    "MARATHON_MIN_SONGS",
+    "MAX_REGULAR_LN_RATIO",
+    "MIRROR_PERM_7K",
+    "MotorPhysics7KParams",
+    "PATTERN_FEATURE_NAMES_7K",
+    "TIER_NAMES_7K",
+    "TYPE_ORDER_7K",
+    "build_chart_7k_from_notes",
+    "canonicalize_chart_7k",
+    "combine_marathon_dan_96pct",
+    "evaluate_chart_7k_multichannel",
+    "evaluate_chart_7k_physics",
+    "format_dan_7k_display",
+    "has_native_core",
+    "inspect_osu_7k_text",
+    "mirror_chart_7k",
+    "parse_osu_7k_file",
+    "parse_osu_7k_text",
+    "rescale_chart_rate_7k",
+    "split_marathon_segments_7k",
+]

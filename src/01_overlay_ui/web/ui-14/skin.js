@@ -97,8 +97,11 @@
       body = `<span class="cx-etxt${/[Ͱ-Ͽ]/.test(t) ? " gk" : ""}" data-len="${Array.from(t).length}"><span class="o">${esc}</span><span class="f">${esc}</span></span>`;
     }
     const kinds = spec.q >= 0 ? QUINT[spec.q][2] : [];
-    const marks = kinds.length ? `<span class="cx-marks"><span class="cx-ink">${kinds.map((k) => `<i class="cx-m ${k}"></i>`).join("")}</span></span>` : "";
+    // the plus and minus of each dan (../signs/signs.js), or the plain ones where there is no icon of ours
+    const own = kinds.length ? window.DanSigns.key(spec.img) : "";
+    const marks = own ? window.DanSigns.html(kinds) : kinds.length ? `<span class="cx-marks"><span class="cx-ink">${kinds.map((k) => `<i class="cx-m ${k}"></i>`).join("")}</span></span>` : "";
     el.innerHTML = (spec.img ? '<canvas class="cx-sh"></canvas>' : "") + body + marks;
+    window.DanSigns.start(el, own);
     const im = spec.img && el.querySelector("img");
     if (im) { const soft = () => window.Calc.filtered(el.firstChild, im, "brightness(0) blur(7.5px)", 1.5); if (im.complete) soft(); else im.onload = soft; }
     host.classList.toggle("has-marks", kinds.length > 0);
@@ -631,7 +634,7 @@
     nmEmb.animate([{ transform: "none", filter: "none" }, { transform: "scale(1.2)", filter: "brightness(2.3)", offset: 0.2 }, { transform: "scale(.96)", filter: "brightness(1.25)", offset: 0.52 }, { transform: "none", filter: "none" }], { duration: 640, easing: "ease-out" });
     nmWrap.querySelector(".cx-glow").animate([{ opacity: 1, transform: "scale(1.75)" }, { opacity: 0.26, transform: "scale(1)" }], E);
     nmWrap.querySelectorAll(".cx-ring").forEach((r, i) => r.animate([{ opacity: 0.9, transform: "scale(1.2)" }, { opacity: 0, transform: `scale(${2.1 + i * 0.6})` }], { duration: 640 + i * 140, delay: i * 90, easing: EASE, fill: "backwards" }));
-    nmEmb.querySelectorAll(".cx-m").forEach((m, i) => m.animate(
+    nmEmb.querySelectorAll(".cx-m, .sign").forEach((m, i) => m.animate(
       [{ transform: "scale(0)" }, { transform: "scale(1.5)", offset: 0.6 }, { transform: "none" }], { duration: 340, delay: 160 + i * 130, easing: "ease-out", fill: "backwards" }));
     if (!courseOn) drops.pop(nmWrap.offsetLeft + nmWrap.offsetWidth / 2, nmWrap.offsetTop + nmWrap.offsetHeight / 2, nmWrap.offsetWidth * 0.8);
   }
@@ -692,14 +695,6 @@
 
   let given = null;                                          // the last result, shown already or not
   window.__danSkinData = (d) => { given = d || given; if (d && !calc.result(d)) apply(d, false); };
-  // the type of chart comes after the dan when the PC is busy
-  window.__danSkinExtras = ({ chartType }) => {
-    if (!given || !chartType || given.chartType === chartType) return;
-    given.chartType = chartType;
-    if (lastData !== given) return;
-    kicker(given);
-    nmKick.animate([{ opacity: 0 }, { opacity: 1 }], { duration: canAnimateNow() ? 320 : 1, easing: "ease-out" });
-  };
   function kicker(d) {
     const cat = String(d.category || "");
     nmKick.textContent = `${cat.replace(/\s*4K$/, " 4K") || "DanOverlay"} · `;
@@ -760,7 +755,7 @@
     if (!Ai.waiting || !lastData || !lastData.reformLabel) return;
     if (calc.on) { aiSoon(90); return; }                   // the last of its landing
     if (still() || courseOn || CLK.state === 2) { aiTurn(); return; }
-    const name = window.Calc.letters(nmDan, hud, true), css = getComputedStyle(nmDan), img = nmEmb.querySelector("img"), marks = () => nmEmb.querySelectorAll(".cx-m");
+    const name = window.Calc.letters(nmDan, hud, true), css = getComputedStyle(nmDan), img = nmEmb.querySelector("img"), marks = () => nmEmb.querySelectorAll(".cx-m, .sign");
     if (!name.length || !img) { aiTurn(); return; }
     act.stop(); drops.fade();
     const kick = spot(nmKick), sub = spot(nmSub), big = wide(), mid = name[0].x + (name[name.length - 1].x + name[name.length - 1].w - name[0].x) / 2;
@@ -1665,6 +1660,6 @@
 
   // Idle look: DanOverlay brand colours and logo
   paint(hud, BRAND);
-  setEmblem(nmEmb, { img: "../ui-13/logo.svg", look: BRAND, q: -1, fx: "shine" });
+  setEmblem(nmEmb, { img: "../images/logo.svg", look: BRAND, q: -1, fx: "shine" });
   root.dataset.course = "off";
 })();

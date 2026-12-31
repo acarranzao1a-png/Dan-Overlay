@@ -56,33 +56,9 @@ const CELESTIAL_PALETTES = {
   "Singularity": ["rgb(220,220,220)", "rgb(255,255,255)"],
 };
 
-const CELESTIAL_PNG = {
-  "Beginner": "Beginner",
-  "Intermediate": "Intermediate",
-  "Expert": "Expert",
-  "Mastery": "Mastery",
-  "Ascension": "Ascension",
-  "Transcendence": "Transcendence",
-  "Singularity": "Singularity",
-};
-
-const GREEK_PNG = {
-  "Alpha": "11-alpha", "Beta": "12-beta", "Gamma": "13-gamma",
-  "Delta": "14-delta", "Epsilon": "15-epsilon", "Zeta": "16-zeta",
-  "Eta": "17-eta", "Theta": "18-theta", "Iota": "19-iota", "Kappa": "20-kappa",
-};
-
-// Signicial Greek symbol images (background for stages XI+)
-const SIGNICIAL_PNG = {
-  "XI": "Stage11icon",           // Alpha
-  "XII": "Stage12icon",          // Beta
-  "XIII": "Stage13icon",         // Gamma
-  "XIV": "Stage14icon",          // Delta
-  "LastStage": "Stage15icon",    // Epsilon
-  "ExtraStageI": "EX1icon",      // Zeta
-  "ExtraStageII": "EtaIcon",     // Eta
-  "ExtraStageIII": "ThetaIcon",  // Theta
-};
+// The pictures of the dans are in images/, a folder for each scale (images/README.md)
+const CELESTIAL_TIERS = ["Beginner", "Intermediate", "Expert", "Mastery", "Ascension", "Transcendence", "Singularity"];
+const GREEK_DANS = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa"];
 
 // ── Signicial stages ──────────────────────────────────────────────────────────
 
@@ -99,7 +75,7 @@ const SIGNICIAL_PALETTES = {
   "VIII": ["rgb(92,147,255)", "rgb(20,0,64)"],        // Misfortune
   "IX": ["rgb(255,255,255)", "rgb(92,92,92)"],      // Catastrophe
   "X": ["rgb(255,102,178)", "rgb(139,0,42)"],      // Finale
-  // Greek stages: the hues of their logos (signicial_images), more vivid than Reform's
+  // Greek stages: the hues of their logos, more vivid than Reform's
   "XI": ["rgb(125,59,240)", "rgb(255,61,134)", "rgb(255,90,42)", "rgb(255,165,38)"],
   "XII": ["rgb(255,233,46)", "rgb(255,178,28)"],
   "XIII": ["rgb(255,61,110)", "rgb(138,92,255)", "rgb(65,214,176)", "rgb(116,240,124)"],
@@ -614,7 +590,8 @@ const _KEYBIND_LABELS = {
 const _DEF_BLUR = 40;
 const _DEF_BRIGHT = 82.35;
 
-const _CURRENT_SKIN = window.location.href.includes("/ui-15/") ? "15"
+const _CURRENT_SKIN = window.location.href.includes("/ui-16/") ? "16"
+  : window.location.href.includes("/ui-15/") ? "15"
   : window.location.href.includes("/ui-14/") ? "14"
   : window.location.href.includes("/ui-13/") ? "13"
   : window.location.href.includes("/ui-12/") ? "12"
@@ -669,6 +646,8 @@ let _settings = {
   j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
   j2Opacity: 74, j2Blur: 0, j2Bright: 100,
   j2Pulse: false, j2PulseBg: false, j2Drop: "off", j2Marathon: true,
+  // skin 16: its format, the song on its border, and how bright its picture is
+  kForm: "dan", kFrame: true, kBright: 100,
   linkedSizes: [],   // the sizes that move together, keeping their proportion
   // Off: every animation plays.  Windows' "best performance" setting asks
   // pages for less motion; that is no reason to drop the overlay's own.
@@ -757,6 +736,32 @@ function _courseLayoutKey() {
   return document.getElementById("hud-14")?.classList.contains("expanded") ? "expanded" : "collapsed";
 }
 
+// Kaleido (16) is a tall card with four formats, the setting kForm: L goes through them, and
+// the window takes the shape of each, as large as it was
+const _KALEIDO = { icon: [255, 315], dan: [255, 417], full: [255, 480], words: [255, 204] };
+const _kaleidoForm = () => (_KALEIDO[_settings.kForm] ? _settings.kForm : "dan");
+const _kaleidoSize = () => _windowSize("16", _kaleidoForm(), ..._KALEIDO[_kaleidoForm()]);
+// The format changed, here or in the control panel: the window follows (in OBS and tosu, the
+// stage).  With the settings open it does when they close.
+let _kaleidoShown = "";
+function _fitKaleido() {
+  const form = _kaleidoForm(), before = _kaleidoShown;
+  _kaleidoShown = form;
+  if (_CURRENT_SKIN !== "16" || !before || before === form) return;
+  const was = _windowSize("16", before, ..._KALEIDO[before]), held = _cfgIsOpen() && _cfgExpandedForModal;
+  const k = Math.min((held ? _cfgPrevWidth : window.innerWidth) / was[0], (held ? _cfgPrevHeight : window.innerHeight) / was[1]) || 1;
+  const [w, h] = _kaleidoSize().map((v) => Math.round(v * Math.max(0.4, k)));
+  if (held) { _cfgPrevWidth = w; _cfgPrevHeight = h; } else _sizeWindow(w, h);
+  _lockedBaseWidth = w; _lockedBaseHeight = h; _lockedBaseZoom = 1;
+  if (_resizeMode === "locked") window.pywebview?.api?.set_resize_mode?.("locked", (w + 16) / (h + 39));
+}
+function _nextKaleido() {
+  const list = Object.keys(_KALEIDO);
+  _settings.kForm = list[(list.indexOf(_kaleidoForm()) + 1) % list.length];
+  _applySettings();
+  return { icon: "only the picture", dan: "with the dan", full: "complete", words: "only words" }[_settings.kForm];
+}
+
 function _windowSize(skin, layout, fallbackW, fallbackH) {
   return _dimsFor(skin, layout, "viewport") || [fallbackW, fallbackH];
 }
@@ -771,6 +776,7 @@ const _LEAST = 0.5, _TINY = { w: 234, h: 61, part: 0.35 };
 function _leastSize() {
   const info = _getCanonicalSkinInfo();
   if (_CURRENT_SKIN === "15") return [_TINY.w, _TINY.h];
+  if (_CURRENT_SKIN === "16") return [100, 110];                       // a tall card, for a side of the playfield
   if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14") return [_TINY.w, Math.max(_TINY.h, Math.round(info.baseH * _TINY.part))];
   return [Math.round(info.baseW * _LEAST), Math.max(36, Math.round(info.baseH * _LEAST))];
 }
@@ -792,7 +798,7 @@ async function _openAtItsSize(w, h) {
   if (Array.isArray(size) && size.length === 3) {
     const [lw, lh] = _leastSize(), zoom = _getCanonicalSkinInfo().canonicalZoom;
     // it was made larger in Locked: the skin as large as it was
-    if (_CURRENT_SKIN !== "15" && size[2] > zoom + 0.01) _freeZoom = size[2];
+    if (_CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16" && size[2] > zoom + 0.01) _freeZoom = size[2];
     _sizeWindow(Math.max(lw, Math.min(size[0], screen.availWidth || size[0])), Math.max(lh, Math.min(size[1], screen.availHeight || size[1])));
     _SIZE_KEEP.last = `${size[0]}x${size[1]}`;
   } else {
@@ -862,7 +868,7 @@ async function _loadSettings() {
     if (["off", "whole", "part"].includes(saved.livePerf)) _settings.livePerf = saved.livePerf;
     else if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf ? "whole" : "off";      // 4.0's switch
     for (const [key, , lo, hi, , , , more] of window.LookOptions ? LookOptions.rows : []) {
-      if (!key.startsWith("j2")) continue;
+      if (!/^(j2|k[A-Z])/.test(key)) continue;
       if (more?.choices) { if (more.choices.some(([v]) => v === saved[key])) _settings[key] = saved[key]; }
       else if (lo === null) { if (typeof saved[key] === "boolean") _settings[key] = saved[key]; }
       else if (Number.isFinite(saved[key])) _settings[key] = Math.max(lo, Math.min(hi, saved[key]));
@@ -882,7 +888,7 @@ async function _loadSettings() {
         }
       }
     }
-    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"].includes(saved.skin)) {
+    if (typeof saved.skin === "string" && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"].includes(saved.skin)) {
       _settings.skin = saved.skin;
     }
   } catch (_) { }
@@ -902,6 +908,7 @@ async function _saveSettings() {
 }
 
 function _applySettings() {
+  _fitKaleido();
   const blurPx = (_settings.blur * 0.3).toFixed(2);
   document.documentElement.style.setProperty("--cfg-blur", blurPx + "px");
   const bright = (_settings.brightness / 100).toFixed(4);
@@ -969,7 +976,7 @@ let _layoutMode = "complete";
 
 function _applyLayoutMode(skipResize) {
   // Classic skin, new skins (4-8) and proposal skins (10-12) have fixed or specialized layouts.
-  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
+  if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "7" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") return;
 
   if (_CURRENT_SKIN === "9") {
     const overlayEl = document.getElementById("overlay");
@@ -1018,6 +1025,11 @@ function _applyLayoutMode(skipResize) {
 
 function _cycleLayout() {
   _freeZoom = 0;
+  if (_CURRENT_SKIN === "16") {
+    showToast(`Format: ${_nextKaleido()}`, 1600);
+    void _saveSettings();
+    return;
+  }
   if (_CURRENT_SKIN === "2" || _CURRENT_SKIN === "15") {
     showToast(_CURRENT_SKIN === "2" ? "Classic skin — layout is fixed" : "This skin has one layout: resize it freely", 1600);
     return;
@@ -1071,7 +1083,7 @@ function _cycleLayout() {
     return;
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") {
     const hud = document.querySelector(".proposal-hud");
     if (!hud) return;
     const isExp = !hud.classList.contains("expanded");
@@ -1300,7 +1312,7 @@ function normalizeText(text) {
 
 // Skins 13 to 15 animate everything themselves: the common elements are out of sight in
 // them, and to restart the animation of one the browser lays out the whole page again
-const _OWN_MOTION = ["13", "14", "15"].includes(_CURRENT_SKIN);
+const _OWN_MOTION = ["13", "14", "15", "16"].includes(_CURRENT_SKIN);
 
 function withEnterAnimation(el) {
   if (_OWN_MOTION) return;
@@ -1577,7 +1589,7 @@ function startMapTransition() {
     ui.drainBar.style.width = "0%";
   }
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") {
     _startProposalsComputingAnimation();
   }
 
@@ -1676,7 +1688,7 @@ function parseDanOverlay(raw) {
 // The Zeta of [GB]Thaumiel is red: on a map of theirs that dan has their letter and its colours
 const ZETA_RED = ["rgb(150,0,20)", "rgb(222,62,80)"];
 const _redZeta = () => /^\s*\[GB\]Thaumiel\s*$/i.test(_lastMapPayload?.mapper || "");
-const _greekFile = (dan) => (dan === "Zeta" && _redZeta() ? "16-zeta-red" : GREEK_PNG[dan]);
+const _greekFile = (dan) => (!GREEK_DANS.includes(dan) ? "" : dan === "Zeta" && _redZeta() ? "zeta-red" : dan.toLowerCase());
 
 function paletteForDan(danName) {
   if (danName === "Zeta" && _redZeta()) return ZETA_RED;
@@ -1726,6 +1738,11 @@ function relativeLuminance(rgb) {
 // on its own (_paintExtras).  Its place is kept, so nothing moves when it does.
 let _qsrSeen = false;            // this PC gets a QSR (it needs .NET)
 function _metricDisplay(payload) {
+  // There is no MSD for 7K.  The skins with one large number give that place to the stars
+  if (payload?.mode === "7k") {
+    const stars = /^(1|2|3|4|5|6|9)$/.test(_CURRENT_SKIN);
+    return { value: stars ? Number(payload.sr) || 0 : 0, unit: stars ? "SR" : "MSD", secondary: 0, secondaryUnit: "" };
+  }
   const mode = _settings.displayMetric || "both";
   const dm = payload ? payload.display_msd : null;
   const dq = payload ? payload.display_qsr : null;
@@ -1734,7 +1751,7 @@ function _metricDisplay(payload) {
   const msd = dm && Number(dm.overall) > 0 ? Number(dm.overall) : pending && mode !== "off" ? 0 : engineMsd;
   const qsr = dq && Number(dq.qsr) > 0 ? Number(dq.qsr) : 0;
   if (qsr > 0) _qsrSeen = true;
-  else if (payload && !pending && payload.mode !== "7k") _qsrSeen = false;
+  else if (payload && !pending) _qsrSeen = false;
   const due = pending && _qsrSeen;
 
   if (mode === "qsr" && (qsr > 0 || due)) return { value: qsr, unit: "QSR", secondary: 0, secondaryUnit: "" };
@@ -1743,58 +1760,60 @@ function _metricDisplay(payload) {
 }
 
 function _updateMetricLabels(unit) {
-  const isQsr = (unit === "QSR");
+  const short = unit === "QSR" || unit === "SR" ? unit : "MSD";
+  const long = { QSR: "Quaver QSR", SR: "Sunny SR", MSD: "Etterna MSD" }[short];
+  const engine = { QSR: "QUAVER QSR", SR: "SUNNY SR", MSD: "MINACALC MSD" }[short];
 
   // Skin 1: .msd-unit
   document.querySelectorAll(".msd-unit").forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 
   // Skin 2: .c2-msd-unit
   document.querySelectorAll(".c2-msd-unit").forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 
   // Skin 3: .g3-stat-badge small (normal & ghost)
   document.querySelectorAll("#msdStatLbl, .msd-ghost-lbl, .g3-stat-badge:has(#danMetrics) small, .g3-stat-badge:has([data-mirror='danMetrics']) small").forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 
   // Skins with full-name headers
   document.querySelectorAll("#msdStatLbl").forEach(el => {
     if (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6") {
-      el.textContent = isQsr ? "Quaver QSR" : "Etterna MSD";
+      el.textContent = long;
     } else if (_CURRENT_SKIN === "7" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11") {
-      el.textContent = isQsr ? "QUAVER QSR" : "MINACALC MSD";
+      el.textContent = engine;
     } else if (_CURRENT_SKIN === "12") {
-      el.textContent = isQsr ? "QUAVER_QSR" : "MINACALC_MSD";
+      el.textContent = engine.replace(" ", "_");
     }
   });
 
   // Query by skin-specific parent selectors as backup
   document.querySelectorAll(".stat-box:has(#danMetrics) .stat-lbl, .p2-stat-box:has(#danMetrics) .p2-stat-lbl, .p3-stat-box:has(#danMetrics) .p3-stat-lbl").forEach(el => {
-    el.textContent = isQsr ? "Quaver QSR" : "Etterna MSD";
+    el.textContent = long;
   });
   document.querySelectorAll(".foot-item:has(#danMetrics) .foot-label, .p3-bento-card:has(#danMetrics) .k, .p4-rpm-box:has(#danMetrics) .k").forEach(el => {
-    el.textContent = isQsr ? "QUAVER QSR" : "MINACALC MSD";
+    el.textContent = engine;
   });
   document.querySelectorAll(".p5-tcell:has(#danMetrics) .k").forEach(el => {
-    el.textContent = isQsr ? "QUAVER_QSR" : "MINACALC_MSD";
+    el.textContent = engine.replace(" ", "_");
   });
 
   // Skin 8: .stat-pill:has(#danMetrics) .lbl
   document.querySelectorAll(".stat-pill:has(#danMetrics) .lbl").forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 
   // Skin 9: .msd-label
   document.querySelectorAll(".msd-label").forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 
   // Generic data-bind="msd-lbl"
   document.querySelectorAll('[data-bind="msd-lbl"]').forEach(el => {
-    el.textContent = isQsr ? "QSR" : "MSD";
+    el.textContent = short;
   });
 }
 
@@ -1858,53 +1877,19 @@ function _renderSecondaryMetric(secondary, secondaryUnit) {
 
 let _lastPayload = null;
 
-// What a chart asks for, from its MSD skillsets: JACK, TECH, SPEED, STAMINA, or
-// HYBRID when the best two are practically tied.  The small weights and the tie
-// were fitted on packs whose name says the type (half of them kept apart: 84 %
-// right without HYBRID, 94 % with it).
-function _chartType(skillsets) {
-  const v = (k) => Number(skillsets && skillsets[k]) || 0;
-  const kinds = [
-    ["JACK", Math.max(v("jackspeed"), v("chordjack")) * 1.03],
-    ["TECH", v("technical") * 1.02],
-    ["SPEED", v("stream")],
-    ["STAMINA", Math.max(v("jumpstream"), v("handstream"), v("stamina"))],
-  ].sort((a, b) => b[1] - a[1]);
-  if (!(kinds[0][1] > 0)) return "";
-  return kinds[0][1] - kinds[1][1] < 0.02 * kinds[0][1] ? "HYBRID" : kinds[0][0];
+// What kind of chart it is (src/10_chart_type): JACK, SPEED, STAMINA (STREAM in 7K), TECH,
+// a mix of two (SPEED/TECH), LN or LN HYBRID.  Nothing when it cannot be told.
+const _chartType = (payload) => String(payload?.chart_type?.label || "");
+
+// The same for skins 1-6 and 8, with the colour of its label (style.css, data-family)
+function _patternOf(payload) {
+  const main = payload?.chart_type?.types?.[0] || "hybrid";
+  return { familyText: _chartType(payload) || "PATTERN", primaryFamily: main.toUpperCase() };
 }
 
-const _SKILLSET_LABELS = {
-  stream: "STREAM", jumpstream: "JS", handstream: "HS",
-  stamina: "STAM", jackspeed: "JACK", chordjack: "CJ", technical: "TECH",
-};
-
-// The best two MinaCalc skillsets, as the chart type label of skins 1-6 and 8
-function _patternOf(skillsets) {
-  const SKILLSET_FAMILY = {
-    stream: "STREAM", jumpstream: "STREAM",
-    handstream: "STAMINA", stamina: "STAMINA",
-    jackspeed: "JACK", chordjack: "JACK",
-    technical: "TECH",
-  };
-  const [top1, top2] = Object.entries(skillsets || {})
-    .filter(([, v]) => Number(v) > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]));
-  const lbl1 = top1 ? (_SKILLSET_LABELS[top1[0]] || top1[0].toUpperCase()) : "";
-  const lbl2 = top2 ? (_SKILLSET_LABELS[top2[0]] || top2[0].toUpperCase()) : "";
-  const showBoth = top2 && (Number(top2[1]) / Number(top1[1])) > 0.55;
-  return {
-    familyText: showBoth ? `${lbl1} · ${lbl2}` : (lbl1 || "PATTERN"),
-    primaryFamily: top1 ? (SKILLSET_FAMILY[top1[0]] || "HYBRID") : "HYBRID",
-  };
-}
-
-// The same for skins 10-15: the best one, and the J / P / X / A mini bars
-function _paintSkillsets(skillsets) {
-  const best = Object.entries(skillsets)
-    .filter(([, v]) => Number(v) > 0)
-    .sort((a, b) => Number(b[1]) - Number(a[1]))[0];
-  const label = best ? (_SKILLSET_LABELS[best[0]] || best[0].toUpperCase()) : "PATTERN";
+// The same for skins 10-15, and the J / P / X / A mini bars
+function _paintSkillsets(payload) {
+  const skillsets = payload.skillsets || {}, label = _chartType(payload) || "PATTERN";
   document.querySelectorAll('[data-bind="skillset"], #ui-skillset').forEach(el => el.textContent = label);
   for (const [bar, key] of [["j", "jumpstream"], ["p", "handstream"], ["x", "stream"], ["a", "stamina"]]) {
     const el = document.getElementById(`jpxa-${bar}`) || document.querySelector(`[data-bar="${bar}"]`);
@@ -1928,18 +1913,9 @@ function _paintExtras(payload, before) {
     fade(el);
   });
   if (payload.mode === "7k") return;
-  if (Number(_CURRENT_SKIN) >= 10) _paintSkillsets(payload.skillsets || {});
-  else if (ui.chartFamily) {
-    const p = _patternOf(payload.skillsets);
-    if (ui.chartFamily.textContent !== p.familyText) {
-      ui.chartFamily.textContent = p.familyText;
-      ui.chartFamily.setAttribute("data-family", p.primaryFamily);
-      setAnimatedText(ui.badgeRight, p.familyText);
-      fade(ui.chartFamily);
-    }
-  }
+  if (Number(_CURRENT_SKIN) >= 10) _paintSkillsets(payload);
   if (typeof window.__danSkinExtras === "function") {
-    try { window.__danSkinExtras({ chartType: _chartType(payload.skillsets), msd: now, pending: !!payload.display_pending }); } catch (err) { console.error(err); }
+    try { window.__danSkinExtras({ msd: now, pending: !!payload.display_pending }); } catch (err) { console.error(err); }
   }
 }
 
@@ -2016,8 +1992,7 @@ function _renderAnalysisPayload(payload) {
   } catch (_) { }
   if (!payload) return;
 
-  // ── Top-2 MinaCalc skillsets for chart type label ──────────────
-  const { familyText, primaryFamily } = _patternOf(payload.skillsets);
+  const { familyText, primaryFamily } = _patternOf(payload);
 
   // ── Mod badge ──────────────────────────────────────────────────
   const modLabel = String(payload.mod || "");
@@ -2064,7 +2039,7 @@ function _renderAnalysisPayload(payload) {
   }
 
   // ── Top 3 Selected Proposals (ui-10, ui-11, ui-12) + Pulse (ui-13) ──
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") {
     finishMapTransition();
     _updateProposalsSkin(payload);
     setChartButtonReady(true);
@@ -2129,9 +2104,9 @@ function _renderAnalysisPayload(payload) {
       danShort: payload.tier_7k.substring(0, 3).toUpperCase(),
       dp: tDp,
       danSuffix: payload.sublevel_7k || "-",
-      metrics: payload.sr > 0 ? payload.sr.toFixed(2) : "--.-",
-      chart: "7K",
-      chartColor: "HYBRID",
+      metrics: metricInfo.value > 0 ? metricInfo.value.toFixed(2) : "--.-",
+      chart: _chartType(payload) ? `7K · ${familyText}` : "7K",
+      chartColor: primaryFamily,
       mode7k: true,
       tier7k: payload.tier_7k,
     });
@@ -2288,7 +2263,7 @@ let _sunnyDotsInterval = null;
 
 function _startSunnyDotsAnimation() {
   // skins 13 and 14 animate the wait themselves: these dots would land on their MSD
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") return;
   _stopSunnyDotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2401,8 +2376,7 @@ function _updateSunnyRebirthSkin(payload) {
 
   const skillsetEl = document.getElementById("ui-skillset");
   if (skillsetEl) {
-    const role = (payload.primary_role || payload.family || "RICE / GENERALIST").toUpperCase();
-    skillsetEl.textContent = role;
+    skillsetEl.textContent = _chartType(payload) || "--";
   }
 
   const statusEl = document.getElementById("ui-status");
@@ -2433,7 +2407,7 @@ function _updateSunnyRebirthSkin(payload) {
 let _skin8DotsInterval = null;
 
 function _startSkin8DotsAnimation() {
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;   // as above
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") return;   // as above
   _stopSkin8DotsAnimation();
   let count = 1;
   const updateDots = () => {
@@ -2742,7 +2716,14 @@ function _lnName(ln) {
 }
 function _lnEmblem(key) {
   const at = Object.keys(LN_COURSE_SYMBOLS).indexOf(String(key));
-  return at < 0 ? "" : `result/emblems/ln-${at + 1}.webp`;
+  return at < 0 ? "" : `images/ln/ln-${at + 1}.webp`;
+}
+
+// The medal of a 7K dan: 0th to 10th, Gamma, Azimuth, Zenith and Stellium
+function _emblem7k(tier) {
+  const greek = ["Gamma", "Azimuth", "Zenith", "Stellium"].findIndex((t) => tier.includes(t));
+  const at = greek >= 0 ? 11 + greek : Number((/^(\d+)\w* Dan/.exec(tier) || [])[1] ?? -1);
+  return at < 0 ? "" : `images/7k/k7-${at}.webp`;
 }
 
 function _getDanColorForSkin9(danLabel, pal) {
@@ -3021,7 +3002,7 @@ function _animateProposalDP(startDP, endDP, duration = 240) {
 }
 
 function _startProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16") return;
   if (_proposalsIsComputing) return;
   _proposalsIsComputing = true;
 
@@ -3029,7 +3010,7 @@ function _startProposalsComputingAnimation() {
   if (hud) hud.classList.add("is-computing");
 
   // skins 13 to 15 animate the wait themselves, from what is seen (their skin.js)
-  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") return;
+  if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") return;
   document.querySelectorAll('[data-bind="tier-name"], #ui-tier').forEach(el => el.textContent = "SCANNING");
 
   const GLITCH_SYMBOLS = ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH', '7TH', '8TH', '9TH', '10TH', 'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ'];
@@ -3068,7 +3049,7 @@ function _startProposalsComputingAnimation() {
 }
 
 function _stopProposalsComputingAnimation() {
-  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") return;
+  if (_CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16") return;
   _proposalsIsComputing = false;
   if (_proposalsCalcInterval) {
     clearInterval(_proposalsCalcInterval);
@@ -3159,8 +3140,7 @@ function _updateProposalsSkin(payload) {
     else if (tier7k === "Zenith") symbol = "ζ";
     else if (tier7k.includes("Stellium")) symbol = "★";
     else symbol = tier7k.substring(0, 3).toUpperCase();
-    const at7k = tier7k.includes("Dan") ? Number(tier7k.match(/\d+/)) : 11 + ["Gamma", "Azimuth", "Zenith", "Stellium"].findIndex((t) => tier7k.includes(t));
-    if (at7k !== 10 || tier7k.includes("Dan")) emblem = `../result/emblems/k7-${at7k}.webp`;       // 10: a name that is not one of them
+    if (_emblem7k(tier7k)) emblem = `../${_emblem7k(tier7k)}`;
   } else if (_lnOverrideActive && lnCourse && lnCourse.label) {
     category = "LN COURSE";
     danTitle = _lnName(lnCourse).toUpperCase();
@@ -3174,7 +3154,7 @@ function _updateProposalsSkin(payload) {
     danTitle = String(celestial.label).toUpperCase();
     dpVal = Number(celestial.dp_celestial || celestial.dp || 0);
     const tier = String(celestial.tier || celestial.label).split(" ")[0];        // the label is "Ascension I"
-    if (CELESTIAL_PNG[tier]) emblem = `../result/emblems/${tier.toLowerCase()}.webp`;
+    if (CELESTIAL_TIERS.includes(tier)) emblem = `../images/celestial/${tier.toLowerCase()}.webp`;
     palette = CELESTIAL_PALETTES[tier] || CELESTIAL_PALETTES["Beginner"];
     symbol = CELESTIAL_SYMBOLS[tier] || tier.substring(0, 3).toUpperCase();
   } else if (_scoringMode === "signicial" && signicial && signicial.label) {
@@ -3182,7 +3162,7 @@ function _updateProposalsSkin(payload) {
     danTitle = _sigName(signicial).toUpperCase();
     dpVal = Number(signicial.dp_signicial || signicial.dp || 0);
     const stage = String(signicial.stage_key || signicial.label), at = Object.keys(SIGNICIAL_SYMBOLS).indexOf(stage);
-    if (at >= 0) emblem = `../result/emblems/sig-${at + 1}.webp`;
+    if (at >= 0) emblem = `../images/signicial/sig-${at + 1}.webp`;
     palette = SIGNICIAL_PALETTES[stage] || SIGNICIAL_PALETTES["I"];
     symbol = SIGNICIAL_SYMBOLS[stage] || stage;
   } else if (_scoringMode === "shoegazer" && shoegazer && shoegazer.label) {
@@ -3310,7 +3290,7 @@ function _updateProposalsSkin(payload) {
     if (catEl) catEl.textContent = category;
 
     // Animated DP
-    if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {       // 13 moves it with its ruler
+    if (_CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") {       // 13 moves it with its ruler
       const [whole, rest] = _dpShown(dpVal).toFixed(2).split(".");
       document.querySelectorAll('[data-bind="dp-int"]').forEach(el => el.textContent = whole);
       document.querySelectorAll('[data-bind="dp-dec"]').forEach(el => el.textContent = `.${rest}`);
@@ -3364,7 +3344,7 @@ function _updateProposalsSkin(payload) {
     _bindMapParts((payload.title || payload.artist) ? payload : _lastMapPayload);
 
     // Skillset & stats
-    _paintSkillsets(payload.skillsets || {});
+    _paintSkillsets(payload);
 
     const metricInfo = _metricDisplay(payload);
     _updateMetricLabels(metricInfo.unit);
@@ -3415,7 +3395,7 @@ function _updateProposalsSkin(payload) {
           tierCount: tierInfo.count, tierName: tierInfo.name,
           palette: Array.isArray(palette) ? palette.slice() : [],
           reformLabel: category === "REFORM 4K" ? String(payload.dan_label || "") : "",
-          chartType: _chartType(payload.skillsets),
+          chartType: _chartType(payload),
           msdDue: !!payload.display_pending && !(msdVal > 0),      // it comes later (__danSkinExtras)
           mod: _modText(_lastMapPayload),
         });
@@ -3600,25 +3580,29 @@ function applyDanResult(result) {
   const _imgBase = (_CURRENT_SKIN !== "1") ? "../" : "";
   if (ui.danGreekBg) {
     if (result.celestialMode) {
-      const celFile = CELESTIAL_PNG[result.celestialTier || ""];
-      ui.danGreekBg.src = celFile ? `${_imgBase}celestial_images/${celFile}.png` : "";
-      ui.danGreekBg.style.opacity = celFile ? "" : "0";
+      const tier = result.celestialTier || "", known = CELESTIAL_TIERS.includes(tier);
+      ui.danGreekBg.src = known ? `${_imgBase}images/celestial/background/${tier.toLowerCase()}.png` : "";
+      ui.danGreekBg.style.opacity = known ? "" : "0";
     } else if (result.signicialMode) {
       // I to X: the numeral alone, without the title that its icon has under it
-      const sigFile = _sigNumeral(result.signicialStage) ? `result/emblems/sig-${_sigNumeral(result.signicialStage)}.webp`
-        : SIGNICIAL_PNG[result.signicialStage || ""] ? `signicial_images/${SIGNICIAL_PNG[result.signicialStage]}.png` : "";
+      const at = Object.keys(SIGNICIAL_SYMBOLS).indexOf(String(result.signicialStage || "")) + 1;
+      const sigFile = at < 1 ? "" : at <= 10 ? `images/signicial/sig-${at}.webp` : `images/signicial/background/sig-${at}.png`;
       ui.danGreekBg.src = sigFile ? `${_imgBase}${sigFile}` : "";
       ui.danGreekBg.style.opacity = sigFile ? "" : "0";
     } else if (result.lnCourseMode) {
       const lnFile = _lnEmblem(result.lnCourseStage);
       ui.danGreekBg.src = lnFile ? `${_imgBase}${lnFile}` : "";
       ui.danGreekBg.style.opacity = lnFile ? "" : "0";
+    } else if (result.mode7k) {
+      const medal = _emblem7k(result.tier7k || "");
+      ui.danGreekBg.src = medal ? `${_imgBase}${medal}` : "";
+      ui.danGreekBg.style.opacity = medal ? "" : "0";
     } else if (result.shoegazerMode) {
       ui.danGreekBg.src = "";
       ui.danGreekBg.style.opacity = "0";
     } else {
       const greekFile = _greekFile(result.danShort || "");
-      ui.danGreekBg.src = greekFile ? `${_imgBase}images/${greekFile}.webp` : "";
+      ui.danGreekBg.src = greekFile ? `${_imgBase}images/reform/background/${greekFile}.webp` : "";
       ui.danGreekBg.style.opacity = greekFile ? "" : "0";
     }
   }
@@ -3785,7 +3769,8 @@ function crossfadeBackground(url) {
 
 // The picture of the selected map (not in ?transparent= modes, where #danBg is display:none)
 function _showMapPicture(payload, mapKey) {
-  if (document.documentElement.classList.contains("compat-transparent")) {
+  // (Kaleido shows it in its glass even there)
+  if (document.documentElement.classList.contains("compat-transparent") && _CURRENT_SKIN !== "16") {
     ui.bg.dataset.mapKey = "";
   } else if (payload.bg_data && mapKey && ui.bg.dataset.mapKey !== mapKey) {
     ui.bg.dataset.mapKey = mapKey;
@@ -4168,13 +4153,13 @@ function applyFromPythonBridge(payload) {
             "1": "complete", "2": "complete", "3": "complete", "4": "collapsed",
             "5": "collapsed", "6": "collapsed", "7": "default", "8": "collapsed",
             "9": "complete", "10": "collapsed", "11": "collapsed", "12": "collapsed",
-            "13": "collapsed", "14": "collapsed", "15": "default",
+            "13": "collapsed", "14": "collapsed", "15": "default", "16": _kaleidoForm(),
           };
           const startupFallback = {
             "1": [684, 281], "2": [684, 281], "3": [684, 281], "4": [268, 296],
             "5": [573, 131], "6": [629, 172], "7": [784, 301], "8": [578, 99],
             "9": [524, 146], "10": [661, 122], "11": [784, 197], "12": [630, 132],
-            "13": [540, 176], "14": [572, 188], "15": [640, 360],
+            "13": [540, 176], "14": [572, 188], "15": [640, 360], "16": _KALEIDO[_kaleidoForm()],
           };
           const startupLayoutKey = startupLayout[_CURRENT_SKIN] || "complete";
           const fb = startupFallback[_CURRENT_SKIN] || [700, 320];
@@ -4481,7 +4466,7 @@ function applyFromPythonBridge(payload) {
       const durationMs = (payload.duration_s || 0) * 1000;
       if (payload.strain_graph && payload.strain_graph.values) {
         _storeStrainData(payload.strain_graph, payload.duration_s || 0);
-      }
+      } else _clearStrainData();
       if (durationMs > 0) {
         renderMapDuration(currentPlaybackMs, durationMs, currentPlaybackMs > 0);
       }
@@ -6155,6 +6140,13 @@ document.addEventListener("keydown", (e) => {
       _lockedBaseHeight = h15;
       _lockedBaseZoom = 1;
       if (typeof showToast === "function") showToast(`Reset: ${w15}×${h15} ◱`);
+    } else if (_CURRENT_SKIN === "16") {
+      const [w16, h16] = _kaleidoSize();
+      if (window.pywebview?.api?.set_window_size) _sizeWindow(w16, h16);
+      _lockedBaseWidth = w16;
+      _lockedBaseHeight = h16;
+      _lockedBaseZoom = 1;
+      if (typeof showToast === "function") showToast(`Reset: ${w16}×${h16} ◱`);
     } else {
       const [w0, h0] = _CURRENT_SKIN === "7" ? _windowSize("7", "default", 784, 301) : _windowSize(_CURRENT_SKIN, "complete", 684, 281);
       _layoutMode = "complete";          // before its size is asked for
@@ -6164,7 +6156,7 @@ document.addEventListener("keydown", (e) => {
     }
     // Also reset layout to full (for skins that use classic layout modes).
     // Skins 9-12 keep their active layout — their reset uses the per-layout size.
-    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15") {
+    if (_CURRENT_SKIN !== "9" && _CURRENT_SKIN !== "10" && _CURRENT_SKIN !== "11" && _CURRENT_SKIN !== "12" && _CURRENT_SKIN !== "13" && _CURRENT_SKIN !== "14" && _CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16") {
       _layoutMode = "complete";
       _settings.layout = "complete";
       document.getElementById("danPanel")?.classList.remove("layout-simplified", "layout-compact");
@@ -6286,7 +6278,7 @@ function _getCanonicalSkinInfo() {
   let fallbackH = 281;
   let canonicalZoom = 1;
 
-  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15") {
+  if (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") {
     const isExp = document.getElementById("hud-" + _CURRENT_SKIN)?.classList.contains("expanded") ||
                   document.querySelector(".proposal-hud")?.classList.contains("expanded");
     layoutKey = isExp ? "expanded" : "collapsed";
@@ -6315,6 +6307,10 @@ function _getCanonicalSkinInfo() {
       layoutKey = "default";
       fallbackW = 640;
       fallbackH = 360;
+      canonicalZoom = 1;
+    } else if (_CURRENT_SKIN === "16") {
+      layoutKey = _kaleidoForm();
+      [fallbackW, fallbackH] = _KALEIDO[layoutKey];
       canonicalZoom = 1;
     }
   } else if (_CURRENT_SKIN === "8") {
@@ -6434,8 +6430,8 @@ function adaptZoom() {
     isLarge ? "blur(12px) saturate(140%)" : "blur(24px) saturate(160%)"
   );
 
-  // Skin 15 draws itself at whatever size it is given.
-  if (_CURRENT_SKIN !== "15" && _resizeMode === "locked" && _lockedBaseWidth > 0 && _lockedBaseHeight > 0) {
+  // Skins 15 and 16 draw themselves at whatever size they are given.
+  if (_CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16" && _resizeMode === "locked" && _lockedBaseWidth > 0 && _lockedBaseHeight > 0) {
     // Locked mode keeps the current Free-mode visual scale on entry, then
     // scales proportionally from that exact window/zoom state on future resizes.
     const widthRatio = physicalW / _lockedBaseWidth;
@@ -6445,8 +6441,8 @@ function adaptZoom() {
       _applyZoom(zoomFactor);
     }
   }
-  // OBS and tosu pages have a size of their own, and skin 15 fits in any.
-  if (_CURRENT_SKIN !== "15" && _resizeMode === "free" && !window.pywebview?.__compat && physicalW > 0 && physicalH > 0) {
+  // OBS and tosu pages have a size of their own, and skins 15 and 16 fit in any.
+  if (_CURRENT_SKIN !== "15" && _CURRENT_SKIN !== "16" && _resizeMode === "free" && !window.pywebview?.__compat && physicalW > 0 && physicalH > 0) {
     const zoomFactor = _fittingZoom();
     if (Math.abs(zoomFactor - curZoom) > 0.005) _applyZoom(zoomFactor);
   }
@@ -6472,7 +6468,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (_cfgIsOpen()) return;
   if (e.key === "c" || e.key === "C") {
-    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15")) {
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && (_CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16")) {
       if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT" || document.activeElement.tagName === "TEXTAREA")) return;
       e.preventDefault();
       if (_proposalsIsComputing) {
@@ -6595,8 +6591,8 @@ function _keepUsefulRows(wrap) {
   const metric = document.getElementById("cfgMetricSelect"), metricIn = LookOptions.where("displayMetric", _CURRENT_SKIN);
   if (metric && !metricIn) metric.closest("section")?.remove();
   else if (metric && metricIn === "wide") hintIn(metric.closest(".cfg-row"), WIDE);
-  if (metric && _CURRENT_SKIN === "15") metric.querySelector('option[value="both"]')?.remove();   // one number on top
-  if (_CURRENT_SKIN === "15") _addLookRows(wrap);
+  if (metric && (_CURRENT_SKIN === "15" || _CURRENT_SKIN === "16")) metric.querySelector('option[value="both"]')?.remove();   // one number on top
+  if (_CURRENT_SKIN === "15" || _CURRENT_SKIN === "16") _addLookRows(wrap);
   _addLinkRow(wrap);
 }
 
@@ -7004,7 +7000,7 @@ function _renderCfgPanel() {
       { v: "8", t: "Hero-Dan Lazer" }, { v: "9", t: "Josh type shit" },
       { v: "10", t: "Dynamic Orbital Island" }, { v: "11", t: "Chrono-Tachometer Blade" },
       { v: "12", t: "Swiss Brutalist Ticker" }, { v: "13", t: "Pulse" }, { v: "14", t: "Course" },
-      { v: "15", t: "Josh type shit v2" }
+      { v: "15", t: "Josh type shit v2" }, { v: "16", t: "Kaleido" }
     ];
     allSkins.forEach(s => {
       if (!skinSel.querySelector(`option[value="${s.v}"]`)) {
@@ -7067,6 +7063,9 @@ async function _populateWindowSizeInputs() {
     else if (_CURRENT_SKIN === "15") {
       wEl.value = 640;
     }
+    else if (_CURRENT_SKIN === "16") {
+      wEl.value = _kaleidoSize()[0];
+    }
     else wEl.value = 700;
   }
 
@@ -7102,6 +7101,8 @@ async function _populateWindowSizeInputs() {
       hEl.value = _courseLayoutKey() === "expanded" ? 320 : 188;
     } else if (_CURRENT_SKIN === "15") {
       hEl.value = 360;
+    } else if (_CURRENT_SKIN === "16") {
+      hEl.value = _kaleidoSize()[1];
     } else {
       hEl.value = 320;
     }
@@ -7498,6 +7499,8 @@ function _initCfgListeners() {
       } else if (_settings.skin === "15") {
         defaultW = 640;
         defaultH = 360;
+      } else if (_settings.skin === "16") {
+        [defaultW, defaultH] = _kaleidoSize();
       }
 
       const winW = document.getElementById("cfgWinWidth");
@@ -7573,6 +7576,8 @@ function _initCfgListeners() {
     } else if (_CURRENT_SKIN === "15") {
       defaultW = 640;
       defaultH = 360;
+    } else if (_CURRENT_SKIN === "16") {
+      [defaultW, defaultH] = _kaleidoSize();
     }
     if (winW) winW.value = defaultW;
     if (winH) winH.value = defaultH;
@@ -7650,6 +7655,12 @@ function _storeStrainData(strainGraph, durationS) {
   _strainLastProgressPx = -1;
   _strainPreRendered = null;
   _preRenderDensityGraph();
+}
+
+function _clearStrainData() {
+  _strainValues = _strainTimes = _strainPreRendered = null;
+  const canvas = document.getElementById("densityGraph");
+  if (canvas) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
 }
 
 function _preRenderDensityGraph() {
@@ -7810,7 +7821,7 @@ function _updateDensityProgress(currentMs) {
   let w = _settings.windowWidth;
   let h = _settings.windowHeight;
   const isLegacyDefault = (w === 700 && h === 320) || (w === 860 && h === 320);
-  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15")) {
+  if (isLegacyDefault && (_CURRENT_SKIN === "4" || _CURRENT_SKIN === "5" || _CURRENT_SKIN === "6" || _CURRENT_SKIN === "8" || _CURRENT_SKIN === "9" || _CURRENT_SKIN === "10" || _CURRENT_SKIN === "11" || _CURRENT_SKIN === "12" || _CURRENT_SKIN === "13" || _CURRENT_SKIN === "14" || _CURRENT_SKIN === "15" || _CURRENT_SKIN === "16")) {
     w = null;
     h = null;
   }
@@ -7841,6 +7852,7 @@ function _updateDensityProgress(currentMs) {
       "13": ["collapsed", 540, 176],
       "14": ["collapsed", 572, 188],
       "15": ["default", 640, 360],
+      "16": [_kaleidoForm(), ..._KALEIDO[_kaleidoForm()]],
     };
     const entry = defaults[_CURRENT_SKIN];
     if (entry) {

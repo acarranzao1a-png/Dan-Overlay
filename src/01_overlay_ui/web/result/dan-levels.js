@@ -149,10 +149,10 @@
   /* The Zeta of [GB]Thaumiel is red: on a map of theirs that dan has their letter and
    * its colours (overlay.js says when, with every result) */
   const ZETA = DAN.indexOf("Zeta"), OWN = LOOK[ZETA], RED = { a: "#ff5468", stops: "#ff7a88, #b01028", fx: OWN.fx };
-  const redZeta = (on) => { LOOK[ZETA] = on ? RED : OWN; };
+  const redZeta = (on) => { if (!LOOK[ZETA].gold) LOOK[ZETA] = on ? RED : OWN; };      // (gold: ../ai)
   const isRed = (i) => i === ZETA && LOOK[i] === RED;
-  const image = (i) => `../ui-13/emblems/${FILE(i)}${isRed(i) ? "-red" : ""}.png`;
-  const large = (i) => `../ui-15/emblems/${i + 1}${isRed(i) ? "-red" : ""}.webp`;
+  const image = (i) => `../images/reform/${FILE(i)}${isRed(i) ? "-red" : ""}.png`;
+  const large = (i) => `../images/reform/large/${FILE(i)}${isRed(i) ? "-red" : ""}.webp`;
 
   root.DanLevels = { DAN, LOOK, QUINT, CLEAR_ACC, level, lvName, courseName, accWorth, road, playedAt, playedOut, accOf, forClear, lnMap, goesBy, steps, tierAt, why, shown, fillStages, image, large, redZeta, isRed };
 })(window);

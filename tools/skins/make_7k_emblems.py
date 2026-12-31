@@ -8,7 +8,7 @@ dans; here each dan has its own, in the same family.
 
     python tools/skins/make_7k_emblems.py [--browser PATH]
 
-Output: web/result/emblems/k7-0.webp ... k7-14.webp, 480 px, transparent.  The
+Output: web/images/7k/k7-0.webp ... k7-14.webp, 480 px, transparent.  The
 drawing is an SVG and a headless Chrome or Edge takes the picture of it.
 PALETTES_7K of web/overlay.js has the colours COLOURS gives to the text.
 """
@@ -20,7 +20,7 @@ import tempfile
 
 from PIL import Image
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "01_overlay_ui", "web", "result", "emblems")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "01_overlay_ui", "web", "images", "7k")
 SIZE = 480
 NAMES = [*(str(i) for i in range(11)), "gamma", "azimuth", "zenith", "stellium"]
 # the disc in the middle, its edge, the broken ring

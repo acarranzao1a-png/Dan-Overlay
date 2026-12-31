@@ -182,6 +182,26 @@ if not exist "src\08_isor_engine\isor_core\isor_v4_core.dll" (
     echo [ERROR] Missing src\08_isor_engine\isor_core\isor_v4_core.dll
     exit /b 1
 )
+if not exist "config\isor_7k_model.json" (
+    echo [ERROR] Missing config\isor_7k_model.json
+    exit /b 1
+)
+if not exist "src\09_isor_7k_engine\isor_7k_engine.py" (
+    echo [ERROR] Missing src\09_isor_7k_engine\isor_7k_engine.py
+    exit /b 1
+)
+if not exist "src\09_isor_7k_engine\isor_7k_core\engine.py" (
+    echo [ERROR] Missing src\09_isor_7k_engine\isor_7k_core\engine.py
+    exit /b 1
+)
+if not exist "config\chart_type_model.json" (
+    echo [ERROR] Missing config\chart_type_model.json
+    exit /b 1
+)
+if not exist "src\10_chart_type\chart_type.py" (
+    echo [ERROR] Missing src\10_chart_type\chart_type.py
+    exit /b 1
+)
 if not exist "src\02_runtime_bridge\etterna\etterna_source.py" (
     echo [ERROR] Missing src\02_runtime_bridge\etterna\etterna_source.py
     exit /b 1
@@ -310,6 +330,8 @@ set "PATHS=%PATHS% --paths "%CD%\src\02_runtime_bridge\etterna""
 set "PATHS=%PATHS% --paths "%CD%\src\03_engine_reference""
 set "PATHS=%PATHS% --paths "%CD%\src\07_model""
 set "PATHS=%PATHS% --paths "%CD%\src\08_isor_engine""
+set "PATHS=%PATHS% --paths "%CD%\src\09_isor_7k_engine""
+set "PATHS=%PATHS% --paths "%CD%\src\10_chart_type""
 
 rem -- Hidden imports --
 set "HIDDEN="
@@ -383,6 +405,16 @@ set "HIDDEN=%HIDDEN% --hidden-import isor_core.motor_physics"
 set "HIDDEN=%HIDDEN% --hidden-import isor_core.residual_encoder"
 set "HIDDEN=%HIDDEN% --hidden-import isor_core.power_duration"
 set "HIDDEN=%HIDDEN% --hidden-import isor_core.native_bridge"
+rem ISOR 7K Regular engine (pure NumPy)
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_engine"
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_core"
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_core.engine"
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_core.chart_parser"
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_core.motor_physics"
+set "HIDDEN=%HIDDEN% --hidden-import isor_7k_core.native_bridge"
+rem Chart type (pure NumPy)
+set "HIDDEN=%HIDDEN% --hidden-import chart_type"
+set "HIDDEN=%HIDDEN% --hidden-import chart_patterns"
 rem Etterna bridge
 set "HIDDEN=%HIDDEN% --hidden-import etterna"
 set "HIDDEN=%HIDDEN% --hidden-import etterna.sm_parser"

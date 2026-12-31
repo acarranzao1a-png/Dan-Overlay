@@ -795,13 +795,13 @@
       [1, 2, 3].map((i) => `<filter id="jt-v${i}" x="-10%" width="120%" y="-5%" height="110%"><feGaussianBlur id="jt-b${i}" stdDeviation="0"/></filter>`).join("") + "</svg>");
     readSettings();
     const font = document.fonts.load("900 40px Archivo", "ZETA 0123").catch(() => 0);
-    const [logo] = await Promise.all([load("../ui-13/logo.svg"), Promise.race([font, new Promise((r) => setTimeout(r, 1200))])]);
+    const [logo] = await Promise.all([load("../images/logo.svg"), Promise.race([font, new Promise((r) => setTimeout(r, 1200))])]);
     if (logo) { const c = document.createElement("canvas"); c.width = c.height = 640; c.getContext("2d").drawImage(logo, 40, 40, 560, 560); IDLE.em = c; }
     W = 0; measure(); layText(); bake(); bakeShade(); settle(); ready = true;
     melt = window.Melt.create(view);
     hud.classList.toggle("lite", melt.kind !== "gpu");
     font.then(() => { if (ready) relay(true); });          // it came late: the letters are measured again
-    load("../calc/ghosts.webp").then((im) => { view.sheet = im; melt.sheet(); });
+    load("../images/ghosts.webp").then((im) => { view.sheet = im; melt.sheet(); });
     if (waiting) { const w = waiting; waiting = null; show(w); } else { computing = hud.classList.contains("is-computing"); begin(); }
     window.__josh = { mara, C, Pic, S, view, get melt() { return melt; }, hit, beat, Drop };
   })();
