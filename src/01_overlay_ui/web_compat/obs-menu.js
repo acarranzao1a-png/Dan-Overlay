@@ -217,6 +217,22 @@
       box.appendChild(seg); box.appendChild(el("p", "om-h", cur[3]));
       return box;
     }
+    // The format of a skin that keeps it with its settings (Kaleido): one for the window, OBS and tosu
+    function form(skin) {
+      var row = look && LookOptions.rows.filter(function (r) { return r[7] && r[7].format && LookOptions.where(r[0], skin); })[0];
+      if (!row) return null;
+      var key = row[0], box = el("div"), seg = el("div", "om-s"), cur = look[key] === undefined ? row[5] : look[key];
+      box.appendChild(el("span", "om-l", row[1]));
+      seg.setAttribute("role", "group"); seg.setAttribute("aria-label", row[1]);
+      row[7].choices.forEach(function (c) {
+        var b = el("button", "", c[2] || c[1]); b.type = "button"; b.title = c[1];
+        b.setAttribute("aria-pressed", String(c[0] === cur)); b.setAttribute("data-k", key + c[0]);
+        b.onclick = function () { look[key] = c[0]; saveLook(key); draw(); };
+        seg.appendChild(b);
+      });
+      box.appendChild(seg); box.appendChild(el("p", "om-h", row[7].choices.filter(function (c) { return c[0] === cur; })[0][1] + ". The same in the window, OBS and tosu"));
+      return box;
+    }
     // The overlay's own settings for the skin OBS shows (the window uses the
     // same ones): saved a moment after the last move, every page follows.
     var look = null, lookTimer = null, lookChanged = {};
@@ -241,6 +257,7 @@
         links.appendChild(LookOptions.linker(skin, { box: "om-chips", chip: "" }, el, look.linkedSizes || [], function (now) { look.linkedSizes = now; saveLook("linkedSizes"); }));
       }
       LookOptions.list(skin, { map: state.options.background === "map", layout: own ? "" : state.options.layout }).forEach(function (o) {
+        if (o[7] && o[7].format) return;           // it has its place above (form)
         if (links && !wide && o[0] === sizes[0][0]) box.appendChild(links);
         var key = o[0], hint = o[7] && o[7].hint || (own && LookOptions.where(key, skin) === "wide" ? "Seen in the wide layout (L)" : "");
         var value = look[key] === undefined ? o[5] : look[key];
@@ -252,7 +269,7 @@
         if (o[7] && o[7].choices) {
           var pick = el("select"); pick.setAttribute("aria-label", o[1]);
           o[7].choices.forEach(function (c) { var t = el("option", "", c[1]); t.value = c[0]; t.selected = c[0] === value; pick.appendChild(t); });
-          pick.onchange = function () { look[key] = pick.value; saveLook(key); if (key === "kForm") draw(); };
+          pick.onchange = function () { look[key] = pick.value; saveLook(key); };
           row.appendChild(pick);
         } else if (o[2] === null) {
           var sw = el("button", "om-sw"); sw.type = "button"; sw.setAttribute("role", "switch");
@@ -424,10 +441,12 @@
       var scale = ladder(skin);
       lad.hidden = !scale;
       if (scale) lad.appendChild(scale);
+      var shape = form(skin);
+      if (shape && own) { shape.style.marginTop = scale ? "20px" : ""; lad.appendChild(shape); }
       if (held) { var same = lad.querySelector('[data-k="' + held + '"]'); if (same) same.focus(); }
       markSkins();
       if (!own) {
-        ["background", "show", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) top.appendChild(s); });
+        ["background", "show", "layout", "scale"].forEach(function (k) { var s = k === "layout" && shape || segment(k); if (s) top.appendChild(s); });
         if (held) { var again = top.querySelector('[data-k="' + held + '"]'); if (again) again.focus(); }
         var size = sourceSize(skin);
         pvNote.textContent = PV_W + " × " + PV_H + " fits every skin." + (size ? " " + nameOf(skin) + " alone is " + size[0] + " × " + size[1] + "." : "");
@@ -462,8 +481,8 @@
       });
       sel.onchange = function () { set("skin", sel.value); };
       box.appendChild(sel); top.appendChild(box);
-      ["background", "layout", "scale"].forEach(function (k) { var s = segment(k); if (s) top.appendChild(s); });
       var skin = state.options.skin === "app" ? appSkin : state.options.skin;
+      ["background", "layout", "scale"].forEach(function (k) { var s = k === "layout" && form(skin) || segment(k); if (s) top.appendChild(s); });
       top.lastChild.appendChild(sizeHint(skin));
       var show = segment("show");
       if (show) top.appendChild(show);

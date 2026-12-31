@@ -66,6 +66,8 @@
       const s = P.st[current()];
       return s && !s.done ? sums(P.W - s.w0, P.N - s.n0, P.R - s.g0) : sums(0, 0, 0);
     }
+    // Settings > Accuracy in marathons: of the whole course so far, as the game's, and not of the stage
+    const whole = () => data.accShow === "total" && !single();
     const total = () => (P ? sums(P.W, P.N, P.R) : sums(0, 0, 0));
 
     // ── the dan it is worth (see Course, ui-14, for why each of these) ───────
@@ -121,7 +123,7 @@
     const along = (ms) => { const [a, b] = span(); return b > a ? clamp((ms - a) / (b - a)) : 0; };
     function now() {
       if (!P) return null;
-      const t = performance.now(), k = current(), a = running(), et = P.et && single() ? P.et : null, st = stages(), many = !single() && st.length > 1;
+      const t = performance.now(), k = current(), all = whole(), a = all ? total() : running(), et = P.et && single() ? P.et : null, st = stages(), many = !single() && st.length > 1;
       const out = { n: a.n, acc: et ? et.wife : two(seen(a)), et, at: along(o.songNow()), pauses: P.pauses.map(along), paused: P.paused ? t - P.paused : 0, k, of: many ? st.length : 0, lv: null, diff: 0, low: false, rest: null, cut: 1e9 };
       if (many) {
         // a stage ends where the rest before the next one does
@@ -129,14 +131,14 @@
         out.done = P.st.map((s, i) => (s.done && !s.unknown ? { acc: two(seen(s)), a: s, lv: o.dan().reform ? level(s, i) : null } : null));
         const last = P.st[k - 1];
         // its result stays during the rest;  then the card folds, and the next one opens
-        if (k > 0 && last && last.done && !last.unknown && !P.st[k].done && a.n === 0 && t - last.at < 2600) out.rest = { k: k - 1, ...out.done[k - 1] };
+        if (!all && k > 0 && last && last.done && !last.unknown && !P.st[k].done && a.n === 0 && t - last.at < 2600) out.rest = { k: k - 1, ...out.done[k - 1] };
       }
       if (!o.dan().reform || a.n === 0) return out;
-      const g = ground(many ? k : single() ? 0 : k, P.ms); if (g === null) return out;
+      const g = all ? 0 : ground(many ? k : single() ? 0 : k, P.ms); if (g === null) return out;
       if (single() && a.v1 < 90 && a.n > 150) { out.low = true; return out; }                   // it would say nothing
-      const real = level(a, k, P.ms); out.lv = steady(real, t);
+      const real = all ? level(a) : level(a, k, P.ms); out.lv = steady(real, t);
       if (out.lv.key === real.key) out.lv = held = real;
-      out.diff = Math.round((out.lv.dp - (ownDan(k) || o.dan().dp)) * 10) / 10;
+      out.diff = Math.round((out.lv.dp - ((!all && ownDan(k)) || o.dan().dp)) * 10) / 10;
       return out;
     }
 

@@ -973,7 +973,7 @@
     const room = el.parentElement.clientWidth, need = el.scrollWidth;       // "TRANSCENDENCE II MID" is longer than its side
     if (room && need > room) el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * room / need).toFixed(2)}px`;
   };
-  function nameMap(k = V.phase === "break" ? V.card : V.phase === "summary" ? -1 : curStage()) {
+  function nameMap(k = V.phase === "summary" || totalOn() ? -1 : V.phase === "break" ? V.card : curStage()) {
     const own = k < 0 ? D.dp : ownDan(k) || D.dp, lv = D.reform ? level(own) : null;
     put($("cs-mapk"), single() ? "MAP" : k < 0 ? "COURSE" : `STAGE ${k + 1}`);
     const key = lv ? `${lv.key}` : `${D.title}|${D.spec ? D.spec.img || D.spec.text : ""}`;
@@ -1024,7 +1024,7 @@
   }
   // the course's own level on the emblem, no stage played yet
   function resetPerf() {
-    const lv = D.reform ? level(ownDan(curStage()) || D.dp) : null;       // in a marathon, the song that comes
+    const lv = D.reform ? level((!totalOn() && ownDan(curStage())) || D.dp) : null;       // in a marathon, the song that comes
     hud.classList.toggle("no-perf", !lv);
     nameMap();
     if (lv) { setEmblem(pfEmb, { ...reformSpec(lv), q: -1 }); namePerf(null, 0, "—"); }
@@ -1218,6 +1218,12 @@
     if (k < P.st.length - 1) {
       // the main row shows this stage's result during the rest
       V.phase = "break"; V.card = k; V.resultAcc = seen(s); V.cardUntil = performance.now() + 2600;
+      if (totalOn()) {                                  // the course's stays, and says how the stage went
+        const o = overall();
+        V.accShown = V.accTarget = seen(o); put($("cs-acc"), `${two(seen(o))}<small>%</small>`);
+        setVerdict(o, `STAGE ${k + 1} · ${two(seen(s))}%`);
+        return;
+      }
       const lv = D.reform ? perfLevel(s.v1, s.n, k) : null;
       swap(csMain, () => {
         put($("cs-acc"), `${two(seen(s))}<small>%</small>`);
@@ -1236,6 +1242,10 @@
   function overall() {
     return { n: P.N, acc: acc(P.W, P.N, P.R), v1: accOf(P.W, P.N), v2: accOf(P.W, P.N, P.R, 305) };
   }
+  // Settings > Accuracy in marathons: the large number is the stage's, or the whole course's so far (as the
+  // game's).  With the course's, the dans are the course's too, and the header has the stage
+  const totalOn = () => root.dataset.accShow === "total" && !single();
+  const shownAcc = () => (!P ? { n: 0, acc: 0, v1: 0, v2: 0 } : totalOn() ? overall() : stageAcc());
   // the accuracy alone decides; pauses are only counted
   function courseResult(o) {
     const [, ok] = clearType(o);
@@ -1428,13 +1438,13 @@
   function tick() {
     if (!courseOn || !P) return;
     if (V.phase !== "live" && V.phase !== "ready") return;
-    const k = curStage(), a = stageAcc();
+    const whole = totalOn(), k = whole ? -1 : curStage(), a = shownAcc();
     V.accTarget = P.et && single() ? P.et.wife : seen(a);
     if (a.n === 0) { V.accShown = 0; return; }
     if (V.accStage !== k) { V.accShown = V.accTarget; V.accStage = k; }
-    if (!D.reform || ground(k, P.ms) === null) return;
+    if (!D.reform || (!whole && ground(k, P.ms) === null)) return;
     // far under 90 % the level would say nothing: the map's own stays (as on the results)
-    const low = single() && a.v1 < 90 && a.n > 150, lv = low ? { key: "low" } : perfLevel(a.v1, a.n, k, P.ms), now = performance.now();
+    const low = single() && a.v1 < 90 && a.n > 150, lv = low ? { key: "low" } : whole ? perfLevel(a.v1, a.n) : perfLevel(a.v1, a.n, k, P.ms), now = performance.now();
     if (lv.key !== V.perfKey) {
       // the shown level follows once the estimate has been elsewhere for 0.7 s
       if (!V.candSince) V.candSince = now;
@@ -1446,13 +1456,13 @@
     } else V.candSince = 0;
     // the name goes with its emblem; how far it is from the map moves with every report
     if (V.perfKey === "low") namePerf(null, 0, P.et ? "TOO LOW" : "UNDER 90%");
-    else if (lv.key === V.perfKey) namePerf(lv, ownDan(k) || D.dp);
+    else if (lv.key === V.perfKey) namePerf(lv, (!whole && ownDan(k)) || D.dp);
   }
 
   function renderCourse(now, ms) {
     const st = stages(), N = st.length;
     if (!N) return;
-    const k = curStage(), a = P ? stageAcc() : { n: 0, acc: 0, v1: 0 };
+    const k = curStage(), a = shownAcc(), whole = totalOn();
     const span = st[N - 1].end - st[0].start, sp = CLK.speed || 1;
     if (V.phase === "ready" && a.n > 0) V.phase = "live";
     // the header: the song, or how the whole course goes;  pauses and rate;  what is left
@@ -1462,11 +1472,11 @@
       put($("cs-sub"), Ai.on ? `&gt; generating stage ${V.card + 2}, but better... ${rest}s` : `Stage ${V.card + 2} in ${rest}s`);
       if (ms >= nx.start - 150 && now >= V.cardUntil) {
         V.phase = "live"; V.card = -1;
-        swap(csMain, () => resetPerf());
+        if (whole) nameMap(); else swap(csMain, () => resetPerf());
       }
     } else if (!single()) {
       const o = P && P.N ? overall() : null, r = V.phase === "summary" ? courseResult(o) : null;
-      put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? `Total ${two(seen(o))}%` : `${N} stages · ${fmt(span / sp)}`);
+      put($("cs-sub"), r ? `<span class="${r.cls}">${r.word}</span>` : o ? whole ? `Stage ${k + 1}${stageAcc().n ? ` · ${two(seen(stageAcc()))}%` : ""}` : `Total ${two(seen(o))}%` : `${N} stages · ${fmt(span / sp)}`);
     }
     const pz = pauseCount(), stopped = P && P.paused && CLK.state === 2;
     put($("cs-tag"), `${stopped ? `<span class="pz blink">${Ai.on ? "&gt; STOPPED" : "PAUSED"}</span>` : ""}${pz ? `<span class="pz">‖${pz}</span>` : ""}${modTag().replace(" · ", "")}`);

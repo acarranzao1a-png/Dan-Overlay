@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 STEP_MS = 100          # density sample spacing
 WINDOW_MS = 1000       # notes counted in a 1 s window centred on each sample
 SMOOTH_SIGMA = 1.5     # gaussian smoothing of the samples, in samples
+LATE_RED_MS = 15        # _stages: how late the new timing of a song can be (some start 8 ms before it)
 REST_MS = 3500         # _songs: the shortest rest between two songs
 SONG_MS = 45000        # ... the shortest song
 SONG_NOTES = 300       # ... and its fewest notes
@@ -191,7 +192,7 @@ def _stages(notes, breaks, reds, grid=()) -> list[dict]:
         nxt = next((t for t in starts if t >= be), None)
         if nxt is None:
             continue
-        if any(bs <= r <= nxt + 5 for r in reds):
+        if any(bs <= r <= nxt + LATE_RED_MS for r in reds):
             cuts.append((bs, nxt))
     if cuts:
         cuts = _lost_breaks(notes, cuts, grid)
@@ -289,7 +290,8 @@ def build_course(info: dict) -> dict:
     notes, breaks, reds = info["notes"], info["breaks"], info["reds"]
     stages = _stages(notes, breaks, reds, info.get("grid", []))
     marathon = "marathon" in info["version"].lower() and len(stages) >= 2
-    if not marathon and _COURSE.search(info.get("title", "") + " " + info["version"]):
+    # a Reform course has four songs: with fewer, two of them were left together
+    if (not marathon or len(stages) < 4) and _COURSE.search(info.get("title", "") + " " + info["version"]):
         songs = _songs(notes, breaks, reds)
         if songs:
             stages, marathon = songs, True

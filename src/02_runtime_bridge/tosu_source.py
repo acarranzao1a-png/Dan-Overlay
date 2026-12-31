@@ -330,7 +330,8 @@ def _max_weight(hits: dict | None, game_acc, by_rules: bool, state: dict) -> int
     needs no list of clients and mods, which has its gaps (tosu takes a stable play
     that is being watched for a ScoreV2 one).  While both would read the same, or the
     percentage is of another moment than the counts, it is what this play already
-    was, and at first what the client and its mod say (by_rules)."""
+    was, and at first what the client and its mod say (by_rules).  One coincidence is
+    not enough to change it: the two out of step can agree once by chance."""
     try:
         told = float(game_acc or 0)
     except (TypeError, ValueError):
@@ -338,12 +339,14 @@ def _max_weight(hits: dict | None, game_acc, by_rules: bool, state: dict) -> int
     told = told * 100 if 0 < told <= 1 else told
     rules = 305 if by_rules else 300
     if state.get("rules") != rules:
-        state.update(rules=rules, best=rules)
+        state.update(rules=rules, best=rules, others=0)
     if told > 0 and hits and any(hits.values()):       # (before the first note the game says 100 %, of nothing)
         off = {best: abs(_accuracy_of(hits, best) - told) for best in (300, 305)}
         near, far = sorted(off, key=off.get)
         if off[near] <= 0.015 and off[far] > 0.04:
-            state["best"] = near
+            state["others"] = state["others"] + 1 if near != state["best"] else 0
+            if state["others"] >= 4:
+                state.update(best=near, others=0)
     return state["best"]
 
 

@@ -17,12 +17,15 @@ ISOR reads 7K now, there is a tall skin for the side of your playfield, and ever
 - **Plus and minus.** Each dan has its own in Course and Kaleido, with its colours and its motion
 - **Type of chart.** It is worked out from the patterns, in 4K and 7K: jack, speed, stamina, tech, or a mix of two
 - **7K icons.** Modern, Classic and Graph have them too
+- **Accuracy in marathons.** In Course and Kaleido, the large number can be the one of the stage or the one of the whole course, as in the game
 
 ## Fixed
 
 - **Changing the engine.** The dan of the map on screen changes at once
 - **7K in the older skins.** The star rating is not called MSD any more
 - **Graph skin.** It does not keep the graph of the map before
+- **Marathons with four songs.** Some Reform packs showed three stages
+- **Accuracy in osu!lazer.** It does not drop for a moment, up to 1.6%, during a play
 
 ---
 
@@ -93,6 +96,36 @@ ISOR reads 7K now, there is a tall skin for the side of your playfield, and ever
 **Solution.** They are all in [`src/01_overlay_ui/web/images`](https://github.com/acarranzao1a-png/Dan-Overlay/tree/main/src/01_overlay_ui/web/images), a folder for each scale, with a list of what each file is.
 
 **Checked.** Every skin loads exactly the same picture for every dan as before.
+
+</details>
+
+<details>
+<summary><b>5. Four songs, three stages</b></summary>
+
+**Problem.** In 14 Reform marathons, two songs were shown as one stage.
+
+**Cause.** A stage ends at a break that has a new timing after it. The timing could come up to 5 ms after the first note, and in these files it comes 8 ms after.
+
+**Solution.** Up to 15 ms, and a Reform course left with fewer than four songs is also searched by its rests.
+
+**Code.** `src/01_overlay_ui/course_data.py`
+
+**Checked.** On 941 maps of dan packs: those 14 now have four stages, and the others are the same as before.
+
+</details>
+
+<details>
+<summary><b>6. The accuracy could drop for a moment</b></summary>
+
+**Problem.** In osu!lazer and with ScoreV2, the accuracy on the card could be up to 1.6% low, and stay so for a while.
+
+**Cause.** DanOverlay finds out if a rainbow 300 is worth 300 or 305 by comparing its accuracy with the game's. When the two are read some notes apart, the wrong value can match once by chance, and once was enough.
+
+**Solution.** It has to match four times in a row.
+
+**Code.** `src/02_runtime_bridge/tosu_source.py`
+
+**Checked.** In 300 simulated plays with the readings out of step, none kept the wrong value.
 
 </details>
 

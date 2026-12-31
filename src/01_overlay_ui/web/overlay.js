@@ -641,6 +641,8 @@ let _settings = {
   livePerf: "whole",
   // skin 14: the accuracy the game shows ("game") or the one osu!stable would ("stable")
   accFrom: "game",
+  // skins 14 and 16: in a marathon, the accuracy of the "stage" or the "total" so far, as the game's
+  accShow: "stage",
   // skin 15: sizes in per cent of the design, and its own background values
   // (the others' are chosen for a small window); both pulses start off
   j2Logo: 100, j2Msd: 100, j2Dan: 100, j2Tier: 100,
@@ -865,6 +867,7 @@ async function _loadSettings() {
     if (typeof saved.resultFx === "boolean") _settings.resultFx = saved.resultFx;
     if (typeof saved.resultPerf === "boolean") _settings.resultPerf = saved.resultPerf;
     if (["game", "stable"].includes(saved.accFrom)) _settings.accFrom = saved.accFrom;
+    if (["stage", "total"].includes(saved.accShow)) _settings.accShow = saved.accShow;
     if (["off", "whole", "part"].includes(saved.livePerf)) _settings.livePerf = saved.livePerf;
     else if (typeof saved.livePerf === "boolean") _settings.livePerf = saved.livePerf ? "whole" : "off";      // 4.0's switch
     for (const [key, , lo, hi, , , , more] of window.LookOptions ? LookOptions.rows : []) {
@@ -945,6 +948,7 @@ function _applySettings() {
   if (_settings.resultFx === false && ui.progressWrap?.classList.contains("finished")) ui.progressWrap.classList.remove("showing", "finished");
   document.documentElement.dataset.livePerf = _settings.livePerf;
   document.documentElement.dataset.accFrom = window.LookOptions?.where("accFrom", _CURRENT_SKIN) ? _settings.accFrom : "game";
+  document.documentElement.dataset.accShow = _settings.accShow;
   document.documentElement.classList.toggle("reduce-motion", _settings.reduceMotion === true);
   _applyShowWhen();
   _applyLadder();
@@ -6739,6 +6743,8 @@ function _ensureVisualCfgControls() {
           `<select class="cfg-select" id="cfgLivePerfSelect">${window.LookOptions ? LookOptions.find("livePerf")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
         `<div class="cfg-row"><label class="cfg-label" for="cfgAccFromSelect">Accuracy<span class="cfg-label-hint">In osu!lazer and with ScoreV2</span></label>` +
           `<select class="cfg-select" id="cfgAccFromSelect">${window.LookOptions ? LookOptions.find("accFrom")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
+        `<div class="cfg-row"><label class="cfg-label" for="cfgAccShowSelect">Accuracy in Marathons<span class="cfg-label-hint">The large number while you play</span></label>` +
+          `<select class="cfg-select" id="cfgAccShowSelect">${window.LookOptions ? LookOptions.find("accShow")[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") : ""}</select></div>` +
         '<div class="cfg-row"><label class="cfg-label" for="cfgPulseBeatChk">Beat Pulse</label>' +
           '<label class="cfg-toggle"><input type="checkbox" id="cfgPulseBeatChk">' +
           '<span class="cfg-toggle-track"><span class="cfg-toggle-thumb"></span></span></label></div>' +
@@ -6842,6 +6848,12 @@ function _ensureVisualCfgControls() {
   const accSel = document.getElementById("cfgAccFromSelect");
   if (accSel) accSel.addEventListener("change", () => {
     _settings.accFrom = accSel.value;
+    _applySettings();
+    void _saveSettings();
+  });
+  const accPick = document.getElementById("cfgAccShowSelect");
+  if (accPick) accPick.addEventListener("change", () => {
+    _settings.accShow = accPick.value;
     _applySettings();
     void _saveSettings();
   });
@@ -6978,6 +6990,8 @@ function _renderCfgPanel() {
   if (livePerfSel) livePerfSel.value = _settings.livePerf;
   const accFromSel = document.getElementById("cfgAccFromSelect");
   if (accFromSel) accFromSel.value = _settings.accFrom;
+  const accShowSel = document.getElementById("cfgAccShowSelect");
+  if (accShowSel) accShowSel.value = _settings.accShow;
   _fillLookRows(document);
   _addLinkRow(document);
   const pulseOffSlider = document.getElementById("cfgPulseOffsetSlider");
