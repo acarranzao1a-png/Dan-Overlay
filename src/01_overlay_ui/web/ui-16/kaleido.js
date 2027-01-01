@@ -30,7 +30,7 @@
   const W = 150, CX = 75, CY = 94, E = 108, FULL = 124, PAD = 10;        // PAD: around the card, for what stands on its border
   const FORMS = { icon: { h: 190, rows: 0 }, dan: { h: 258, rows: 1 }, full: { h: 300, rows: 2 }, words: { h: 116, rows: 1, only: true } };
   const BIG = '"Dela Gothic One","Zen Kaku Gothic New",sans-serif', SMALL = '"Zen Kaku Gothic New","Yu Gothic UI",sans-serif';
-  const DARK = "#07060d", ICE = "#a8dcff", SOFT = "rgba(255,255,255,.82)";
+  const DARK = "#07060d", ICE = "#a8dcff", SOFT = "rgba(255,255,255,.82)", DOT = "  ·  ";      // DOT: between the parts of a line
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), rgba = (h, a) => `rgba(${hex(h)},${a})`;
   const lift = (h, a) => "#" + hex(h).map((v) => Math.round(lerp(v, 255, a)).toString(16).padStart(2, "0")).join("");
   const stopsOf = (s) => s.split(",").map((x, k, p) => { const [c, o] = x.trim().split(/\s+/); return [o ? parseFloat(o) / 100 : k / max(1, p.length - 1), c]; });
@@ -295,7 +295,7 @@
     g.restore();
   }
   /* A title in one line, or in two as even as they can be, a little smaller if it has to.  What still does not
-   * fit runs through its line (running), and never the title and the difficulty at the same time */
+   * fit runs through its line (running), without stopping */
   const widthOf = (g, t, f) => { g.font = f; g.letterSpacing = "0px"; return g.measureText(t).width; };
   function lines(g, t) {
     for (const px of [14, 12.5]) {
@@ -330,19 +330,17 @@
     return c;
   }
   function running(g, v, y, z, t) {
-    const T = lines(g, v.title), at = places(v, y, T), Q = [], WAIT = 1500, SPEED = 0.03, GAP = 26;
+    const T = lines(g, v.title), at = places(v, y, T), Q = [], WAIT = 1200, SPEED = 0.03, GAP = 30;       // WAIT: only once, to read how it starts
     if (T.runs) Q.push([v.title, T.f, 14, "#fff", at[0]]);
     if (v.chart && widthOf(g, v.chart, CHART) > FULL + 4) Q.push([v.chart, CHART, 11, SOFT, at[2]]);
-    if (!Q.length) return;
-    const S = Q.map(([a, f, px, c]) => strip(a, f, px, c, z)), D = S.map((c) => WAIT + (c.long + GAP) / SPEED), all = D.reduce((a, b) => a + b, 0);
-    let now = t % all;
-    S.forEach((c, i) => {
-      const go = now >= 0 && now < D[i] ? max(0, now - WAIT) * SPEED : 0, w = FULL + 8, x0 = CX - w / 2; now -= D[i];
+    const u = max(0, t - WAIT), gone = SPEED * (u < 600 ? (u * u) / 1200 : u - 300), w = FULL + 8;        // it starts softly
+    for (const [text, f, px, fill, top] of Q) {
+      const c = strip(text, f, px, fill, z), go = gone % (c.long + GAP);
       veil.width = Math.round(w * z); veil.height = c.height;
-      const k = veil.getContext("2d"); for (const o of [0, c.long + GAP]) k.drawImage(c, Math.round((3 - go + o) * z), 0);
-      k.globalCompositeOperation = "destination-in"; k.fillStyle = paint(k, 0, 0, veil.width, 0, [[0, go > 0 ? 0 : 1], [0.08, 1], [0.9, 1], [1, 0]], (a) => `rgba(0,0,0,${a})`); k.fillRect(0, 0, veil.width, veil.height);
-      g.drawImage(veil, x0, Q[i][4] - Q[i][2] * 1.2, w, veil.height / z);
-    });
+      const k = veil.getContext("2d"); for (const o of [0, c.long + GAP]) k.drawImage(c, gone ? (3 - go + o) * z : Math.round((3 + o) * z), 0);
+      k.globalCompositeOperation = "destination-in"; k.fillStyle = paint(k, 0, 0, veil.width, 0, [[0, 1 - min(1, gone / 8)], [0.08, 1], [0.9, 1], [1, 0]], (a) => `rgba(0,0,0,${a})`); k.fillRect(0, 0, veil.width, veil.height);
+      g.drawImage(veil, CX - w / 2, top - px * 1.2, w, veil.height / z);
+    }
   }
   // the dan a play is worth: its small letter, its name, and how far it is from the map's
   function level(g, p, y, show, z) {
@@ -355,13 +353,19 @@
     for (let i = 0; i < abs(d.mark); i++) { const q = x + i * 6.4 + 2.6, r = y - 7.4; g.fillStyle = DARK; g.fillRect(q - 3.6, r - 1.9, 7.2, 3.8); if (d.mark > 0) g.fillRect(q - 1.9, r - 3.6, 3.8, 7.2); g.fillStyle = d.grad[d.grad.length - 1][1]; g.fillRect(q - 2.6, r - 0.9, 5.2, 1.8); if (d.mark > 0) g.fillRect(q - 0.9, r - 2.6, 1.8, 5.2); }
     x += mk ? mk + 6 : 4; g.font = f2; g.strokeText(far, x, y); g.fillStyle = diff > 0.05 ? "#9df5b0" : diff < -0.05 ? "#ffb3a8" : "#fff"; g.fillText(far, x, y); g.restore();
   }
+  /* the type of chart, the stars and the BPM: in one line, or the type over the other two when they do not fit */
+  function foot(g, v, y, show) {
+    const o = { font: `700 $px ${SMALL}`, size: 11, small: 9, fill: v.footFill || SOFT, show, edge: 3.5 }, cut = v.foot.indexOf(DOT);
+    if (cut < 0 || widthOf(g, v.foot, `700 9px ${SMALL}`) <= FULL + 6) { line(g, v.foot, y + 58, o); return; }
+    line(g, v.foot.slice(0, cut), y + 53, { ...o, font: `900 $px ${SMALL}`, size: 10.5, fill: v.footFill || "#fff" }); line(g, v.foot.slice(cut + DOT.length), y + 64, { ...o, size: 10.5 });
+  }
   /* what is written.  v: { name, grad, sub, big: [figures, unit], foot, lv, diff, rows, title, chart }, one of what() */
   function words(g, v, y, rows, show, q, z) {
     const s = (at) => outExpo(part(show, at, 420)), sx = (1 + 0.1 * (q.punch || 0) + 0.018 * q.k) * (1 - (q.tight || 0)), white = clamp((q.punch || 0) * 1.1);
     line(g, v.name.toUpperCase(), y, { font: `$px ${BIG}`, size: 30, top: 38, fit: 1, fill: v.grad, show: s(0), sx, white, edge: 6 });
     line(g, v.sub.toUpperCase(), y + 16.5, { font: `900 11.5px ${SMALL}`, size: 11.5, track: 0.88, fill: v.subFill || "#fff", show: s(80), sx, edge: 4 });
     figures(g, v.big[0], v.big[1], y + 40, { size: v.big[1].length > 1 ? 19.5 : 23, show: s(150), sx });
-    if (v.lv) level(g, v, y + 58, s(220), z); else if (v.foot && !(v.rows && rows > 1)) line(g, v.foot, y + 58, { font: `700 $px ${SMALL}`, size: 11, small: 9, fill: v.footFill || SOFT, show: s(220), edge: 3.5 });
+    if (v.lv) level(g, v, y + 58, s(220), z); else if (v.foot && !(v.rows && rows > 1)) foot(g, v, y, s(220));
     if (rows < 2) return;
     if (v.rows) {                                             // the stages of a marathon, one under the other
       v.rows.forEach((r, i) => {

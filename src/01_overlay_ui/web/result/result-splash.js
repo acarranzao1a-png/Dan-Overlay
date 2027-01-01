@@ -73,6 +73,10 @@
       const dan = box.querySelector(".rs-dan");
       dan.textContent = spec.title || "";
       dan.dataset.len = Array.from(spec.title || "").length > 9 ? "l" : "";
+      // a name longer than its column is made smaller, never cut ("AETERNIUM")
+      dan.style.fontSize = "";
+      const fit = () => { const room = dan.parentElement.clientWidth, need = dan.scrollWidth; if (room && need > dan.clientWidth + 0.5) dan.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(dan).fontSize) * Math.min(room, dan.clientWidth) / need * 4) / 4}px`; };
+      fit(); requestAnimationFrame(fit);
       box.querySelector(".rs-sub").textContent = spec.sub || "";
     }
     const reform = (i, q) => ({ img: L.image(i), look: L.LOOK[i], q, title: i < 10 ? `${L.DAN[i].toUpperCase()} DAN` : L.DAN[i].toUpperCase(), sub: q >= 0 ? L.QUINT[q][1] : "" });

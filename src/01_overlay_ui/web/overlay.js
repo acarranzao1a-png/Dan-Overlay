@@ -39,8 +39,12 @@ const PALETTES_7K = {
   "Gamma": ["rgb(111,99,220)", "rgb(184,176,255)"],
   "Azimuth": ["rgb(154,79,208)", "rgb(219,169,255)"],
   "Zenith": ["rgb(197,70,168)", "rgb(255,159,228)"],
+  // Aphelion and Aeternium: Jinjin is adding them to the course; the colours are those of their names there
+  "Aphelion": ["rgb(184,188,193)", "rgb(242,244,245)"],
   "Stellium": ["rgb(127,178,255)", "rgb(229,139,255)", "rgb(255,141,122)"],
-  "Beyond Stellium": ["rgb(127,178,255)", "rgb(229,139,255)", "rgb(255,141,122)"]
+  "Beyond Stellium": ["rgb(127,178,255)", "rgb(229,139,255)", "rgb(255,141,122)"],
+  "Aeternium": ["rgb(143,111,255)", "rgb(204,148,255)", "rgb(200,192,255)"],
+  "Beyond Aeternium": ["rgb(143,111,255)", "rgb(204,148,255)", "rgb(200,192,255)"]
 };
 
 const DAN_NAMES = Object.keys(DAN_PALETTES).sort((a, b) => b.length - a.length);
@@ -615,6 +619,7 @@ let _settings = {
   // as a secondary badge).  The engine's own estimate never changes.
   displayMetric: "both",
   dpScale: "standard",   // how the DP number is written: "standard" (a mid is x.50) or "leoblack" (x.00)
+  scale7k: "course",     // the 7K dans: of the "course" as it is, or of its "rework", with Aphelion and Aeternium
   blur: _DEF_BLUR,
   brightness: _DEF_BRIGHT,
   layout: "complete",
@@ -844,6 +849,7 @@ async function _loadSettings() {
     }
     if (["reform", "celestial", "signicial", "shoegazer"].includes(saved.danLadder)) _settings.danLadder = saved.danLadder;
     if (["standard", "leoblack"].includes(saved.dpScale)) _settings.dpScale = saved.dpScale;
+    if (["course", "rework"].includes(saved.scale7k)) _settings.scale7k = saved.scale7k;
     if (typeof saved.displayMetric === "string" && ["msd", "qsr", "both", "off"].includes(saved.displayMetric)) {
       _settings.displayMetric = saved.displayMetric;
     }
@@ -1745,7 +1751,7 @@ function _metricDisplay(payload) {
   // There is no MSD for 7K.  The skins with one large number give that place to the stars
   if (payload?.mode === "7k") {
     const stars = /^(1|2|3|4|5|6|9)$/.test(_CURRENT_SKIN);
-    return { value: stars ? Number(payload.sr) || 0 : 0, unit: stars ? "SR" : "MSD", secondary: 0, secondaryUnit: "" };
+    return { value: stars ? _starRating(payload) : 0, unit: stars ? "SR" : "MSD", secondary: 0, secondaryUnit: "" };
   }
   const mode = _settings.displayMetric || "both";
   const dm = payload ? payload.display_msd : null;
@@ -1765,8 +1771,8 @@ function _metricDisplay(payload) {
 
 function _updateMetricLabels(unit) {
   const short = unit === "QSR" || unit === "SR" ? unit : "MSD";
-  const long = { QSR: "Quaver QSR", SR: "Sunny SR", MSD: "Etterna MSD" }[short];
-  const engine = { QSR: "QUAVER QSR", SR: "SUNNY SR", MSD: "MINACALC MSD" }[short];
+  const long = { QSR: "Quaver QSR", SR: "Star rating", MSD: "Etterna MSD" }[short];
+  const engine = { QSR: "QUAVER QSR", SR: "STAR RATING", MSD: "MINACALC MSD" }[short];
 
   // Skin 1: .msd-unit
   document.querySelectorAll(".msd-unit").forEach(el => {
@@ -1986,8 +1992,15 @@ function _showNoDan(what) {
   _placeNoDan();
 }
 
+// A 7K map with its dan in the scale of the settings.  The engine gives both
+function _inScale7k(payload) {
+  const other = _settings.scale7k === "rework" && payload?.mode === "7k" ? payload.rework_7k : null;
+  return other?.tier ? { ...payload, tier_7k: other.tier, sublevel_7k: other.sublevel, dp_7k: other.dp } : payload;
+}
+
 function _renderAnalysisPayload(payload) {
   _lastPayload = payload;
+  payload = _inScale7k(payload);
   window.DanLevels?.redZeta(_redZeta());
   const metricInfo = _metricDisplay(payload);
   try {
@@ -2339,6 +2352,7 @@ function _updateSunnyRebirthSkin(payload) {
   if (!srNumEl || !payload) return;
 
   const srVal = _starRating(payload);
+  _paintStarsName(payload, srVal);
   const prevSR = parseFloat(srNumEl.textContent) || 0;
 
   if (typeof window.__applySunnyPalette === "function") {
@@ -2723,9 +2737,9 @@ function _lnEmblem(key) {
   return at < 0 ? "" : `images/ln/ln-${at + 1}.webp`;
 }
 
-// The medal of a 7K dan: 0th to 10th, Gamma, Azimuth, Zenith and Stellium
+// The medal of a 7K dan: 0th to 10th, and then the names
 function _emblem7k(tier) {
-  const greek = ["Gamma", "Azimuth", "Zenith", "Stellium"].findIndex((t) => tier.includes(t));
+  const greek = ["Gamma", "Azimuth", "Zenith", "Aphelion", "Stellium", "Aeternium"].findIndex((t) => tier.includes(t));
   const at = greek >= 0 ? 11 + greek : Number((/^(\d+)\w* Dan/.exec(tier) || [])[1] ?? -1);
   return at < 0 ? "" : `images/7k/k7-${at}.webp`;
 }
@@ -2857,6 +2871,12 @@ function _updateChromaStreamSkin(payload) {
     } else if (tier7k.includes("Stellium")) {
       symbol = tier7k.includes("Beyond") ? `+★${mod}` : `★${mod}`;
       title = "STELLIUM";
+    } else if (tier7k === "Aphelion") {
+      symbol = `⊙${mod}`;
+      title = "APHELION";
+    } else if (tier7k.includes("Aeternium")) {
+      symbol = tier7k.includes("Beyond") ? "+∞" : `∞${mod}`;
+      title = "AETERNIUM";
     } else {
       symbol = `${tier7k.substring(0, 3).toUpperCase()}${mod}`;
       title = tier7k.toUpperCase();
@@ -3143,6 +3163,8 @@ function _updateProposalsSkin(payload) {
     else if (tier7k === "Azimuth") symbol = "ψ";
     else if (tier7k === "Zenith") symbol = "ζ";
     else if (tier7k.includes("Stellium")) symbol = "★";
+    else if (tier7k === "Aphelion") symbol = "⊙";
+    else if (tier7k.includes("Aeternium")) symbol = "∞";
     else symbol = tier7k.substring(0, 3).toUpperCase();
     if (_emblem7k(tier7k)) emblem = `../${_emblem7k(tier7k)}`;
   } else if (_lnOverrideActive && lnCourse && lnCourse.label) {
@@ -3349,6 +3371,7 @@ function _updateProposalsSkin(payload) {
 
     // Skillset & stats
     _paintSkillsets(payload);
+    _paintStarsName(payload, srVal);
 
     const metricInfo = _metricDisplay(payload);
     _updateMetricLabels(metricInfo.unit);
@@ -3558,7 +3581,7 @@ function applyDanResult(result) {
   setAnimatedText(ui.badgeCenter, "DAN OVERLAY");
   setAnimatedText(ui.badgeRight, result.chart || "LIVE");
 
-  if (ui.danName) setAnimatedText(ui.danName, result.danName);
+  if (ui.danName) { setAnimatedText(ui.danName, result.danName); ui.danName.classList.toggle("is-longest", String(result.danName).length > 15); }
   setAnimatedText(ui.danSub, result.danSuffix || "-");
   ui.danSub?.classList.toggle("is-beyond", result.danSuffix === "Beyond");
 
@@ -5382,12 +5405,20 @@ document.addEventListener("keydown", (e) => {
 });
 
 // Stars, never an MSD: an engine without its own star rating leaves the MSD in
-// "sr", and then the official osu! rating is the right number.
+// "sr", and then the official osu! rating is the right number.  In 7K too: what its
+// engine leaves in "sr" is a Sunny adjusted for 4K, only for when osu! gives no number.
 function _starRating(payload) {
+  if (payload.mode === "7k" && Number(payload.osu_sr) > 0) return Number(payload.osu_sr);
   const own = Number(payload.sunny_sr || payload.sr_official || payload.sr || 0);
   const msd = Number(payload.overall_msd || 0);
   if (own > 0 && !(msd > 0 && Math.abs(own - msd) < 0.02)) return own;
   return Number(payload.osu_sr || 0);
+}
+
+// The skins that name their stars say whose they are: osu!'s or the engine's
+function _paintStarsName(payload, stars) {
+  const osu = stars > 0 && stars === Number(payload.osu_sr || 0);
+  document.querySelectorAll("[data-stars]").forEach((el) => { el.textContent = osu ? "OSU! SR" : "SUNNY SR"; });
 }
 
 function showToast(message, duration = 3000) {
@@ -6912,25 +6943,25 @@ function _ladderRow(engineSel) {
   if (now[2]) img.src = (_CURRENT_SKIN === "1" ? "." : "..") + now[2];
 }
 
-// How the DP is written, under the dan scale, in the skins that show it
-function _dpRow(engineSel) {
-  const option = window.LookOptions?.find("dpScale");
-  if (!engineSel || !option || !LookOptions.where("dpScale", _CURRENT_SKIN)) return;
-  let sel = document.getElementById("cfgDpScaleSelect");
+// The 7K dans and how the DP is written, under the dan scale, in the skins that show them
+function _scaleRow(engineSel, key, id, name) {
+  const option = window.LookOptions?.find(key);
+  if (!engineSel || !option || !LookOptions.where(key, _CURRENT_SKIN)) return;
+  let sel = document.getElementById(id);
   if (!sel) {
     const row = document.createElement("div");
     row.className = "cfg-row";
-    row.innerHTML = `<label class="cfg-label" for="cfgDpScaleSelect">DP Scale<span class="cfg-label-hint">${option[7].hint}</span></label>` +
-      '<select class="cfg-select" id="cfgDpScaleSelect">' + option[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + "</select>";
+    row.innerHTML = `<label class="cfg-label" for="${id}">${name}<span class="cfg-label-hint">${option[7].hint}</span></label>` +
+      `<select class="cfg-select" id="${id}">` + option[7].choices.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + "</select>";
     (document.getElementById("cfgLadderSelect") || engineSel).closest(".cfg-row").after(row);
     sel = row.querySelector("select");
     sel.addEventListener("change", () => {
-      _settings.dpScale = sel.value;
+      _settings[key] = sel.value;
       if (_lastAnalysisPayload) _renderAnalysisPayload(_lastAnalysisPayload);
       void _saveSettings();
     });
   }
-  sel.value = _settings.dpScale;
+  sel.value = _settings[key];
 }
 
 function _renderCfgPanel() {
@@ -7001,7 +7032,8 @@ function _renderCfgPanel() {
   const engineSel = document.getElementById("cfgEngineSelect");
   if (engineSel) engineSel.value = _settings.engine || "isor";
   _ladderRow(engineSel);
-  _dpRow(engineSel);
+  _scaleRow(engineSel, "dpScale", "cfgDpScaleSelect", "DP Scale");
+  _scaleRow(engineSel, "scale7k", "cfgScale7kSelect", "7K Dan Scale");
   const metricSel = document.getElementById("cfgMetricSelect");
   if (metricSel) metricSel.value = _settings.displayMetric || "both";
   if (metricSel && !metricSel.value) metricSel.value = "msd";        // skin 15 has no "both"

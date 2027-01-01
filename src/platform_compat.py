@@ -27,7 +27,7 @@ _REPO = Path(__file__).resolve().parent.parent
 _applied = False
 
 
-APP_VERSION = "4.5"
+APP_VERSION = "4.5.1"
 # 4.0's main skin: Course.  A new install starts with it; an older one moves
 # to it once (platform_compat.first_start_40), and can pick another after.
 DEFAULT_SKIN = "14"
@@ -478,6 +478,27 @@ def autostart_enabled() -> bool:
         except OSError:
             return False
     return _autostart_desktop().is_file()
+
+
+def autostart_file() -> Path | None:
+    """The program that starts when the user logs in, if that is on."""
+    if IS_WINDOWS:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY) as key:
+                command = str(winreg.QueryValueEx(key, _APP_ID)[0])
+        except OSError:
+            return None
+    else:
+        path = _autostart_desktop()
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        command = next((line[5:] for line in lines if line.startswith("Exec=")), "")
+    command = command.strip()
+    if command.startswith('"'):
+        command = command[1:].split('"', 1)[0]
+    else:
+        command = command.split(" --", 1)[0]
+    return Path(command) if command else None
 
 
 def set_autostart(enabled: bool) -> bool:

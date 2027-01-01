@@ -1,19 +1,23 @@
-"""Draw the medals of the 7K Regular Dan: 0th to 10th, Gamma, Azimuth, Zenith, Stellium.
+"""Draw the medals of the 7K Regular Dan: 0th to 10th, Gamma, Azimuth, Zenith,
+Aphelion, Stellium and Aeternium.  Jinjin is adding Aphelion and Aeternium to the course.
 
 The shapes are those of the icon in the middle of the course maps' pictures
 (Jinjin's 7K Dan Course), drawn again as geometry: a disc, a ring, a broken ring
 round it, fine diagonal lines and the numeral, whose strokes are all 19 wide in a
 box of 91 and end in the same cut.  The course has six colours for its fifteen
-dans; here each dan has its own, in the same family.
+dans; here each dan has its own, in the same family.  The two new ones have no picture
+yet: they are drawn with the signs the course gives them, the sun and infinity, and the
+colours of their names in its pages.
 
-    python tools/skins/make_7k_emblems.py [--browser PATH]
+    python tools/skins/make_7k_emblems.py [--browser PATH] [--only 14 16]
 
-Output: web/images/7k/k7-0.webp ... k7-14.webp, 480 px, transparent.  The
+Output: web/images/7k/k7-0.webp ... k7-16.webp, 480 px, transparent.  The
 drawing is an SVG and a headless Chrome or Edge takes the picture of it.
 PALETTES_7K of web/overlay.js has the colours COLOURS gives to the text.
 """
 import math
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -22,7 +26,7 @@ from PIL import Image
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "01_overlay_ui", "web", "images", "7k")
 SIZE = 480
-NAMES = [*(str(i) for i in range(11)), "gamma", "azimuth", "zenith", "stellium"]
+NAMES = [*(str(i) for i in range(11)), "gamma", "azimuth", "zenith", "aphelion", "stellium", "aeternium"]
 # the disc in the middle, its edge, the broken ring
 COLOURS = [
     ("#8e939c", "#43474f", "#c3c8d1"), ("#7f9ab8", "#38485c", "#b4cbe4"), ("#5f9fca", "#23475f", "#9dd2f2"), ("#48a9b8", "#17474f", "#8fe0ea"),
@@ -30,7 +34,10 @@ COLOURS = [
     ("#d3b23a", "#5f4a0e", "#ffe588"), ("#dd8f35", "#663a0c", "#ffc687"),
     ("#dc6440", "#66230f", "#ffab8f"), ("#cf3f4c", "#5c1019", "#ff96a0"),
     ("#6f63dc", "#2a2170", "#b8b0ff"), ("#9a4fd0", "#411a66", "#dba9ff"), ("#c546a8", "#561445", "#ff9fe4"),
+    # the light in the middle of the disc, step by step to its edge, and a ring of several colours
+    ([(0, "#a3abb4"), (.42, "#666e78"), (.75, "#31363d"), (1, "#121418")], "", ["#ffffff", "#c9cdd1", "#8f969e", "#dbe0e3", "#f2f4f5"]),
     ("#3a3142", "#121016", ""),                      # Stellium: its ring goes through GLITCH
+    ([(0, "#a884ff"), (.5, "#6f45ea"), (.8, "#3c1f9c"), (1, "#1a0c4c")], "", ["#c8c0ff", "#ddaaff", "#a478ff", "#8f6fff", "#cc94ff", "#f0dcff"]),
 ]
 GLITCH = ["#7dffb0", "#7fb2ff", "#e58bff", "#ff8d7a"]
 
@@ -85,7 +92,39 @@ def broken_ring(r):
     return out
 
 
+def infinity(a=50, h=22.5, width=14.5, gap=3.2):
+    """A band of one width, like the numerals, that passes over itself in the middle."""
+    def piece(t0, t1, n):
+        at = [t0 + (t1 - t0) * k / n for k in range(n + 1)]
+        return "M" + "L".join(f"{a * math.sin(t):.2f} {h * math.sin(2 * t):.2f}" for t in at)
+    return (f'<mask id="under" maskUnits="userSpaceOnUse" x="-100" y="-100" width="200" height="200"><rect x="-100" y="-100" width="200" height="200" fill="#fff"/>'
+            f'<path d="{piece(-.42, .42, 70)}" stroke="#000" stroke-width="{width + 2 * gap}" fill="none"/></mask>'
+            f'<g fill="none" stroke="#fff" stroke-width="{width}" stroke-linejoin="round"><path d="{piece(0, 2 * math.pi, 180)}Z" mask="url(#under)"/><path d="{piece(-.5, .5, 70)}"/></g>')
+
+
+def orbit():
+    """Behind the sun of Aphelion: the long way round it, with the planet at its far end."""
+    return ('<filter id="far" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>'
+            '<g transform="rotate(-32)"><ellipse rx="71" ry="27" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width="1.8"/>'
+            '<circle cx="71" r="13" fill="#ffc878" opacity=".34" filter="url(#far)"/><circle cx="71" r="5.6" fill="#ffd9a0"/></g>')
+
+
+def sky(k):
+    """Behind the infinity of Aeternium: the stars and the Perseids of the picture of its last map."""
+    rnd, out = random.Random(7), f'<linearGradient id="t{k}"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+    for _ in range(46):
+        a, r = rnd.random() * math.tau, 80 * math.sqrt(rnd.random())
+        out += f'<circle cx="{r * math.cos(a):.1f}" cy="{r * math.sin(a):.1f}" r="{.5 + rnd.random() ** 3 * 1.5:.2f}" fill="#fff" opacity="{.35 + .6 * rnd.random():.2f}"/>'
+    for x, y, far in ((-58, -44, 21), (34, -64, 15), (52, 40, 23), (-30, 60, 14)):
+        out += f'<path d="M{x} {y}l{far} {far * .42:.1f}" stroke="url(#t{k})" stroke-width="1.7" stroke-linecap="round"/>'
+    return out
+
+
 def numeral(name):
+    if name == "aphelion":
+        return '<circle r="33" fill="none" stroke="#fff" stroke-width="12.5"/><circle r="10.5"/>'
+    if name == "aeternium":
+        return infinity()
     if name == "stellium":
         return f'<path d="{star()}" stroke="#08070a" stroke-width="3" paint-order="stroke"/>'
     if name == "10":
@@ -96,14 +135,20 @@ def numeral(name):
 def medal(i, size=SIZE):
     name, (light, dark, ring) = NAMES[i], COLOURS[i]
     glow, k = "", f"m{i}"
-    if not ring:                                     # the colour glitch of its pictures
+    disc, across = f'<stop offset=".62" stop-color="{light}"/><stop offset="1" stop-color="{dark}"/>', GLITCH
+    if name in ("aphelion", "aeternium"):
+        disc, across, ring = "".join(f'<stop offset="{at}" stop-color="{c}"/>' for at, c in light), ring, f"url(#s{k})"
+        spots = [(-52, 34, 32, "#ff6fd8", .55), (54, -32, 32, "#4f8dff", .6), (30, 58, 22, "#ff9be6", .35)] if name == "aeternium" else []
+        glow = (f'<g clip-path="url(#c{k})"><g filter="url(#b{k})">' + "".join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}" opacity="{o}"/>' for x, y, r, c, o in spots) + "</g>"
+                + (sky(k) if spots else orbit()) + "</g>")
+    elif not ring:                                   # the colour glitch of its pictures
         ring = f"url(#s{k})"
         spots = [(-52, -34, 34, "#2fbf6a"), (-46, 40, 32, "#2b4cff"), (50, -34, 34, "#ff3d2e"), (50, 38, 32, "#c42bd6")]
         glow = f'<g clip-path="url(#c{k})" opacity=".55" filter="url(#b{k})">' + "".join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{c}"/>' for x, y, r, c in spots) + "</g>"
-    stops = "".join(f'<stop offset="{n / 3:.2f}" stop-color="{c}"/>' for n, c in enumerate(GLITCH))
+    stops = "".join(f'<stop offset="{n / (len(across) - 1):.2f}" stop-color="{c}"/>' for n, c in enumerate(across))
     arcs = broken_ring(95)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="-105 -105 210 210"><defs>
-<radialGradient id="d{k}"><stop offset=".62" stop-color="{light}"/><stop offset="1" stop-color="{dark}"/></radialGradient>
+<radialGradient id="d{k}">{disc}</radialGradient>
 <linearGradient id="s{k}" x1="0" y1="0" x2="1" y2="1">{stops}</linearGradient>
 <pattern id="h{k}" patternUnits="userSpaceOnUse" width="4.4" height="4.4" patternTransform="rotate(45)"><rect width="1.3" height="4.4"/></pattern>
 <clipPath id="c{k}"><circle r="82"/></clipPath><filter id="b{k}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
@@ -125,18 +170,20 @@ def browser():
 
 
 def main():
+    only = [int(n) for n in sys.argv[sys.argv.index("--only") + 1:] if n.isdigit()] if "--only" in sys.argv else range(len(NAMES))
+    rows = math.ceil(len(NAMES) / 5)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         page, shot = os.path.join(tmp, "medals.html"), os.path.join(tmp, "medals.png")
         with open(page, "w", encoding="utf-8") as f:
-            f.write("<style>body{margin:0;width:%dpx;font-size:0;line-height:0}</style>" % (SIZE * 5) + "".join(medal(i) for i in range(15)))
+            f.write("<style>body{margin:0;width:%dpx;font-size:0;line-height:0}</style>" % (SIZE * 5) + "".join(medal(i) for i in range(len(NAMES))))
         subprocess.run([browser(), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--default-background-color=00000000", f"--user-data-dir={tmp}/profile",
-                        f"--window-size={SIZE * 5},{SIZE * 3}", f"--screenshot={shot}", "file:///" + page.replace(os.sep, "/")], check=True, timeout=60, capture_output=True)
+                        f"--window-size={SIZE * 5},{SIZE * rows}", f"--screenshot={shot}", "file:///" + page.replace(os.sep, "/")], check=True, timeout=60, capture_output=True)
         sheet, total = Image.open(shot).convert("RGBA"), 0
-        for i in range(15):
+        for i in only:
             x, y, path = i % 5 * SIZE, i // 5 * SIZE, os.path.join(OUT, f"k7-{i}.webp")
             sheet.crop((x, y, x + SIZE, y + SIZE)).save(path, quality=88, method=6)
             total += os.path.getsize(path)
-    print(f"15 medals, {total // 1024} KB")
+    print(f"{len(only)} medals, {total // 1024} KB")
 
 
 if __name__ == "__main__":

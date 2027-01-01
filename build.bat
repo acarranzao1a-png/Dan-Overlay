@@ -186,6 +186,10 @@ if not exist "config\isor_7k_model.json" (
     echo [ERROR] Missing config\isor_7k_model.json
     exit /b 1
 )
+if not exist "config\isor_7k_scales.json" (
+    echo [ERROR] Missing config\isor_7k_scales.json
+    exit /b 1
+)
 if not exist "src\09_isor_7k_engine\isor_7k_engine.py" (
     echo [ERROR] Missing src\09_isor_7k_engine\isor_7k_engine.py
     exit /b 1

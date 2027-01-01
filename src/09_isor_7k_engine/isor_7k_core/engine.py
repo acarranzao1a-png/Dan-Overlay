@@ -44,6 +44,57 @@ TIER_NAMES_7K: Tuple[str, ...] = (
     "Gamma", "Azimuth", "Zenith", "Stellium",
 )
 TYPE_ORDER_7K: Tuple[str, ...] = ("jack", "tech", "speed", "stream")
+DEFAULT_SCALE_7K: str = "course"
+
+_BUILTIN_SCALES_CONFIG: Dict[str, Any] = {
+    "default_scale": "course",
+    "scales": {
+        "course": {
+            "tier_names": list(TIER_NAMES_7K),
+            "dan_suffix_up_to_idx": 10,
+            "beyond_name": "Beyond Stellium",
+            "centers": [float(i) for i in range(15)],
+            "edges": [i - 0.5 for i in range(16)],
+        },
+        "rework": {
+            "tier_names": [
+                "0th", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th",
+                "Gamma", "Azimuth", "Zenith", "Aphelion", "Stellium", "Aeternium",
+            ],
+            "dan_suffix_up_to_idx": 10,
+            "beyond_name": "Beyond Aeternium",
+            "centers": [0.0, 0.73, 1.73, 2.71, 3.57, 4.54, 5.43, 6.37, 8.0, 8.96, 10.0, 11.05, 11.88, 12.6, 13.26, 13.88, 14.5],
+            "edges": [-0.365, 0.365, 1.23, 2.22, 3.14, 4.055, 4.985, 5.9, 7.185, 8.48, 9.48, 10.525, 11.465, 12.24, 12.93, 13.57, 14.19, 14.81],
+        },
+    },
+}
+
+
+def load_scales_config(scales_path: Optional[str] = None) -> Dict[str, Any]:
+    """Load 7K Dan scale definitions from external JSON config (allows cutoff edits without code changes)."""
+    if scales_path is None:
+        scales_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "isor_7k_scales.json")
+    if scales_path and os.path.isfile(scales_path):
+        with open(scales_path, "r", encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        if isinstance(cfg, dict) and isinstance(cfg.get("scales"), dict):
+            return cfg
+    return _BUILTIN_SCALES_CONFIG
+
+
+def _resolve_scale_edges(spec: Dict[str, Any]) -> List[float]:
+    names = spec["tier_names"]
+    n_tiers = len(names)
+    edges = spec.get("edges")
+    if isinstance(edges, list) and len(edges) == n_tiers + 1:
+        return [float(x) for x in edges]
+    centers = [float(x) for x in spec["centers"]]
+    if len(centers) != n_tiers:
+        raise ValueError(f"Scale centers length {len(centers)} != tier_names length {n_tiers}")
+    mids = [0.5 * (centers[i] + centers[i + 1]) for i in range(n_tiers - 1)]
+    lo_0 = centers[0] - (mids[0] - centers[0])
+    hi_last = centers[-1] + (centers[-1] - mids[-1])
+    return [lo_0] + mids + [hi_last]
 
 # True marathon segmentation guardrails:
 # Primary pass (>= 5.0s breaks) prevents over-splitting marathons whose songs have internal 3-4.9s breaks;
@@ -65,44 +116,107 @@ def _trunc2(val: float) -> float:
     return math.floor(v * 100.0 + 1e-12) / 100.0
 
 
-def format_dan_7k_display(dan: float) -> Dict[str, Any]:
+def _sublevel_from_frac(frac: float) -> str:
+    if frac <= 0.20:
+        return "Low"
+    if frac <= 0.40:
+        return "Mid-Low"
+    if frac <= 0.60:
+        return "Mid"
+    if frac <= 0.80:
+        return "Mid-High"
+    return "High"
+
+
+def format_dan_7k_display(
+    dan: float,
+    scale: str = DEFAULT_SCALE_7K,
+    scales_config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Two-scale contract:
-      - Internal `dan`: integer is center of tier (Gamma=11.0 covers [10.5, 11.5)).
-      - Tier is decided from unrounded `dp_raw = max(0.0, dan + 0.5)`.
-      - Display `dp_7k` truncates `dp_raw` to 2 decimal places (never rounds up into the next tier!).
-        E.g. dan=4.4957 -> dp_raw=4.9957 -> 4th Dan High, dp_7k=4.99 (Gamma=[11.00, 11.99], >=15.00=Beyond Stellium).
+      - `scale == "course"` (default): bit-identical to v1 (`dp_raw = max(0.0, dan + 0.5)`,
+        Gamma=[11.00, 11.99], Stellium=[14.00, 14.99], >=15.00 = Beyond Stellium).
+      - `scale == "rework"` (or any scale defined in `isor_7k_scales.json`): piecewise-linear
+        mapping across the configured tier edges so 10th=[10.00, 10.99], Gamma=11, Azimuth=12,
+        Zenith=13, Aphelion=14, Stellium=15, Aeternium=16, >=17.00 = Beyond Aeternium.
+    Tier is always decided from unrounded `dp_raw` and `dp_7k` is truncated to 2 decimals.
     """
-    dp_raw = max(0.0, float(dan) + 0.5)
-    if dp_raw >= 15.0:
+    scale_key = str(scale or DEFAULT_SCALE_7K).strip().lower()
+    if scale_key == "course":
+        dp_raw = max(0.0, float(dan) + 0.5)
+        if dp_raw >= 15.0:
+            return {
+                "dan": round(float(dan), 4),
+                "dp_7k": _trunc2(dp_raw),
+                "tier_idx": 15,
+                "tier_7k": "Beyond Stellium",
+                "sublevel_7k": "Beyond",
+            }
+        tier_idx = max(0, min(14, int(math.floor(dp_raw))))
+        dp_7k = min(tier_idx + 0.99, _trunc2(dp_raw))
+        frac = round(dp_7k - tier_idx, 2)
+        tname = TIER_NAMES_7K[tier_idx]
+        tier_7k = f"{tname} Dan" if tier_idx <= 10 else tname
         return {
             "dan": round(float(dan), 4),
+            "dp_7k": dp_7k,
+            "tier_idx": tier_idx,
+            "tier_7k": tier_7k,
+            "sublevel_7k": _sublevel_from_frac(frac),
+        }
+
+    cfg = scales_config if scales_config is not None else load_scales_config()
+    scales_map = cfg.get("scales", {})
+    if scale_key not in scales_map:
+        raise ValueError(f"Unknown 7K Dan scale: {scale!r} (available: {sorted(scales_map.keys())})")
+    spec = scales_map[scale_key]
+    tier_names = spec["tier_names"]
+    n_tiers = len(tier_names)
+    dan_suffix_max = int(spec.get("dan_suffix_up_to_idx", 10))
+    beyond_name = str(spec.get("beyond_name", f"Beyond {tier_names[-1]}"))
+    edges = _resolve_scale_edges(spec)
+
+    d_val = float(dan)
+    if d_val < edges[0]:
+        tname = tier_names[0]
+        tier_7k = f"{tname} Dan" if 0 <= dan_suffix_max else tname
+        return {
+            "dan": round(d_val, 4),
+            "dp_7k": 0.0,
+            "tier_idx": 0,
+            "tier_7k": tier_7k,
+            "sublevel_7k": "Low",
+        }
+    if d_val >= edges[-1]:
+        span = max(edges[-1] - edges[-2], 1e-9)
+        dp_raw = float(n_tiers) + (d_val - edges[-1]) / span
+        return {
+            "dan": round(d_val, 4),
             "dp_7k": _trunc2(dp_raw),
-            "tier_idx": 15,
-            "tier_7k": "Beyond Stellium",
+            "tier_idx": n_tiers,
+            "tier_7k": beyond_name,
             "sublevel_7k": "Beyond",
         }
-    tier_idx = max(0, min(14, int(math.floor(dp_raw))))
+
+    tier_idx = n_tiers - 1
+    dp_raw = float(n_tiers - 1) + 0.99
+    for idx in range(n_tiers):
+        if edges[idx] <= d_val < edges[idx + 1]:
+            span = max(edges[idx + 1] - edges[idx], 1e-9)
+            tier_idx = idx
+            dp_raw = float(idx) + (d_val - edges[idx]) / span
+            break
     dp_7k = min(tier_idx + 0.99, _trunc2(dp_raw))
     frac = round(dp_7k - tier_idx, 2)
-    if frac <= 0.20:
-        sub = "Low"
-    elif frac <= 0.40:
-        sub = "Mid-Low"
-    elif frac <= 0.60:
-        sub = "Mid"
-    elif frac <= 0.80:
-        sub = "Mid-High"
-    else:
-        sub = "High"
-    tname = TIER_NAMES_7K[tier_idx]
-    tier_7k = f"{tname} Dan" if tier_idx <= 10 else tname
+    tname = tier_names[tier_idx]
+    tier_7k = f"{tname} Dan" if tier_idx <= dan_suffix_max else tname
     return {
-        "dan": round(float(dan), 4),
+        "dan": round(d_val, 4),
         "dp_7k": dp_7k,
         "tier_idx": tier_idx,
         "tier_7k": tier_7k,
-        "sublevel_7k": sub,
+        "sublevel_7k": _sublevel_from_frac(frac),
     }
 
 
@@ -453,6 +567,7 @@ class ISOR7KResult:
     latency_ms: float
     engine_version: str
     model_sha256: str
+    scale: str = DEFAULT_SCALE_7K
     warnings: List[str] = field(default_factory=list)
     error: Optional[str] = None
     message: Optional[str] = None
@@ -464,9 +579,14 @@ class ISOR7KResult:
 class ISOR7KEngine:
     """Self-contained ISOR 7K Regular pure-NumPy inference engine."""
 
-    def __init__(self, bundle: Dict[str, Any], model_sha256: str = ""):
+    def __init__(
+        self,
+        bundle: Dict[str, Any],
+        model_sha256: str = "",
+        scales_config: Optional[Dict[str, Any]] = None,
+    ):
         self.bundle = bundle
-        self.version = str(bundle.get("version", "isor_7k_regular_v1"))
+        self.version = str(bundle.get("version", "isor_7k_regular_v2"))
         self.ln_max_ratio = float(bundle.get("ln_max_ratio", MAX_REGULAR_LN_RATIO))
         self.physics_params = MotorPhysics7KParams.from_dict(bundle["motor_physics"])
         self.general_dan_model = bundle["general_dan_model"]
@@ -475,16 +595,22 @@ class ISOR7KEngine:
         self.primary_type_classifier = bundle["primary_type_classifier"]
         self.confidence_ood_model = bundle["confidence_ood_model"]
         self.model_sha256 = model_sha256
+        self.scales_config = scales_config if scales_config is not None else load_scales_config()
 
     @classmethod
-    def load(cls, model_path: Optional[str] = None) -> "ISOR7KEngine":
+    def load(
+        cls,
+        model_path: Optional[str] = None,
+        scales_path: Optional[str] = None,
+    ) -> "ISOR7KEngine":
         if model_path is None:
             model_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "isor_7k_model.json")
         with open(model_path, "rb") as fh:
             raw = fh.read()
         sha = hashlib.sha256(raw).hexdigest()
         bundle = json.loads(raw.decode("utf-8"))
-        return cls(bundle, model_sha256=sha)
+        scales_cfg = load_scales_config(scales_path)
+        return cls(bundle, model_sha256=sha, scales_config=scales_cfg)
 
     def _eval_single_segment(
         self,
@@ -537,9 +663,17 @@ class ISOR7KEngine:
         mirror: bool = False,
         include_strain_graph: bool = True,
         strict_domain: bool = False,
+        scale: str = DEFAULT_SCALE_7K,
     ) -> ISOR7KResult:
         """Evaluate an already-parsed Chart7K (pure NumPy, never raises on domain rejection)."""
         t0 = time.perf_counter()
+        scale_key = str(scale or DEFAULT_SCALE_7K).strip().lower()
+        if scale_key != "course" and scale_key not in self.scales_config.get("scales", {}):
+            return self._error_result(
+                "invalid_scale",
+                f"Unknown 7K scale: {scale!r} (available: {sorted(self.scales_config.get('scales', {}).keys())}).",
+                chart.rate, mirror, od, t0, scale=scale_key,
+            )
         c_eval = mirror_chart_7k(chart) if mirror else chart
 
         # 1. Empty / too-short domain checks (hard floor: >= 10 notes & >= 2.0s; strict: >= 20 notes & >= 5.0s)
@@ -551,7 +685,7 @@ class ISOR7KEngine:
                 chart_class="empty", n_notes=0, duration_s=0.0, rate=float(c_eval.rate), mirror=bool(mirror),
                 od_eval=float(od), is_marathon=False, marathon_songs=None, breakdown={}, strain_graph=None,
                 latency_ms=round(1000.0 * (time.perf_counter() - t0), 2), engine_version=self.version,
-                model_sha256=self.model_sha256, warnings=["empty_chart"], error="empty_chart",
+                model_sha256=self.model_sha256, scale=scale_key, warnings=["empty_chart"], error="empty_chart",
                 message="7K beatmap contains no notes.",
             )
 
@@ -566,8 +700,8 @@ class ISOR7KEngine:
                 n_notes=int(c_eval.n_notes), duration_s=round(float(c_eval.duration_s), 2), rate=float(c_eval.rate),
                 mirror=bool(mirror), od_eval=float(od), is_marathon=False, marathon_songs=None, breakdown={},
                 strain_graph=None, latency_ms=round(1000.0 * (time.perf_counter() - t0), 2),
-                engine_version=self.version, model_sha256=self.model_sha256, warnings=["chart_too_short"],
-                error="chart_too_short",
+                engine_version=self.version, model_sha256=self.model_sha256, scale=scale_key,
+                warnings=["chart_too_short"], error="chart_too_short",
                 message=f"7K beatmap is too short ({c_eval.n_notes} notes, {c_eval.duration_s:.1f} s; minimum {min_notes} notes and {min_dur:.0f} s).",
             )
 
@@ -581,9 +715,15 @@ class ISOR7KEngine:
                 duration_s=round(float(c_eval.duration_s), 2), rate=float(c_eval.rate), mirror=bool(mirror),
                 od_eval=float(od), is_marathon=False, marathon_songs=None, breakdown={}, strain_graph=None,
                 latency_ms=round(1000.0 * (time.perf_counter() - t0), 2), engine_version=self.version,
-                model_sha256=self.model_sha256, warnings=["ln_ratio_exceeds_18pct"], error="ln_out_of_scope",
+                model_sha256=self.model_sha256, scale=scale_key, warnings=["ln_ratio_exceeds_18pct"],
+                error="ln_out_of_scope",
                 message=f"ISOR 7K Regular does not cover charts with > 18% LN (this chart has {c_eval.ln_ratio * 100.0:.1f}% LN).",
             )
+
+        def _sk_dp(val: float) -> float:
+            if scale_key == "course":
+                return _trunc2(val + 0.5)
+            return float(format_dan_7k_display(val, scale=scale_key, scales_config=self.scales_config)["dp_7k"])
 
         # 3. True marathon rule (>= 4 songs AND >= 6 minutes) vs normal whole-chart evaluation
         segs_with_off = split_marathon_segments_with_offsets_7k(c_eval)
@@ -594,11 +734,11 @@ class ISOR7KEngine:
             seg_dans = [se["dan"] for se in seg_evals]
             seg_notes = [int(s_c.n_notes) for s_c in segs]
             mar_dan = combine_marathon_dan_96pct(seg_dans, seg_notes)
-            disp = format_dan_7k_display(mar_dan)
+            disp = format_dan_7k_display(mar_dan, scale=scale_key, scales_config=self.scales_config)
 
             # Marathon skillset difficulties: max across constituent songs
             mar_sk = {tp: float(max(se["skills"][tp] for se in seg_evals)) for tp in TYPE_ORDER_7K}
-            mar_sk_dp = {tp: _trunc2(mar_sk[tp] + 0.5) for tp in TYPE_ORDER_7K}
+            mar_sk_dp = {tp: _sk_dp(mar_sk[tp]) for tp in TYPE_ORDER_7K}
             # Primary type of marathon: skill with highest excess over marathon Dan
             p_tp = max(TYPE_ORDER_7K, key=lambda tp: mar_sk[tp] - mar_dan)
             # Average type probabilities across songs
@@ -628,7 +768,7 @@ class ISOR7KEngine:
 
             marathon_songs = []
             for s_i, (s_c, se) in enumerate(zip(segs, seg_evals), 1):
-                sd_disp = format_dan_7k_display(se["dan"])
+                sd_disp = format_dan_7k_display(se["dan"], scale=scale_key, scales_config=self.scales_config)
                 marathon_songs.append({
                     "song_index": s_i,
                     "dan": round(se["dan"], 4),
@@ -676,14 +816,15 @@ class ISOR7KEngine:
                 latency_ms=round(1000.0 * (time.perf_counter() - t0), 2),
                 engine_version=self.version,
                 model_sha256=self.model_sha256,
+                scale=scale_key,
                 warnings=[],
                 error=None,
                 message=None,
             )
 
-        # Normal single-song whole-chart evaluation (exact same math as Phase 4 exam!)
+        # Normal single-song whole-chart evaluation
         se = self._eval_single_segment(c_eval, od=od, include_strain_graph=include_strain_graph)
-        disp = format_dan_7k_display(se["dan"])
+        disp = format_dan_7k_display(se["dan"], scale=scale_key, scales_config=self.scales_config)
         return ISOR7KResult(
             supported=True,
             dan=se["dan"],
@@ -692,7 +833,7 @@ class ISOR7KEngine:
             tier_7k=disp["tier_7k"],
             sublevel_7k=disp["sublevel_7k"],
             skillsets_7k={tp: round(se["skills"][tp], 4) for tp in TYPE_ORDER_7K},
-            skillsets_dp_7k={tp: _trunc2(se["skills"][tp] + 0.5) for tp in TYPE_ORDER_7K},
+            skillsets_dp_7k={tp: _sk_dp(se["skills"][tp]) for tp in TYPE_ORDER_7K},
             primary_type=se["primary_type"],
             type_probabilities=se["type_probs"],
             confidence=round(se["confidence"], 4),
@@ -713,6 +854,7 @@ class ISOR7KEngine:
             latency_ms=round(1000.0 * (time.perf_counter() - t0), 2),
             engine_version=self.version,
             model_sha256=self.model_sha256,
+            scale=scale_key,
             warnings=[],
             error=None,
             message=None,
@@ -727,16 +869,18 @@ class ISOR7KEngine:
         od: float = 8.0,
         include_strain_graph: bool = True,
         strict_domain: bool = False,
+        scale: str = DEFAULT_SCALE_7K,
     ) -> Tuple[ISOR7KResult, Dict[str, Any]]:
         """Read, inspect, and evaluate a 7K .osu file cleanly without ever raising uncaught exceptions."""
         t0 = time.perf_counter()
+        scale_key = str(scale or DEFAULT_SCALE_7K).strip().lower()
         if not osu_path or not isinstance(osu_path, str) or not os.path.isfile(osu_path):
-            return self._error_result("file_not_found", "Beatmap .osu file not found.", rate, mirror, od, t0), {}
+            return self._error_result("file_not_found", "Beatmap .osu file not found.", rate, mirror, od, t0, scale=scale_key), {}
         try:
             with open(osu_path, "r", encoding="utf-8", errors="ignore") as fh:
                 text = fh.read()
         except Exception as exc:  # noqa: BLE001
-            return self._error_result("parse_error", f"Failed to read beatmap file: {exc}", rate, mirror, od, t0), {}
+            return self._error_result("parse_error", f"Failed to read beatmap file: {exc}", rate, mirror, od, t0, scale=scale_key), {}
 
         chart, err_code, info = inspect_osu_7k_text(text, rate=rate, source_path=osu_path)
         if err_code is not None or chart is None:
@@ -746,7 +890,7 @@ class ISOR7KEngine:
                 "not_7k": f"Beatmap is not osu!mania 7K ({info.get('reason', '')}).",
                 "empty_chart": "7K beatmap contains no notes.",
             }
-            return self._error_result(err_code or "parse_error", msg_map.get(err_code or "", "Parse error."), rate, mirror, od, t0), info
+            return self._error_result(err_code or "parse_error", msg_map.get(err_code or "", "Parse error."), rate, mirror, od, t0, scale=scale_key), info
 
         res = self.estimate_chart(
             chart,
@@ -754,6 +898,7 @@ class ISOR7KEngine:
             mirror=mirror,
             include_strain_graph=include_strain_graph,
             strict_domain=strict_domain,
+            scale=scale_key,
         )
         return res, info
 
@@ -765,6 +910,7 @@ class ISOR7KEngine:
         mirror: bool,
         od: float,
         t0: float,
+        scale: str = DEFAULT_SCALE_7K,
     ) -> ISOR7KResult:
         try:
             r_clean = float(rate) if np.isfinite(float(rate)) else 1.0
@@ -777,5 +923,5 @@ class ISOR7KEngine:
             chart_class="invalid", n_notes=0, duration_s=0.0, rate=r_clean, mirror=bool(mirror),
             od_eval=float(od), is_marathon=False, marathon_songs=None, breakdown={}, strain_graph=None,
             latency_ms=round(1000.0 * (time.perf_counter() - t0), 2), engine_version=self.version,
-            model_sha256=self.model_sha256, warnings=[code], error=code, message=message,
+            model_sha256=self.model_sha256, scale=scale, warnings=[code], error=code, message=message,
         )

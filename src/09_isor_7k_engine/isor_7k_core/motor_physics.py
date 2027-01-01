@@ -268,6 +268,211 @@ def _continuous_hazard_lq(
     return e_q, rate_r
 
 
+# ── Single-Hand Roll Gesture DP (Holder-Exact L_p / L_inf, Zero ms Cutoffs) ──
+
+_HOLDER_TAUS: Tuple[float, ...] = (0.45, 0.60, 1.25, 2.0, 2.5, 3.0, 4.5, 5.0, 8.0, 10.0, 15.0, 20.0)
+
+
+def _compute_max_k_1h(row_masks: np.ndarray, thumb_mode: str, row_thumb_hand: Optional[np.ndarray] = None) -> np.ndarray:
+    """
+    Max contiguous single-hand strictly monotonic run length (1..4) ending at each row r.
+    Requires single-note rows on the SAME hand moving monotonically without column repeat:
+      - 5-7K sweeps split into L + R single-hand gestures (one hand = one gesture).
+      - 1H/2H trills & 2-note delays never exceed k=2; 2H stairs never exceed k=1.
+    """
+    n = len(row_masks)
+    rm = row_masks.astype(np.int32)
+    rc = POP7[rm]
+    th_h_fixed = 0 if thumb_mode == "left" else 1
+    use_per_row_th = row_thumb_hand is not None and thumb_mode in ("alt_lr", "alt_rl")
+    rth_l = row_thumb_hand.tolist() if use_per_row_th else None
+    s_col = [-1] * n
+    s_hand = [-1] * n
+    for r in range(n):
+        if rc[r] == 1:
+            c = int(int(rm[r]).bit_length() - 1)
+            s_col[r] = c
+            if c < 3:
+                s_hand[r] = 0
+            elif c > 3:
+                s_hand[r] = 1
+            else:
+                s_hand[r] = rth_l[r] if rth_l is not None else th_h_fixed
+    max_k = [1] * n
+    for r in range(1, n):
+        if s_hand[r] >= 0 and s_hand[r] == s_hand[r - 1] and s_col[r] != s_col[r - 1]:
+            d = 1 if s_col[r] > s_col[r - 1] else -1
+            if r >= 2 and s_hand[r - 1] == s_hand[r - 2] and s_col[r - 1] != s_col[r - 2]:
+                d_prev = 1 if s_col[r - 1] > s_col[r - 2] else -1
+                max_k[r] = min(4, max_k[r - 1] + 1) if d == d_prev else 2
+            else:
+                max_k[r] = 2
+    return np.array(max_k, dtype=np.int32)
+
+
+def _precompute_tau_decays(row_times_s: np.ndarray, tau_s: float) -> Tuple[List[float], List[float], List[float], List[float]]:
+    """Precompute exp(-(t_r - t_{r-k}) / tau) for k = 1..4 in vectorized NumPy (exact, zero inner-loop exp)."""
+    n = len(row_times_s)
+    inv_tau = 1.0 / max(1e-4, float(tau_s))
+    d1 = np.zeros(n, dtype=np.float64)
+    d2 = np.zeros(n, dtype=np.float64)
+    d3 = np.zeros(n, dtype=np.float64)
+    d4 = np.zeros(n, dtype=np.float64)
+    if n > 1:
+        d1[1:] = np.exp(-np.maximum(1e-4, row_times_s[1:] - row_times_s[:-1]) * inv_tau)
+    if n > 2:
+        d2[2:] = np.exp(-np.maximum(1e-4, row_times_s[2:] - row_times_s[:-2]) * inv_tau)
+    if n > 3:
+        d3[3:] = np.exp(-np.maximum(1e-4, row_times_s[3:] - row_times_s[:-3]) * inv_tau)
+    if n > 4:
+        d4[4:] = np.exp(-np.maximum(1e-4, row_times_s[4:] - row_times_s[:-4]) * inv_tau)
+    return d1.tolist(), d2.tolist(), d3.tolist(), d4.tolist()
+
+
+def _holder_lp_ema_dp(
+    vals: np.ndarray,
+    max_k_list: List[int],
+    dec_bundle: Tuple[List[float], List[float], List[float], List[float]],
+    tau_s: float,
+    p_norm: float = 0.0,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Exact O(N) Holder-exact continuous-time optimal-partition L_p / L_inf EMA DP.
+    By Holder's inequality (2^(1 - 1/p) * (a^p + b^p)^(1/p) >= a + b), k = 2 NEVER beats k = 1 + k = 1,
+    so evaluating k in {1, 3, 4} equals the exact optimum over {1, 2, 3, 4}:
+      - Exact +0.000 on 1H trills, 2H trills, 2H stairs, and 2-note delays.
+      - Guaranteed 0 inversions under add_note (including 1->3 + 2) and playback rate by theorem.
+    Returns (r_prior, r_post).
+    """
+    n = len(vals)
+    r_prior = np.zeros(n, dtype=np.float64)
+    r_post = np.zeros(n, dtype=np.float64)
+    if n == 0:
+        return r_prior, r_post
+
+    inv_tau = 1.0 / max(1e-4, float(tau_s))
+    d1, d2, d3, d4 = dec_bundle
+    vl = vals.tolist()
+    dp = [0.0] * n
+    rp_arr = [0.0] * n
+    use_inf = (p_norm <= 0.0) or (p_norm >= 50.0)
+
+    if use_inf:
+        dp[0] = vl[0] * inv_tau
+        for r in range(1, n):
+            rp = dp[r - 1] * d1[r]
+            rp_arr[r] = rp
+            best = rp + vl[r] * inv_tau
+            mk = max_k_list[r]
+            if mk >= 3:
+                mx = vl[r]
+                v1 = d1[r] * vl[r - 1]
+                if v1 > mx:
+                    mx = v1
+                v2 = d2[r] * vl[r - 2]
+                if v2 > mx:
+                    mx = v2
+                prev3 = (dp[r - 3] * d3[r]) if r >= 3 else 0.0
+                cand3 = prev3 + 2.0 * mx * inv_tau
+                if cand3 < best:
+                    best = cand3
+                if mk >= 4 and r >= 3:
+                    v3 = d3[r] * vl[r - 3]
+                    if v3 > mx:
+                        mx = v3
+                    prev4 = (dp[r - 4] * d4[r]) if r >= 4 else 0.0
+                    cand4 = prev4 + 2.0 * mx * inv_tau
+                    if cand4 < best:
+                        best = cand4
+            dp[r] = best
+    else:
+        p = float(p_norm)
+        inv_p = 1.0 / p
+        c_h = 2.0 ** (1.0 - inv_p)
+        dp[0] = vl[0] * inv_tau
+        for r in range(1, n):
+            rp = dp[r - 1] * d1[r]
+            rp_arr[r] = rp
+            best = rp + vl[r] * inv_tau
+            mk = max_k_list[r]
+            if mk >= 3:
+                s_p = (vl[r] ** p) + ((d1[r] * vl[r - 1]) ** p) + ((d2[r] * vl[r - 2]) ** p)
+                prev3 = (dp[r - 3] * d3[r]) if r >= 3 else 0.0
+                cand3 = prev3 + c_h * (s_p ** inv_p) * inv_tau
+                if cand3 < best:
+                    best = cand3
+                if mk >= 4 and r >= 3:
+                    s_p += (d3[r] * vl[r - 3]) ** p
+                    prev4 = (dp[r - 4] * d4[r]) if r >= 4 else 0.0
+                    cand4 = prev4 + c_h * (s_p ** inv_p) * inv_tau
+                    if cand4 < best:
+                        best = cand4
+            dp[r] = best
+
+    r_prior[:] = rp_arr
+    r_post[:] = dp
+    return r_prior, r_post
+
+
+def _continuous_hazard_lq_holder(
+    row_h: np.ndarray,
+    dt_next_s: np.ndarray,
+    has_roll: bool,
+    max_k_list: List[int],
+    dec_cache: Dict[float, Tuple[List[float], List[float], List[float], List[float]]],
+    tau_s: float,
+    q: float,
+    p_norm: float = 0.0,
+    ref_time_s: float = HAZARD_REF_TIME_S,
+) -> Tuple[float, np.ndarray]:
+    """Exact analytical continuous-time L_q integral using Holder single-hand gesture DP when rolls exist."""
+    if not has_roll or len(row_h) == 0:
+        return _continuous_hazard_lq(row_h, dt_next_s, tau_s, q, ref_time_s=ref_time_s)
+    dec_b = dec_cache.get(tau_s)
+    if dec_b is None:
+        return _continuous_hazard_lq(row_h, dt_next_s, tau_s, q, ref_time_s=ref_time_s)
+    _, rate_r = _holder_lp_ema_dp(row_h, max_k_list, dec_b, tau_s, p_norm=p_norm)
+    n_rows = len(row_h)
+    inv_tau = 1.0 / tau_s
+    seg_w = np.empty(n_rows, dtype=np.float64)
+    if n_rows > 1:
+        seg_w[:-1] = (tau_s / q) * (-np.expm1(-q * dt_next_s[:-1] * inv_tau))
+    seg_w[-1] = tau_s / q
+    integral = float(np.sum((rate_r ** q) * seg_w))
+    e_q = float((integral / ref_time_s + 1e-24) ** (1.0 / q))
+    return e_q, rate_r
+
+
+def _apply_holder_to_hand_ema(
+    row_times_s: np.ndarray,
+    row_notes_L: np.ndarray,
+    row_notes_R: np.ndarray,
+    max_k_global: np.ndarray,
+    tau_s: float,
+) -> np.ndarray:
+    """Apply Holder L_inf DP on each hand's timeline using strictly global single-hand max_k (2H stairs = +0.000)."""
+    n_rows = len(row_times_s)
+    out = np.zeros((2, n_rows), dtype=np.float64)
+    gmk_l = max_k_global.tolist()
+    for h, hn_arr in ((0, row_notes_L), (1, row_notes_R)):
+        h_active = np.where(hn_arr > 0)[0]
+        if len(h_active) <= 1:
+            continue
+        t_ha = row_times_s[h_active]
+        w_ha = np.sqrt(np.maximum(1.0, hn_arr[h_active]))
+        ha_l = h_active.tolist()
+        mk_h = [1] * len(ha_l)
+        for j in range(len(ha_l)):
+            gr = ha_l[j]
+            gmk = gmk_l[gr]
+            if gmk >= 3 and j >= 2 and ha_l[j - 1] == gr - 1 and ha_l[j - 2] == gr - 2:
+                mk_h[j] = 4 if (gmk >= 4 and j >= 3 and ha_l[j - 3] == gr - 3) else 3
+        dec_b = _precompute_tau_decays(t_ha, tau_s)
+        rg, _ = _holder_lp_ema_dp(w_ha, mk_h, dec_b, tau_s, p_norm=0.0)
+        out[h, h_active] = rg
+    return out
+
+
 # ── Parameters (4K-inherited defaults + 7K anatomical extensions) ────────────
 
 @dataclass
@@ -485,6 +690,12 @@ class ChartKinematics7K:
     row_dt_next_s: np.ndarray     # dt from r to r+1 (1e9 at r=R-1)
     row_counts: np.ndarray
 
+    # Single-hand roll gesture metadata & precomputed decay cache for Holder DP
+    roll_max_k: np.ndarray
+    roll_max_k_list: List[int]
+    has_roll_gesture: bool
+    tau_decays: Dict[float, Tuple[List[float], List[float], List[float], List[float]]]
+
 
 def _empty_kinematics_7k(thumb_mode: str, chart: Chart7K) -> ChartKinematics7K:
     z = np.zeros(0, dtype=np.float64)
@@ -503,6 +714,7 @@ def _empty_kinematics_7k(thumb_mode: str, chart: Chart7K) -> ChartKinematics7K:
         chord_to_chord=z, row_jack_extra=z, hand_stay_run=z, periodic_roll_run=z,
         eff_cols_active=z, rhythm_irreg=z, r_row_read=z,
         row_times_s=z, row_dt_prev_s=z, row_dt_next_s=z, row_counts=z,
+        roll_max_k=zi32, roll_max_k_list=[], has_roll_gesture=False, tau_decays={},
     )
 
 
@@ -617,21 +829,39 @@ def extract_kinematics_7k(chart: Chart7K, thumb_mode: str = "left") -> ChartKine
     # Concave 7-column diversity (Jensen-rewards full 7K entropy over 2-col spam; 100% add-note monotone!)
     row_eff_cols = np.mean(np.log1p(0.65 * all7_rates), axis=0)
 
+    # Single-hand monotonic roll gesture detection (P4_Mot_ChFlx: Holder L_inf on reading/hand + Jensen eff_cols cap)
+    roll_max_k = _compute_max_k_1h(row_masks, thumb_mode, row_thumb_hand=row_thumb_hand)
+    has_roll_gesture = bool(n_rows >= 3 and np.any(roll_max_k >= 3))
+    roll_max_k_list = roll_max_k.tolist()
+    tau_decays: Dict[float, Tuple[List[float], List[float], List[float], List[float]]] = {}
+    if has_roll_gesture:
+        tau_decays = {t: _precompute_tau_decays(row_times_s, t) for t in _HOLDER_TAUS}
+        w1_rows = np.ones(n_rows, dtype=np.float64)
+        row_r_read_arr, _ = _holder_lp_ema_dp(w1_rows, roll_max_k_list, tau_decays[0.60], 0.60, p_norm=0.0)
+        row_r_sus, _ = _holder_lp_ema_dp(w_row_sub, roll_max_k_list, tau_decays[0.60], 0.60, p_norm=0.0)
+        row_r_long, _ = _holder_lp_ema_dp(w_row_sub, roll_max_k_list, tau_decays[2.5], 2.5, p_norm=0.0)
+        rg_045, _ = _holder_lp_ema_dp(counts_per_row.astype(np.float64), roll_max_k_list, tau_decays[0.45], 0.45, p_norm=0.0)
+        row_eff_cols = np.minimum(row_eff_cols, np.log1p(0.65 * rg_045 / 7.0))
+
     # Hand-level sustained cadence & stay-run (note-weighted so 3-4 finger hand chords scale properly!)
     hand_row_prev_dt = np.full((2, n_rows), BIG_DT, dtype=np.float64)
     hand_opp_prev_dt = np.full((2, n_rows), BIG_DT, dtype=np.float64)
-    hand_r_sus = np.zeros((2, n_rows), dtype=np.float64)
-    hand_r_long = np.zeros((2, n_rows), dtype=np.float64)
     hand_stay_run_mat = np.zeros((2, n_rows), dtype=np.float64)
 
-    for h, hn_arr in ((0, row_notes_L), (1, row_notes_R)):
-        h_active = np.where(hn_arr > 0)[0]
-        if len(h_active) > 1:
-            t_ha = row_times_s[h_active]
-            # Sublinear hand-chord weight (hn^0.50: 1->1.00, 2->1.41, 3->1.73, 4->2.00; strictly monotone!)
-            w_ha = np.sqrt(np.maximum(1.0, hn_arr[h_active]))
-            hand_r_sus[h, h_active] = _exp_weighted_rate_hz(t_ha, w_ha, tau_s=0.60)
-            hand_r_long[h, h_active] = _exp_weighted_rate_hz(t_ha, w_ha, tau_s=2.50)
+    if has_roll_gesture:
+        hand_r_sus = _apply_holder_to_hand_ema(row_times_s, row_notes_L, row_notes_R, roll_max_k, 0.60)
+        hand_r_long = _apply_holder_to_hand_ema(row_times_s, row_notes_L, row_notes_R, roll_max_k, 2.50)
+    else:
+        hand_r_sus = np.zeros((2, n_rows), dtype=np.float64)
+        hand_r_long = np.zeros((2, n_rows), dtype=np.float64)
+        for h, hn_arr in ((0, row_notes_L), (1, row_notes_R)):
+            h_active = np.where(hn_arr > 0)[0]
+            if len(h_active) > 1:
+                t_ha = row_times_s[h_active]
+                # Sublinear hand-chord weight (hn^0.50: 1->1.00, 2->1.41, 3->1.73, 4->2.00; strictly monotone!)
+                w_ha = np.sqrt(np.maximum(1.0, hn_arr[h_active]))
+                hand_r_sus[h, h_active] = _exp_weighted_rate_hz(t_ha, w_ha, tau_s=0.60)
+                hand_r_long[h, h_active] = _exp_weighted_rate_hz(t_ha, w_ha, tau_s=2.50)
 
     last_h_t = [-1e9, -1e9]
     h_streak = [0, 0]
@@ -855,6 +1085,8 @@ def extract_kinematics_7k(chart: Chart7K, thumb_mode: str = "left") -> ChartKine
         r_row_read=r_row_read,
         row_times_s=row_times_s, row_dt_prev_s=row_dt_prev_s, row_dt_next_s=row_dt_next_s,
         row_counts=counts_per_row.astype(np.float64),
+        roll_max_k=roll_max_k, roll_max_k_list=roll_max_k_list,
+        has_roll_gesture=has_roll_gesture, tau_decays=tau_decays,
     )
 
 
@@ -1091,10 +1323,13 @@ class MotorPrecomputed7K:
             np.add.at(row_h, self.row_idx, np.power(np.maximum(h_i, 0.0), p_rh))
             row_h = np.power(row_h, 1.0 / p_rh)
 
-        # Exact analytical continuous-time L_q integrals at 3 physiological timescales
-        e_s, _ = _continuous_hazard_lq(row_h, self.kin.row_dt_next_s, 1.25, p.q_pool_short)
-        e_m, rate_m = _continuous_hazard_lq(row_h, self.kin.row_dt_next_s, 5.00, p.q_pool_med)
-        e_l, _ = _continuous_hazard_lq(row_h, self.kin.row_dt_next_s, 20.0, p.q_pool_long)
+        # Exact analytical continuous-time L_q integrals at 3 physiological timescales (with Holder single-hand roll DP!)
+        has_rg = self.kin.has_roll_gesture
+        mk_l = self.kin.roll_max_k_list
+        t_dec = self.kin.tau_decays
+        e_s, _ = _continuous_hazard_lq_holder(row_h, self.kin.row_dt_next_s, has_rg, mk_l, t_dec, 1.25, p.q_pool_short)
+        e_m, rate_m = _continuous_hazard_lq_holder(row_h, self.kin.row_dt_next_s, has_rg, mk_l, t_dec, 5.00, p.q_pool_med)
+        e_l, _ = _continuous_hazard_lq_holder(row_h, self.kin.row_dt_next_s, has_rg, mk_l, t_dec, 20.0, p.q_pool_long)
 
         w_sum = max(1e-6, p.w_pool_short + p.w_pool_med + p.w_pool_long)
         h_eff = (p.w_pool_short * e_s + p.w_pool_med * e_m + p.w_pool_long * e_l) / w_sum
@@ -1426,9 +1661,31 @@ def _eval_channels_single_mode(
     bhj_w = p.w_hj * m_cj_wrist * ((r_cjb / p.f_hj_0) ** p.p_hj)
     banc_w = p.w_anc * (1.0 + 0.08 * kin.chord_extra) * ((r_anc / p.f_anc_0) ** p.p_anc)
 
-    def _max_ema_rate(rh: np.ndarray, tau_s: float) -> float:
+    has_rg = kin.has_roll_gesture
+    mk_l = kin.roll_max_k_list
+    t_dec = kin.tau_decays
+    seg_w_cache: Dict[Tuple[float, float], np.ndarray] = {}
+
+    def _lq_h(rh: np.ndarray, tau_s: float, q: float, p_norm: float = 0.0) -> float:
+        if not has_rg:
+            return _continuous_hazard_lq(rh, dt_next, tau_s, q)[0]
+        _, r_dp = _holder_lp_ema_dp(rh, mk_l, t_dec[tau_s], tau_s, p_norm=p_norm)
+        key = (tau_s, q)
+        sw = seg_w_cache.get(key)
+        if sw is None:
+            sw = np.empty(n_rows, dtype=np.float64)
+            if n_rows > 1:
+                sw[:-1] = (tau_s / q) * (-np.expm1(-q * dt_next[:-1] / tau_s))
+            sw[-1] = tau_s / q
+            seg_w_cache[key] = sw
+        return float((float(np.sum((r_dp ** q) * sw)) / HAZARD_REF_TIME_S + 1e-24) ** (1.0 / q))
+
+    def _max_ema_rate(rh: np.ndarray, tau_s: float, use_holder: bool = False, p_norm: float = 0.0) -> float:
         if n_rows == 0:
             return 0.0
+        if use_holder and has_rg:
+            _, rp = _holder_lp_ema_dp(rh, mk_l, t_dec[tau_s], tau_s, p_norm=p_norm)
+            return float(np.max(rp))
         inv_t = 1.0 / tau_s
         decs = np.exp(-dt_next[:-1] * inv_t).tolist() if n_rows > 1 else []
         rhl = (rh * inv_t).tolist()
@@ -1496,8 +1753,8 @@ def _eval_channels_single_mode(
               + pre.base_row_sus_var * (sa ** (-p.p_row_sus)) + pre.base_row_long_var * (sa ** (-p.p_row_long)))
         vr = base_read_pure * (sc ** (-p.p_read))
         rh = _row_lp_norm_np(r_idx, _note_h(v_floor + vr + (vj + vs) * fq), n_rows, 4.5)
-        e1, _ = _continuous_hazard_lq(rh, dt_next, 2.0, 8.5)
-        e2, _ = _continuous_hazard_lq(rh, dt_next, 8.0, 7.5)
+        e1 = _lq_h(rh, 2.0, 8.5)
+        e2 = _lq_h(rh, 8.0, 7.5)
         return 0.55 * e1 + 0.45 * e2
 
     # 2. th_jack_wrist: Duration-neutral wrist-press Jack (L_6 row, fast-fatigue only, 20s max-EMA -> pack154 rho=0.967!)
@@ -1528,8 +1785,8 @@ def _eval_channels_single_mode(
               + 0.65 * pre.base_bim_var * (sa ** (-p.p_bim)) + 0.65 * pre.base_row_var * (sa ** (-p.p_row)))
         vr = base_read_tech * (sc ** (-p.p_read))
         rh = _row_lp_norm_np(r_idx, _note_h(v_floor + vr + vt * fq), n_rows, 2.0)
-        e1, _ = _continuous_hazard_lq(rh, dt_next, 2.5, 5.5)
-        e2, _ = _continuous_hazard_lq(rh, dt_next, 10.0, 4.5)
+        e1 = _lq_h(rh, 2.5, 5.5)
+        e2 = _lq_h(rh, 10.0, 4.5)
         return 0.55 * e1 + 0.45 * e2
 
     # 5. th_speed: High row-cadence / delay burst speed (L_4.5 row, pure row reading, burst-focused!)
@@ -1543,8 +1800,8 @@ def _eval_channels_single_mode(
                + 0.60 * pre.base_hand_sus_var * (sa ** (-p.p_hand_sus)))
         vr = base_read_pure * (sc ** (-p.p_read))
         rh = _row_lp_norm_np(r_idx, _note_h(v_floor + vr + vsp * fq), n_rows, 4.5)
-        e1, _ = _continuous_hazard_lq(rh, dt_next, 1.25, 8.0)
-        e2, _ = _continuous_hazard_lq(rh, dt_next, 4.5, 6.5)
+        e1 = _lq_h(rh, 1.25, 8.0)
+        e2 = _lq_h(rh, 4.5, 6.5)
         return 0.60 * e1 + 0.40 * e2
 
     # 6. th_stream: Sustained chordstream & stamina endurance (L_1.5 row, med/long windows, full W'bal fatigue!)
@@ -1557,8 +1814,8 @@ def _eval_channels_single_mode(
                + pre.base_row_sus_var * (sa ** (-p.p_row_sus)) + 1.35 * pre.base_row_long_var * (sa ** (-p.p_row_long)))
         vr = pre.base_read_var * (sc ** (-p.p_read))
         rh = _row_lp_norm_np(r_idx, _note_h(v_floor + vr + vst * fq), n_rows, 1.5)
-        e1, _ = _continuous_hazard_lq(rh, dt_next, 5.0, 4.0)
-        e2, _ = _continuous_hazard_lq(rh, dt_next, 20.0, 3.5)
+        e1 = _lq_h(rh, 5.0, 4.0)
+        e2 = _lq_h(rh, 20.0, 3.5)
         return 0.40 * e1 + 0.60 * e2
 
     # 7. th_burst_choke: Short 1.25s peak choke spike (fast-fatigue only -> fast & catches 30-50s charts!)
@@ -1571,16 +1828,17 @@ def _eval_channels_single_mode(
               + pre.base_hkb_var * (sa ** (-p.p_hkb)) + pre.base_bim_var * (sa ** (-p.p_bim)) + pre.base_row_var * (sa ** (-p.p_row)))
         vr = base_read_pure * (sc ** (-p.p_read))
         rh = _row_lp_norm_np(r_idx, _note_h(v_floor + vr + vm * fq), n_rows, 2.5)
-        e1, _ = _continuous_hazard_lq(rh, dt_next, 1.25, 10.0)
-        return e1
+        return _lq_h(rh, 1.25, 10.0)
 
     # 8-11: Zero-cost strictly-monotone continuous-time physical intensity scalars (< 0.4 ms!)
+    # Exponents 0.65 and 0.75 and f_jack remain unchanged; P4 chord-matched Holder (p=3.0 / p=2.5)
+    # guarantees fast single-hand rolls >= simultaneous chord cost while preserving exact +0.000 on trills/delays.
     rj1 = _row_lp_norm_np(r_idx, f_jack, n_rows, 5.0)
     e_jpk, _ = _continuous_hazard_lq(rj1, dt_next, 2.0, 9.0)
     rj2 = _row_lp_norm_np(r_idx, kin.is_imm_jack, n_rows, 3.0)
     e_cjs = _max_ema_rate(rj2, 15.0)  # True sustained jack cadence (jacks/s, immune to 14ms cross-col flams!)
-    e_cbr = _max_ema_rate(np.power(kin.row_counts, 0.65), 15.0)  # Duration-neutral sustained sublinear NPS (notes^0.65/s)
-    e_flx, _ = _continuous_hazard_lq(np.power(kin.row_counts, 0.75), dt_next, 3.0, 6.0)
+    e_cbr = _max_ema_rate(np.power(kin.row_counts, 0.65), 15.0, use_holder=True, p_norm=3.0)
+    e_flx = _lq_h(np.power(kin.row_counts, 0.75), 3.0, 6.0, p_norm=2.5)
 
     w = warm_chs or {}
     return {
@@ -1625,7 +1883,11 @@ def evaluate_chart_7k_multichannel(
         if m in ("left", "right"):
             kins_lr[m] = kin
         pre = MotorPrecomputed7K(kin, params)
-        th_m = solve_theta_star_single(pre, target_hazard=HAZARD_TARGET, od=od)
+        th_m = _solve_monotone_root_fast(
+            lambda x: pre.eval_hazard_and_breakdown(x, od=od, return_breakdown=False)[0],
+            HAZARD_TARGET,
+            0.8,
+        )
         chs = _eval_channels_single_mode(kin, pre, th_m, od=od)
         for k, v in chs.items():
             if v < best_channels[k]:

@@ -535,6 +535,18 @@ def msd_fields(msd_res):
     return float(msd_res.get("overall", 0.0) or 0.0), skillsets
 
 
+def _rework_7k(dan) -> dict:
+    """The same dan in the scale Jinjin is making for the 7K Regular course, with Aphelion and
+    Aeternium (config/isor_7k_scales.json).  The page shows one or the other (the setting scale7k)."""
+    try:
+        from isor_7k_engine import in_scale
+        now = in_scale(float(dan), "rework")
+        return {"tier": now["tier_7k"], "sublevel": now["sublevel_7k"], "dp": now["dp_7k"]}
+    except Exception as exc:  # noqa: BLE001
+        _logger.warning("7K rework scale not available: %s", exc)
+        return {}
+
+
 def _delegate_7k_to_legacy(osu_path, mod, strict_domain, rate, difficulty, display, reason):
     """Delegate a 7K chart to the Legacy 7K ruler with explicit attribution."""
     res = _analyze_map_impl_inner(
@@ -626,7 +638,7 @@ def _analyze_map_isor_7k(osu_path, parsed, domain, mod="NM", strict_domain=False
 
     debug = _inject_sunny_components({}, sunny_res if sunny_ok else {})
     debug["isor_7k"] = {
-        "version": raw_7k.get("engine_version", "isor_7k_regular_v1"),
+        "version": raw_7k.get("engine_version", "isor_7k_regular_v2"),
         "dan_raw": raw_7k.get("dan"),
         "skillsets_7k": dict(raw_7k.get("skillsets_7k") or {}),
         "skillsets_dp_7k": dict(raw_7k.get("skillsets_dp_7k") or {}),
@@ -661,6 +673,7 @@ def _analyze_map_isor_7k(osu_path, parsed, domain, mod="NM", strict_domain=False
         "tier_7k": raw_7k["tier_7k"],
         "sublevel_7k": raw_7k["sublevel_7k"],
         "dp_7k": raw_7k["dp_7k"],
+        "rework_7k": _rework_7k(raw_7k["dan"]),
         "sr": sr_7k,
         "confidence": float(raw_7k.get("confidence", 0.0) or 0.0),
         "family": "",
@@ -1170,6 +1183,7 @@ def _analyze_map_impl_inner(osu_path, mod="NM", strict_domain=False, rate=None, 
             "tier_7k": best_tier,
             "sublevel_7k": sub,
             "dp_7k": dp_7k,
+            "rework_7k": _rework_7k(dp_7k - 0.5),
             "sr": round(sr, 2),
             "bpm": round(bpm_val, 1),
             "bpm_min": int(round(float(parsed.get("bpm_min", bpm_common_raw) or bpm_common_raw) * _eff_rate)),

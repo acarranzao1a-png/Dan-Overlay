@@ -481,6 +481,27 @@ class _TosuAsk:
         return watch.stands_still(time.monotonic())
 
 
+def stars_as_osu(rounded) -> float:
+    """The stars of the map that is open, written as osu! does: it cuts the
+    decimals (9.2656 is 9.26), and tosu rounds them (9.27).  tosu gives the whole
+    number when it is asked to calculate.  Without it, or if the answer is of
+    another map or other mods, they stay as they came."""
+    rounded = float(rounded or 0)
+    if rounded <= 0:
+        return rounded
+    conn = http.client.HTTPConnection("127.0.0.1", _TOSU_PORT, timeout=0.6)
+    try:
+        conn.request("GET", "/api/calculate/pp")
+        whole = float(json.loads(conn.getresponse().read())["difficulty"]["stars"])
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return rounded
+    finally:
+        conn.close()
+    if abs(whole - rounded) > 0.0051:
+        return rounded
+    return math.floor(whole * 100 + 1e-6) / 100
+
+
 def _extract_and_emit(data, event_bus, state):
     """Process a tosu JSON payload and emit events.
 

@@ -54,6 +54,7 @@
     ["ui6_outlines", "Show outlines", null, null, null, false, "6"],
     ["displayMetric", "Difficulty metric", null, null, null, "both", "1 2 3 4w 5w 6w 7 8w 9 10w 11w 12w 13 14 15 16", { window: 1 }],
     ["dpScale", "DP scale", null, null, null, "standard", "1 2 3 4 5 6 8 10 11 12 13 14", { hint: "Only the number: a mid is 12.50, or 12.00 in Leo_Black's", choices: [["standard", "Standard"], ["leoblack", "Leo_Black"]] }],
+    ["scale7k", "7K dan scale", null, null, null, "course", "1 2 3 4 5 6 8 9 10 11 12 13 14 15 16", { hint: "The new course is Jinjin's rework, still being made: it adds Aphelion and Aeternium, and moves the others", choices: [["course", "Current course"], ["rework", "New course"]] }],
     ["reduceMotion", "Reduce motion", null, null, null, false, "13 14 15 16"],
   ];
   // The dan scales each engine gives, with a level of each as its sign.  Every page and

@@ -21,6 +21,7 @@ from parser import parsear_osu_v2
 OUT = Path(__file__).with_name("measures.csv")
 A_PACK = re.compile(r"pack|practice|infinity|dan |course|v\.a|earthquake|journey", re.I)
 
+SINGLES_IN_SPEED = 0.55      # 7K: with fewer single notes than this, a "delay" chart is a chordstream
 OWN_NOTE = re.compile(r" \((?:curso [^()]*|dan estimado|dan del pack)\)(?= \d+$|$)")      # what the 7K set adds to its file names
 
 
@@ -55,6 +56,10 @@ def main() -> None:
         measures = pattern_features(times, columns, keys)
         if measures is None or keys not in (4, 7):
             continue
+        # the packs of 7K speed are "delay" ones, and most of them are full of chords: counted
+        # as speed, they taught that any fast chordstream is speed
+        if keys == 7 and source == "packs" and kind == "speed" and measures[NAMES.index("single")] < SINGLES_IN_SPEED:
+            kind = "stream"
         # the same song by its name, or by its notes (another rate of it)
         middle = len(columns) // 2
         for part in (columns[:90], columns[middle:middle + 90]):

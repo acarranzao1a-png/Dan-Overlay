@@ -680,14 +680,13 @@
     in: [{ transform: "translateY(100%)", clipPath: "inset(0 -9px 100% -9px)" }, { transform: "none", clipPath: "inset(0 -9px -9px -9px)" }],
   });
 
-  // wide: a name longer than its room is made smaller, never cut
+  // a name longer than its room is made smaller, never cut
   let danFit = "";
   function fitDan() {
     const tight = nmLayer.classList.contains("wide-emb"), key = `${wide()}|${tight}|${nmDan.textContent}`;
     if (key === danFit) return;
     danFit = key;
     nmDan.style.fontSize = "";
-    if (!wide() && !tight) return;
     const room = nmDan.clientWidth, need = nmDan.scrollWidth;
     if (need > room + 1) nmDan.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(nmDan).fontSize) * room / need * 2) / 2}px`;
   }

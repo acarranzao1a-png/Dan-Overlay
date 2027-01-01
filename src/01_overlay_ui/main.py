@@ -291,6 +291,39 @@ def _focus_existing_window() -> bool:
     return False
 
 
+def _older_copy_closed(args) -> bool:
+    """Another copy runs and it is an older version (one that Windows started, or a file
+    that stayed after a download by hand): it closes, and this one goes on in its place.
+    Until 4.5 the one that was open won, and a new version seemed to go back."""
+    if os.environ.get("DANOVERLAY_ALLOW_MULTI", "").strip() == "1":
+        return False
+    import json
+    import time
+    import urllib.request
+    import updater
+    ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open    # never through a proxy
+
+    def call(name):
+        req = urllib.request.Request("http://127.0.0.1:%s/api/call/%s" % (args.port, name), data=b"[]", method="POST")
+        with ask(req, timeout=2) as r:
+            return json.loads(r.read().decode("utf-8"))["result"]
+    try:
+        other = call("get_update_state")
+        if other.get("state") in ("downloading", "verifying", "installing") \
+                or not updater.is_newer_version(updater.current_version(), str(other.get("current_version") or "")) \
+                or call("quit").get("status") != "stopping":
+            return False
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False                                # nobody there, or not a DanOverlay 4
+    for _ in range(50):                             # 10 s to close
+        time.sleep(0.2)
+        try:
+            call("get_update_state")
+        except (OSError, ValueError, KeyError):
+            return True
+    return False
+
+
 def _show_running_copy(args) -> None:
     """Opened twice: bring the copy that is running, instead of doing nothing."""
     if _focus_existing_window():
@@ -378,12 +411,16 @@ def main():
         except Exception:  # noqa: BLE001
             updater = None
         if not _acquire_single_instance(args, after_update):
-            _show_running_copy(args)
-            _exit_clean(0)
+            if not (_older_copy_closed(args) and _acquire_single_instance(args, True)):
+                _show_running_copy(args)
+                _exit_clean(0)
         if updater is not None:
             updater.cleanup_stale_update_files(delay_s=20.0)
+            import shortcuts
+            shortcuts.start_the_newest()
         prefs = _prefs()
-        if sys.platform != "win32" and not after_update and _shown_by_running_copy(args):
+        if sys.platform != "win32" and not after_update and not _older_copy_closed(args) \
+                and _shown_by_running_copy(args):
             _exit_clean(0)
         if sys.platform != "win32" and _want_window(args, prefs) \
                 and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):

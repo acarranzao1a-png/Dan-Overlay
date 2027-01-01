@@ -28,7 +28,8 @@ charts to this engine. The two share the idea and nothing else: neither changes 
 1. **Reading.** The notes are read at 1.0x and then moved to the rate being played, so DT, HT and any osu!lazer rate go
    through the same path.
 2. **Hands.** A simulation of the seven fingers follows the chart in continuous time: how fast each finger can repeat,
-   how much the fingers of one hand hold each other back, chords, reading, and fatigue with its recovery. The centre
+   how much the fingers of one hand hold each other back, chords, reading, and fatigue with its recovery. Three or
+   four notes that go the same way in one hand are a roll, one gesture, and cost less than loose notes. The centre
    column is tried with the left thumb and with the right one, and the easier counts. That also makes a chart and its
    mirror equal.
 3. **Channels.** The simulation gives 12 numbers. Eight are the skill needed to keep up overall, at the peak, in jacks
@@ -41,11 +42,17 @@ charts to this engine. The two share the idea and nothing else: neither changes 
 It also gives a dan for each skill (`skillsets_7k`), the strain graph, and a confidence that drops when the chart is far
 from the ones it was trained with. The label with the type of chart comes from [`10_chart_type`](../10_chart_type/README.md).
 
-Only NumPy is needed. A map takes about 240 ms on a laptop, Sunny SR included, which is worked out at the same time and
-only for the screen.
+Only NumPy is needed. A map takes about 240 ms on a laptop, Sunny SR included, which is worked out at the same time.
+The stars on the screen are osu!'s. That Sunny is the one DanOverlay uses in 4K, so its numbers are not those of the
+original, and it is only shown when the game gives no stars, as in Etterna.
 
 **Scale.** Inside the engine a whole number is the middle of a dan (`dan`). On the screen it is the start (`dp_7k`):
 Gamma goes from 11.00 to 11.99, and from 15.00 it says Beyond Stellium.
+
+**The new course.** Jinjin is making the course again: Aphelion goes between Zenith and Stellium, Aeternium over Stellium,
+and most of the others move. The setting *7K dan scale* shows the same result in it. Its limits are in
+`config/isor_7k_scales.json`, taken from the two pictures of old and new dans in
+[his maps](https://osu.ppy.sh/beatmapsets/2602703), so they are approximate, and the course is not finished.
 
 ## How it was trained
 
@@ -73,24 +80,32 @@ The first table is with songs or dans the model had not seen. This is the one th
 
 | Unseen | ISOR 7K | Sunny SR |
 |---|---|---|
-| Dan course, leaving out the whole dan: exact | **35 / 60** | 34 / 60 |
-| Same, mean error in dans | **0.46** | 0.63 |
-| 1010 BMS charts kept apart until the end: order (Spearman) | **0.925** | 0.859 |
-| Jack packs (154): mean error in dans | 0.69 | 0.69 |
-| Jack packs: order (Spearman) | 0.964 | **0.977** |
+| Dan course, leaving out the whole dan: exact | **43 / 60** | 34 / 60 |
+| Same, mean error in dans | **0.39** | 0.63 |
+| 1010 BMS charts that never trained it: order (Spearman) | **0.927** | 0.859 |
+| Jack packs (154): mean error in dans | **0.68** | 0.69 |
+| Jack packs: order (Spearman) | 0.965 | **0.977** |
 
-With the final model, which has seen the course, **51 of the 60** charts show their exact dan and the mean error is 0.30.
+With the final model, which has seen the course, **52 of the 60** charts show their exact dan and the mean error is 0.28.
+
+The first version, in DanOverlay 4.5, had 35 of 60 unseen. The second one (4.5.1) changes how rolls are read and nothing else
+in the simulation.
 
 The results of every chart are in `isor_7k_unseen_oof.csv` (unseen) and `isor_7k_fullfit_seen.csv` (final model).
 
 ## Where it fails
 
-- **Dense jacks read too high.** Large chords and very short flams can go 3 dans over: TECHNOPHOBIA, a 7th, gets 10.21.
-  The confidence does not warn about it (0.85).
+- **Dense jacks read too high.** Large chords and very short flams can go 3 dans over: TECHNOPHOBIA, a 7th, gets 10.64.
+  The confidence does not warn about it (0.83).
+- **Very fast rolls read a bit high.** With less than 45 ms between notes, nearly chords, they are still 0.65 dans over in the
+  BMS tables (1.0 before). The charts with the most rolls are 0.35 over the others of their level (0.76 before), and 0.2
+  over in the dan course (0.57 before).
+- **The new course** is only a guide for now: of the ten charts Jinjin has published, five say their dan in it, and the
+  others the one next to it.
 - **Charts from outside the course.** On 8 regular charts collected by [proj7k](https://github.com/ka1z07/proj7k) none was exact, 3 were within one dan and
-  the mean was 1.9 dans too high.
+  the mean was 1.8 dans too high.
 - **From 0th to 10th** the scale has only been checked with the course and the jack packs.
-- **Speed.** On 560 charts from Gamma up, rated by one person, Sunny SR orders the speed ones better (0.82 against 0.67).
+- **Speed.** On 77 speed charts from Gamma up, rated by one person, Sunny SR orders them a little better (0.91 against 0.88).
 - **Marathons** were only tried by joining the songs of the course. With breaks under 3 s they are read as one chart and
   come out 2 or 3 dans too high.
 - **Etterna.** No real 7K chart of Etterna has been tried yet.
@@ -104,6 +119,7 @@ The results of every chart are in `isor_7k_unseen_oof.csv` (unseen) and `isor_7k
 | `isor_7k_core/motor_physics.py` | The simulation of the hands and the 12 channels |
 | `isor_7k_core/engine.py` | The network, the skills, marathons, confidence and strain graph |
 | `config/isor_7k_model.json` | The trained model |
+| `config/isor_7k_scales.json` | The limits of each dan, in the course and in the new one |
 
 `DANOVERLAY_ISOR_7K=0` sends every 7K chart to Legacy, and `ISOR_7K_MODEL_PATH` loads another model.
 

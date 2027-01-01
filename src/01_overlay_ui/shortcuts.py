@@ -29,6 +29,23 @@ def follow(old: Path, new: Path) -> int:
     return done
 
 
+def start_the_newest() -> bool:
+    """The start with the system still opens an older version (its file stayed after the
+    new one was downloaded by hand): from now on it opens this one.  Never raises."""
+    try:
+        import updater
+        if not getattr(sys, "frozen", False):
+            return False
+        file = platform_compat.autostart_file()
+        says = updater._VERSION_IN_NAME.match(file.name) if file else None
+        if not says or not updater.is_newer_version(platform_compat.APP_VERSION, says["version"]):
+            return False
+        return platform_compat.set_autostart(True)
+    except Exception:  # noqa: BLE001 - the program works without it
+        logger.warning("shortcuts: start_the_newest", exc_info=True)
+        return False
+
+
 def _swap(text: str, old: str, new: str) -> str:
     return re.sub(re.escape(old), lambda _m: new, text, flags=re.IGNORECASE if sys.platform == "win32" else 0)
 

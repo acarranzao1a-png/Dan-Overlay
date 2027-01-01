@@ -31,6 +31,7 @@ from events import (
 from contracts import AnalysisResult, STATE_ANALYZING, STATE_ERROR
 from extra_scores import ExtraScores
 from map_pace import PACE
+from tosu_source import stars_as_osu
 
 logger = logging.getLogger(__name__)
 
@@ -316,7 +317,7 @@ class AnalysisCoordinator:
                     difficulty=diff_ver,
                     display=False,
                 )
-                raw["osu_sr"] = map_info.sr_official
+                raw["osu_sr"] = stars_as_osu(map_info.sr_official)
 
                 # Stale-result check — discard if active map changed
                 # while we were computing.

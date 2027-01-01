@@ -29,10 +29,10 @@
   &nbsp;·&nbsp;
   <a href="src/08_isor_engine/README.md">How ISOR works</a>
   &nbsp;·&nbsp;
-  <a href="docs/changelog-4.5.md">Changelog</a>
+  <a href="docs/changelog-4.5.1.md">Changelog</a>
 </p>
 
-<p align="center"><sub><b>New in 4.5:</b> ISOR reads 7K, <b>Kaleido</b>, a tall skin for the side of your playfield, and a plus and a minus of its own for every dan. <a href="docs/changelog-4.5.md">See everything that changed</a>, or <a href="docs/changelog-4.0.md">what came with 4.0</a>.</sub></p>
+<p align="center"><sub><b>New in 4.5:</b> ISOR reads 7K, <b>Kaleido</b>, a tall skin for the side of your playfield, and a plus and a minus of its own for every dan. <a href="docs/changelog-4.5.md">See everything that changed</a>, <a href="docs/changelog-4.5.1.md">what 4.5.1 fixes</a>, or <a href="docs/changelog-4.0.md">what came with 4.0</a>.</sub></p>
 
 <p align="center"><img src="docs/assets/screens/kaleido.webp" alt="Kaleido in 4K and 7K, in its four formats" width="860"></p>
 
@@ -81,7 +81,7 @@
     </td>
     <td width="33%" valign="top">
       <h4>Every ladder</h4>
-      <b>Reform</b> (1st dan to Kappa), <b>Celestial</b> and <b>Signicial</b> on both engines; <b>Shoegazer</b> and <b>LN Course</b> on Legacy. In 7K, the <b>7K Regular Dan</b> (0th to Stellium).
+      <b>Reform</b> (1st dan to Kappa), <b>Celestial</b> and <b>Signicial</b> on both engines; <b>Shoegazer</b> and <b>LN Course</b> on Legacy. In 7K, the <b>7K Regular Dan</b> (0th to Stellium), or the new course Jinjin is making, with <b>Aphelion</b> and <b>Aeternium</b>.
     </td>
   </tr>
   <tr>
@@ -269,8 +269,8 @@ With ISOR chosen, DanOverlay looks at the map and uses the engine it needs: **IS
 
 | 7K Regular Dan course, 60 charts | Exact dan | Mean error |
 | :--- | :---: | :---: |
-| **ISOR 7K**, on dans it had never seen | **35 / 60** | **0.46** |
-| **ISOR 7K**, the model in the app *(it knows these charts)* | **51 / 60** | **0.30** |
+| **ISOR 7K**, on dans it had never seen | **43 / 60** | **0.39** |
+| **ISOR 7K**, the model in the app *(it knows these charts)* | **52 / 60** | **0.28** |
 | Before 4.5 | 12 / 60 | 1.17 |
 
 | | **ISOR Rewrite** *(recommended)* | **Legacy** |
@@ -541,6 +541,7 @@ graph LR
 - **`config/`**
   - `isor_rewrite_model.json` — Frozen ISOR Rewrite `4.0` weights (motor physics, D4 Graph-TCN, monotone GBDT/kernel specialists)
   - `isor_7k_model.json` — The model of ISOR 7K
+  - `isor_7k_scales.json` — The limits of each 7K dan, in the course and in the new one
   - `chart_type_model.json` — The model of the chart type, 4K and 7K
   - `celestial_ruler.json` — 35-slot monotonic frontier rulers for Celestial mode
   - `signicial_ruler.json` — From ISOR's dan to the 18 Signicial stages

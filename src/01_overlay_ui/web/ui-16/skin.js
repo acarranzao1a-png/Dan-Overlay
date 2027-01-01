@@ -380,7 +380,7 @@
     if (!runAt || !settled) runAt = t;
     if (!r) lastPlay = p && !p.waits ? p : null;
     const s = {
-      form: S.form, scale: z * D, bg: !bare(), frame: S.frame, power: S.bg ? S.power : 0, t, map: C.map, run: Math.max(0, t - runAt),
+      form: S.form, scale: z * D, bg: !bare(), frame: S.frame, power: S.bg ? S.power : 0, t, map: C.map, run: quiet ? 0 : Math.max(0, t - runAt),
       pic: { now: Pic.now, was: quiet ? null : Pic.was, since: t - Pic.at }, beat: { k: S.beat ? k : 0, age: S.bg ? since : 1e9, power: pulse.s }, drop,
       play: p && !p.waits ? p : null, border: p, result: r && { ...r, age: quiet ? 1e6 : t - r.at },
     };

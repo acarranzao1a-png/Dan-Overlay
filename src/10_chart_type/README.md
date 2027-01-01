@@ -35,7 +35,9 @@ dan goes on as usual. It only needs NumPy and takes about 3 ms a map.
 Multinomial logistic regression, classes balanced, each measure standardized and cut at 3 deviations.
 
 - **4K:** 2484 charts, from Leo_Black's VSRG-DanEstimation-Benchmark (1310) and practice packs (1174).
-- **7K:** 483 charts, from packs of a single type (423) and Jinjin's dan course (60).
+- **7K:** 483 charts, from packs of a single type (423) and Jinjin's dan course (60). The packs of 7K speed are *delay*
+  packs, and most of their charts are full of chords: with fewer than 55 % of single notes they count as stream, as in
+  the course. Counted as speed, they taught that any fast chordstream is speed.
 
 Every chart is tested with a model that never saw its song, at any rate (5 folds, 4 rounds):
 
@@ -43,10 +45,14 @@ Every chart is tested with a model that never saw its song, at any rate (5 folds
 |---|---|---|---|---|---|
 | 4K, benchmark | **96.5 %** | 99 % | 97 % | 96 % | 94 % |
 | 4K, practice packs | **92.9 %** | 99 % | 82 % | 95 % | 90 % |
-| 7K, packs | **94.3 %** | 98 % | 89 % | 98 % | - |
-| 7K, dan course | **85.0 %** | 87 % | 100 % | 73 % | 80 % |
+| 7K, packs | **94.8 %** | 96 % | 96 % | 93 % | - |
+| 7K, dan course | **80.0 %** | 80 % | 87 % | 80 % | 73 % |
 
-Most mistakes are between speed and tech, and in 7K stream charts from 0th to 3rd dan. Only 15 of the 7K charts are
+On 39 charts of the osu!mania 7K World Cup (2024 to 2026), whose mappers say the type, 37 are right: chordjack 7 of 7,
+chordstream 16 of 16, speed 10 of 10 and tech 4 of 6. They did not teach the model, but the 55 % was chosen looking at
+them and at the course.
+
+Most mistakes are between speed and tech, and in 7K charts from 0th to 3rd dan. Only 15 of the 7K charts are
 tech, so that figure is the least certain.
 
 To train it again (scikit-learn is needed only for this):

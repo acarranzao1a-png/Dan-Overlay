@@ -27,10 +27,13 @@ if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 
 from isor_7k_core.engine import (
+    DEFAULT_SCALE_7K,
     ISOR7KEngine,
     ISOR7KResult,
     TIER_NAMES_7K,
     TYPE_ORDER_7K,
+    format_dan_7k_display,
+    load_scales_config,
 )
 from isor_7k_core.native_bridge import has_native_core
 
@@ -50,9 +53,12 @@ def _resolve_model_path(explicit_path: Optional[str] = None) -> str:
     if explicit_path:
         return explicit_path
     env_path = os.environ.get("ISOR_7K_MODEL_PATH", "").strip()
-    if env_path:
+    if env_path and os.path.isfile(env_path):
         return env_path
-    candidates = []
+    candidates = [
+        # Standalone package model right next to isor_7k_engine.py (prototype/isor_7k/src/)
+        os.path.join(_THIS_DIR, "isor_7k_model.json"),
+    ]
     if _resource_path is not None:
         try:
             candidates.append(_resource_path("config", "isor_7k_model.json"))
@@ -61,46 +67,75 @@ def _resolve_model_path(explicit_path: Optional[str] = None) -> str:
     if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
         candidates.append(os.path.join(meipass, "config", "isor_7k_model.json"))
-    # Repository config path (src/09_isor_7k_engine -> repo root -> config/)
+    # Repository config fallback (after integration into src/09_isor_7k_engine/)
     parent_root = os.path.dirname(os.path.dirname(_THIS_DIR))
     candidates.append(os.path.join(parent_root, "config", "isor_7k_model.json"))
-    # Local standalone fallback next to isor_7k_engine.py
-    candidates.append(os.path.join(_THIS_DIR, "isor_7k_model.json"))
     for p in candidates:
         if p and os.path.isfile(p):
             return p
     return candidates[0]
 
 
-def load_model(path: Optional[str] = None) -> ISOR7KEngine:
-    """Load (or reload) the frozen ISOR 7K Regular model JSON into the singleton engine."""
+def _resolve_scales_path(explicit_path: Optional[str] = None) -> Optional[str]:
+    if explicit_path:
+        return explicit_path
+    env_path = os.environ.get("ISOR_7K_SCALES_PATH", "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
+    candidates = [
+        os.path.join(_THIS_DIR, "isor_7k_scales.json"),
+    ]
+    if _resource_path is not None:
+        try:
+            candidates.append(_resource_path("config", "isor_7k_scales.json"))
+        except Exception:  # noqa: BLE001
+            pass
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+        candidates.append(os.path.join(meipass, "config", "isor_7k_scales.json"))
+    parent_root = os.path.dirname(os.path.dirname(_THIS_DIR))
+    candidates.append(os.path.join(parent_root, "config", "isor_7k_scales.json"))
+    for p in candidates:
+        if p and os.path.isfile(p):
+            return p
+    return None
+
+
+def load_model(path: Optional[str] = None, scales_path: Optional[str] = None) -> ISOR7KEngine:
+    """Load (or reload) the frozen ISOR 7K Regular model JSON and scales config into the singleton engine."""
     global _ENGINE, _ENGINE_PATH
     resolved = _resolve_model_path(path)
+    resolved_scales = _resolve_scales_path(scales_path)
     with _ENGINE_LOCK:
-        _ENGINE = ISOR7KEngine.load(resolved)
+        _ENGINE = ISOR7KEngine.load(resolved, scales_path=resolved_scales)
         _ENGINE_PATH = resolved
         return _ENGINE
 
 
 def get_engine() -> ISOR7KEngine:
-    """Return the singleton ISOR 7K Regular engine, reloading if the resolved model path changed."""
+    """Return the singleton ISOR 7K Regular engine, loading it lazily if needed."""
     global _ENGINE, _ENGINE_PATH
-    resolved = _resolve_model_path()
-    if _ENGINE is not None and _ENGINE_PATH == resolved:
+    if _ENGINE is not None:
         return _ENGINE
     with _ENGINE_LOCK:
-        resolved = _resolve_model_path()
-        if _ENGINE is None or _ENGINE_PATH != resolved:
-            _ENGINE = ISOR7KEngine.load(resolved)
+        if _ENGINE is None:
+            resolved = _resolve_model_path()
+            resolved_scales = _resolve_scales_path()
+            _ENGINE = ISOR7KEngine.load(resolved, scales_path=resolved_scales)
             _ENGINE_PATH = resolved
         return _ENGINE
 
 
-def warmup(path: Optional[str] = None) -> bool:
+def in_scale(dan: float, scale: str = DEFAULT_SCALE_7K) -> Dict[str, Any]:
+    """A dan of this engine (its `dan`, not `dp_7k`) in another scale of config/isor_7k_scales.json."""
+    return format_dan_7k_display(dan, scale=scale, scales_config=get_engine().scales_config)
+
+
+def warmup(path: Optional[str] = None, scales_path: Optional[str] = None) -> bool:
     """Preload the ISOR 7K Regular model JSON in background warmup."""
     try:
-        if path is not None:
-            load_model(path)
+        if path is not None or scales_path is not None:
+            load_model(path, scales_path=scales_path)
         else:
             get_engine()
         return True
@@ -163,13 +198,15 @@ def _build_error_payload(
     bpm_max: float = 0.0,
     bpm_common: float = 0.0,
     latency_ms: float = 0.0,
-    engine_version: str = "isor_7k_regular_v1",
+    engine_version: str = "isor_7k_regular_v2",
     model_sha256: str = "",
+    scale: str = DEFAULT_SCALE_7K,
     warnings: Optional[list] = None,
 ) -> Dict[str, Any]:
     return {
         "mode": "7k",
         "supported": False,
+        "scale": str(scale or DEFAULT_SCALE_7K),
         "tier_7k": None,
         "sublevel_7k": None,
         "dp_7k": None,
@@ -223,6 +260,7 @@ def analyze_beatmap_isor_7k(
     *,
     mirror: bool = False,
     include_strain_graph: bool = True,
+    scale: str = DEFAULT_SCALE_7K,
 ) -> Dict[str, Any]:
     """Analyze a 7K osu!mania Regular (<= 18% LN) beatmap with ISOR 7K Regular.
 
@@ -276,6 +314,7 @@ def analyze_beatmap_isor_7k(
                 )
 
         engine = get_engine()
+        scale_key = str(scale or DEFAULT_SCALE_7K).strip().lower()
         res, info = engine.estimate_file(
             osu_path,
             rate=rate_eff,
@@ -283,6 +322,7 @@ def analyze_beatmap_isor_7k(
             od=8.0,
             include_strain_graph=include_strain_graph,
             strict_domain=strict_domain,
+            scale=scale_key,
         )
 
         # Metadata / BPM resolution (prefer .osu header info, fall back to optional `parsed` dict)
@@ -323,12 +363,14 @@ def analyze_beatmap_isor_7k(
                 latency_ms=res.latency_ms,
                 engine_version=res.engine_version,
                 model_sha256=res.model_sha256,
+                scale=res.scale,
                 warnings=res.warnings,
             )
 
         return {
             "mode": "7k",
             "supported": True,
+            "scale": res.scale,
             "tier_7k": res.tier_7k,
             "sublevel_7k": res.sublevel_7k,
             "dp_7k": res.dp_7k,
@@ -379,12 +421,15 @@ def analyze_beatmap_isor_7k(
 
 
 __all__ = [
+    "DEFAULT_SCALE_7K",
     "ISOR7KEngine",
     "ISOR7KResult",
     "TIER_NAMES_7K",
     "TYPE_ORDER_7K",
     "analyze_beatmap_isor_7k",
+    "format_dan_7k_display",
     "get_engine",
     "load_model",
+    "load_scales_config",
     "warmup",
 ]

@@ -1,10 +1,10 @@
 /* What the plus and the minus on a dan's icon are made of: the same square signs for all, and for each of the
- * 77 dans a material of its own that moves, taken from its letter and from the covers of its maps, in the
+ * 79 dans a material of its own that moves, taken from its letter and from the covers of its maps, in the
  * colours of its icon.  signs.js puts them on the icons.
  *
  * A sign lives in a square of 100 units with its middle at 0,0 and is painted for an instant t (ms).  The keys
  * are "4k-0" (1st) to "4k-19" (Kappa) and "4k-20" (the red Zeta), "cel-0" to "cel-6", "sig-0" to "sig-17",
- * "7k-0" to "7k-14" and "ln-0" to "ln-15". */
+ * "7k-0" to "7k-16" and "ln-0" to "ln-15". */
 (function (root) {
   "use strict";
   const { sin, cos, PI, floor, max, min, abs, exp, hypot } = Math, TAU = PI * 2;
@@ -58,7 +58,9 @@
     "7k-11": ["#3c3578", "#6055c1", "#a7a0e6", ["#6055c1", "#a7a0e6"]],
     "7k-12": ["#51286e", "#8241b1", "#c79be7", ["#8241b1", "#c79be7"]],
     "7k-13": ["#6b255c", "#ad3c95", "#e792cf", ["#ad3c95", "#e792cf"]],
-    "7k-14": ["#221e2e", "#37304a", "#838dc5", ["#7fb2ff", "#78e6c8", "#ff8d7a", "#e58bff"]],
+    "7k-14": ["#2b2f36", "#8b939c", "#e9edf0", ["#b8bcc1", "#f2f4f5"]],
+    "7k-15": ["#221e2e", "#37304a", "#838dc5", ["#7fb2ff", "#78e6c8", "#ff8d7a", "#e58bff"]],
+    "7k-16": ["#2f1a86", "#8456f5", "#dcc6ff", ["#8f6fff", "#cc94ff", "#ddaaff", "#c8c0ff"]],
     "7k-2": ["#2e4f65", "#4a7fa3", "#90bfdc", ["#4a7fa3", "#90bfdc"]],
     "7k-3": ["#22535b", "#378692", "#84cbd4", ["#378692", "#84cbd4"]],
     "7k-4": ["#285c48", "#419574", "#89d2b4", ["#419574", "#89d2b4"]],
@@ -317,6 +319,13 @@
       d = max(0, -0.5 * X - 0.62 * Y + 0.6 * Z), s = max(0, -0.29 * X - 0.36 * Y + 0.89 * Z) ** pw * 255 * spc, k = amb + dif * d;
     return [c[0] * k + s, c[1] * k + s, c[2] * k + s];
   };
+  // soft noise, 0 to 1, and several sizes of it together
+  const noise = (x, y, seed) => {
+    const i = floor(x), j = floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v),
+      at = (p, q) => rnd(p * 1.7 + q * 57.3 + seed);
+    return lerp(lerp(at(i, j), at(i + 1, j), a), lerp(at(i, j + 1), at(i + 1, j + 1), a), b);
+  };
+  const fbm = (x, y, seed) => 0.55 * noise(x, y, seed) + 0.28 * noise(x * 2.1, y * 2.1, seed + 9) + 0.17 * noise(x * 4.3, y * 4.3, seed + 21);
   const dome = (d, r = 9) => { const v = clamp(d / r); return Math.sqrt(v * (2 - v)) * r; };
   const inset = (A, w) => { A.g.beginPath(); poly(A.g, outline(A.plus, w)); };
   // pieces of the picture that jump to the side and stay there a moment; some leave a colour behind
@@ -1246,7 +1255,23 @@
       ring(A, i, 4.5);
       A.spark(1, 91, "#fff", 10);
     },
-    // black, with a rainbow that goes round its border
+    // Aphelion, the wind of the sun: threads of light that go away from it, gold where they begin
+    (A) => {
+      A.glow("#d6e2f6", 9, () => halo(A, "#0a0d15"));
+      const T = A.t / 1000 + A.k * 0.4;
+      field(A, (x, y) => {
+        const z = y + 5 * sin(x / 27 - T * 0.9) + 14 * (fbm(x / 34 - T * 0.5, y / 30, 61) - 0.5), n = fbm(x / 46 - T * 1.05, z / 3.4, 67),
+          m = fbm(x / 30 - T * 1.7, z / 7.5 + 9, 71), v = clamp((n * 0.62 + m * 0.5 - 0.34) * 2.5), gold = clamp(1.25 - (x + 48) / 52), h = v ** 3.2;
+        return [min(255, 20 + v * lerp(168, 255, gold) + 120 * h), min(255, 26 + v * lerp(190, 178, gold) + 118 * h),
+          min(255, 44 + v * lerp(236, 72, gold) + 105 * h * (1 - gold * 0.5))];
+      });
+      travel(A, 8, 83, 74, 0, (g, x, y, r) => {
+        g.fillStyle = A.stops(g.createLinearGradient(x - 13, 0, x, 0), [W0, white(0.9)]);
+        g.fillRect(x - 13, y, 13, 1.1 + r);
+      });
+      A.rim(3.4, A.along(["#ffdfae", "#ffffff", "#aab6c8", "#dbe0e3"], -48, 48));
+    },
+    // Stellium: black, with a rainbow that goes round its border
     (A) => {
       const c = ["#ff4d6d", "#ff9d4d", "#ffe45c", "#5be88a", "#4dc8ff", "#7f7bff", "#e07bff", "#ff4d6d"], a = A.t / 800, g = A.g,
         q = g.createConicGradient(a, 0, 0);
@@ -1269,6 +1294,19 @@
         h.strokeStyle = A.stops(h.createLinearGradient(x, 0, x - 34, 0), ["#ffffff", W0]);
         h.stroke();
       });
+    },
+    // Aeternium, a nebula that folds on itself, with veins of light
+    (A) => {
+      A.glow("#a060ff", 12, () => halo(A, "#14063a"));
+      const T = A.t / 1000 + A.k * 0.6, c = ramp(["#2a1290", "#6a3cf0", "#c05cf0", "#ff86dc", "#8a6cff", "#3a6cff"]);
+      field(A, (x, y, d) => {
+        const a = x / 40, b = y / 40, u = fbm(a + T * 0.16, b - T * 0.1, 11), v = fbm(a + 2.6 * u + 3, b + 2.3 * u - T * 0.13, 17),
+          w = fbm(a + 2.2 * v, b + 2.2 * u + T * 0.11, 23), q = c(w * 1.9 + T * 0.05), vein = clamp(1 - abs(v - 0.5) * 17) ** 1.6,
+          dark = 0.62 + 0.8 * u, e = dome(d, 5) / 5;
+        return [min(255, q[0] * dark * (0.7 + 0.3 * e) + 215 * vein), min(255, q[1] * dark * (0.7 + 0.3 * e) + 190 * vein),
+          min(255, q[2] * dark * (0.75 + 0.25 * e) + 205 * vein)];
+      });
+      A.rim(3.4, A.diag(["#ffffff", "#ddaaff", "#7a50f0", "#ffc0ec"]));
     },
   ]);
 
